@@ -136,11 +136,16 @@ fn weight_and_price(
     f: &ItemFields,
     item: &Item,
     slot: Option<u8>,
+    store_price: Option<u32>,
 ) -> Result<()> {
     if let Some(grams) = f.number("[weight]").filter(|&g| g != 0) {
         page.add(&format!("{}kg", decimal(grams as f32 * 0.001, 3)), WHITE, 0);
     }
-    if !matches!(slot, Some(0..=8 | 19)) {
+    if let Some(price) = store_price {
+        let digits = crate::game_ui::item_inventory::currency_number(price);
+        page.add(&format!("{digits}{}", a.strings.getStr(0x1a8)?), WHITE, 2);
+        page.rows += 1;
+    } else if !matches!(slot, Some(0..=8 | 19)) {
         let table = a.price_table()?;
         if let Some(value) = dnf_game::item::sale_price(table, f, item.durability) {
             let digits = crate::game_ui::item_inventory::currency_number(value);
@@ -517,6 +522,62 @@ fn sockets(
     Ok(())
 }
 
+/// 9CE892..9CE9CE 和 9C22F0 按发奖顺序展开子包，保留每行的物品名与件数。
+fn package_contents(
+    a: &Assets,
+    font: &mut Font,
+    page: &mut InfoPage,
+    catalog: &Catalog,
+    id: u32,
+) -> Result<()> {
+    use crate::game_ui::cash_shop::product_name;
+    use dnf_game::inventory::cash_shop::{Grant, expand_package};
+    use dnf_protocol::cash_shop::CashSelection;
+
+    let mut grants = Vec::new();
+    expand_package(
+        &a.pvf,
+        catalog,
+        Grant { id, count: 1, days: 0 },
+        &mut Vec::new(),
+        &mut CashSelection::normal(id),
+        &mut grants,
+    )?;
+    page.rows += 1;
+    page.line(a.strings.getStr(20020)?, WHITE);
+    let template = a.strings.getStr(20021)?;
+    for grant in grants {
+        let line = template
+            .replace("%s", &product_name(a, grant.id)?)
+            .replace("%d", &grant.count.to_string());
+        page.wrap(font, &line, WHITE)?;
+    }
+    Ok(())
+}
+
+/// A28E10 的旧礼包用 126 号窗。127 号窗先读 STK，再由 Citris.dll 6710118F 补查帧号。
+fn package_preview(a: &Assets, fields: &ItemFields, id: u32) -> Result<Option<SpriteRef>> {
+    // A28F48 和 A28F74 的两套在售礼包共用帧序，木偶剧团的子包不作为商品出售。
+    const FRAMES: [i32; 10] = [4, 5, 2, 3, 0, 1, 6, 7, 8, 9];
+    let (path, frame) = match id {
+        74..=83 => ("interface/cashshop/choosukavatar.img", FRAMES[(id - 74) as usize]),
+        112 | 115 | 117 | 119 | 121 | 123 | 125 | 127 | 129 | 131 => (
+            "interface/cashshop/2008childrensdayeventavatar.img",
+            FRAMES[((id - 112) / 2) as usize],
+        ),
+        _ => {
+            if let Some(image) = fields.avatar_package_preview()? {
+                return Ok(Some(SpriteRef { path: image.path, frame: image.frame }));
+            }
+            let Some(&frame) = a.shop_language()?.previews.get(&id) else {
+                return Ok(None);
+            };
+            ("interface/cashshop/citris_pkg_preview.img", frame)
+        }
+    };
+    Ok(Some(SpriteRef { path: path.to_owned(), frame }))
+}
+
 /// 9CA440 主说明直接使用当前档案和当前实例，无网络请求。
 pub(super) fn populate(
     a: &mut Assets,
@@ -537,11 +598,17 @@ pub(super) fn populate(
     } else {
         None
     };
-    let name = instance_name(a, &f, slot, item.attribute)?;
+    let name = if let Some(name) = super::creature_text(a, item.id, "name")? {
+        name
+    } else if hit.cash_product() {
+        crate::game_ui::cash_shop::product_name(a, item.id)?
+    } else {
+        instance_name(a, &f, slot, item.attribute)?
+    };
     let mut page = InfoPage::default();
     let color = name_color(&f, slot);
     header(&mut page, font, &name, &text(a, &f, "[name2]")?, color)?;
-    weight_and_price(a, &mut page, &f, item, slot)?;
+    weight_and_price(a, &mut page, &f, item, slot, hit.store_price)?;
     if let Some(slot) = slot {
         equipment(a, font, &mut page, &f, item, slot)?;
     } else {
@@ -613,20 +680,25 @@ pub(super) fn populate(
             matches!(hit.context, PACKAGE_ITEM | CASH_TRIAL),
         )?;
     }
-    if matches!(slot, Some(19..=22)) {
-        let level = if hit.space == 3 && hit.slot == 19 && hit.context != PERSONAL_INFO {
-            viewer.creature_level
-        } else {
-            None
-        };
-        creature::lines(a, font, &mut page, &f, viewer, level)?;
+    if matches!(slot, Some(19..=22))
+        || equ.and_then(|e| e.parameters.as_ref()).is_some_and(|p| p.creature.is_some())
+    {
+        creature::lines(a, font, &mut page, &f, viewer, hit)?;
     }
     effects::usage(a, font, &mut page, &f)?;
     if slot == Some(19) && f.number("[sub type]") == Some(1) {
         page.wrap(font, a.strings.getStr(0x8c5)?, HINT)?;
     }
-    let description = text(a, &f, "[explain]")?;
+    let description = match super::creature_text(a, item.id, "explain")? {
+        Some(description) => description,
+        None => text(a, &f, "[explain]")?,
+    };
     if !description.is_empty() {
+        let description = if hit.cash_product() {
+            a.shop_language()?.lookup(&description).unwrap_or(description)
+        } else {
+            description
+        };
         page.wrap(font, &description, BLUE)?;
     } else {
         explain(
@@ -641,6 +713,15 @@ pub(super) fn populate(
     }
     if !matches!(slot, Some(0..=8)) {
         sockets(a, font, &mut page, &catalog, item, hit, viewer)?;
+    }
+    let mut preview = None;
+    if hit.cash_product()
+        && catalog.1.stackables.get(&item.id).is_some_and(|s| s.kind == "[cera package]")
+    {
+        package_contents(a, font, &mut page, &catalog, item.id)?;
+        if hit.cash_slot == Some(CashSlot::Card) {
+            preview = package_preview(a, &f, item.id)?;
+        }
     }
     let flavor = text(a, &f, "[flavor text]")?;
     if !flavor.is_empty() {
@@ -667,6 +748,7 @@ pub(super) fn populate(
         detailed,
         page,
         set,
+        package_preview: preview,
         cursor_alpha: 255,
     })
 }

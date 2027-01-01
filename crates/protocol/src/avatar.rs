@@ -1,5 +1,6 @@
 //! MOVE_ITEMSPACE、USE_AVATAR_EMBLEM 与 ADD_AVATAR_SOCKET。双方均核对空间、槽号及物品编号。
 use crate::{Client, Reader};
+use crate::inventory::{ARTIFACT_SLOTS, CREATURE_CONSUMABLE_SLOTS, CREATURE_SLOTS};
 use anyhow::{Result, ensure};
 
 pub const MOVE_ITEMSPACE: u16 = 19;
@@ -16,14 +17,14 @@ pub struct Cell {
 }
 impl Cell {
     /// 读取共同的物品坐标。
-    fn read(r: &mut Reader) -> Result<Self> {
+    pub(crate) fn read(r: &mut Reader) -> Result<Self> {
         Ok(Self {
             slot: r.u16()?,
             id: r.u32()?,
         })
     }
     /// 写入槽号和客户端最后收到的编号。
-    fn write(self, b: &mut Vec<u8>) {
+    pub(crate) fn write(self, b: &mut Vec<u8>) {
         b.extend(self.slot.to_le_bytes());
         b.extend(self.id.to_le_bytes());
     }
@@ -68,12 +69,20 @@ impl Command {
         matches!(self, Self::Equip { .. } | Self::Swap { space: 0, .. } | Self::Sort { space: 0 })
     }
 
+    /// 488BF4..488D31 的副本穿脱入口。宠物背包的金库存取仍由城镇 NPC 处理。
+    pub fn creature_inventory(&self) -> bool {
+        matches!(
+            self,
+            Self::Move { equipped: Cell { slot: 19..=22, .. }, .. } | Self::Swap { space: 7, .. }
+        )
+    }
+
     /// 488A20 穿脱均先写背包，488560 同栏移动先写落点再写来源。
     fn endpoints(&self) -> Option<[(u8, Cell); 2]> {
         match *self {
             Self::Equip { bag, equipped } => Some([(0, bag), (3, equipped)]),
             Self::Move { bag, equipped } => Some([
-                (if equipped.slot == 19 { 7 } else { 1 }, bag),
+                (if (19..=22).contains(&equipped.slot) { 7 } else { 1 }, bag),
                 (3, equipped),
             ]),
             Self::Swap {
@@ -136,8 +145,8 @@ impl Command {
                     }
                     (7, 3, 1) => {
                         ensure!(
-                            first.slot < 140
-                                && second.slot == 19
+                            ((CREATURE_SLOTS.contains(&first.slot) && second.slot == 19)
+                                || (ARTIFACT_SLOTS.contains(&first.slot) && (20..=22).contains(&second.slot)))
                                 && (first.id != 0 || second.id != 0),
                             "invalid creature slot"
                         );
@@ -161,7 +170,9 @@ impl Command {
                     (1, 1, 0) | (0, 0, 0) | (7, 7, 0) => {
                         let range = match a {
                             1 => 0..105,
-                            7 => 140..238,
+                            7 if CREATURE_SLOTS.contains(&first.slot) => CREATURE_SLOTS,
+                            7 if ARTIFACT_SLOTS.contains(&first.slot) => ARTIFACT_SLOTS,
+                            7 => CREATURE_CONSUMABLE_SLOTS,
                             _ => 3..232,
                         };
                         ensure!(

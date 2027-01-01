@@ -44,6 +44,7 @@ fn shot_and_parent_order() -> Result<()> {
             assert!(!q.receive_gseries_moving(bullet.clone(), seat ^ 1, 301)?);
             let state = SetStatePacket::decode_body(&wire[fire].body)?;
             let map = crate::world::CNRDMap {
+                original_gate_cells: Default::default(),
                 tiles: vec![vec![[0; 14]; 45]; 60],
                 extended_tiles: vec![],
                 virtual_movable_area: vec![],

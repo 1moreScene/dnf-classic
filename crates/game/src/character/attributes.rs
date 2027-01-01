@@ -69,6 +69,11 @@ pub struct CharacterAttributes {
     #[serde(skip)]
     pub(crate) pvp: Option<[f32; 13]>,
     #[serde(skip)]
+    dungeon_revision: bool,
+    /// 936933、9369A5 的等级来自战场档位上限，独立于角色实际等级及 DGN 的基准等级。
+    #[serde(skip)]
+    pub(crate) war_room_level: Option<i16>,
+    #[serde(skip)]
     reference_scales: [f32; 2],
     /// HP 紧凑记录和已安装的基础部分，不含装备、状态和追加点数。
     #[serde(skip)]
@@ -130,22 +135,61 @@ impl CharacterAttributes {
         raw: Option<&[u8]>,
         table: &dnf_pvf::parameter::PvpEqualization,
     ) -> Result<Self> {
+        let mut result = Self::from_battle_record(doc, level, growth, raw)?;
+        result.register_pvp(table)?;
+        Ok(result)
+    }
+
+    /// 4DE3ED → 441A70 的模式 4、6 都按满体力装载原始记录。
+    fn from_battle_record(doc: &Document, level: i8, growth: u8, raw: Option<&[u8]>) -> Result<Self> {
         use super::attribute_record::AttributeRecord;
         let record = match raw {
             Some(bytes) => AttributeRecord::from_wire(bytes)?,
             None => AttributeRecord::for_level(doc, level, growth)?,
         };
-        let mut result = Self::from_record(doc, level, growth, &record, 100)?;
+        Self::from_record(doc, level, growth, &record, 100)
+    }
+
+    /// 4DE456→44A145 放大基础 HP。4BDF71 和 44AB81 只在模式 4 预乘四维及固定装备上限。
+    pub(crate) fn from_war_room(
+        doc: &Document, level: i8, growth: u8, raw: Option<&[u8]>,
+        table: &dnf_pvf::parameter::PvpEqualization,
+    ) -> Result<Self> {
+        let mut result = Self::from_battle_record(doc, level, growth, raw)?;
         let row = table.row(level.into());
         result.register_hp_scale(row[2])?;
-        for (&tag, &scale) in ATTRIBUTE_TAGS[2..6].iter().zip(&row[3..7]) {
-            let base = result.get(tag)?.base;
-            result.set_base(tag, truncate_i32(f64::from(base as f32) * f64::from(scale)))?;
-        }
         result.pvp = Some(row);
-        let reference = table.row(table.reference_level);
-        result.reference_scales = [reference[2], reference[12]];
+        result.war_room_level = Some(table.reference_level.try_into()?);
         Ok(result)
+    }
+
+    /// 4DE456 和 44ABC0 共用地下城的角色等级行。只有基础 HP 在重建时预乘。
+    pub(crate) fn register_dungeon_revision(&mut self, row: [f32; 13]) -> Result<()> {
+        self.register_hp_scale(row[2])?;
+        self.pvp = Some(row);
+        self.dungeon_revision = true;
+        Ok(())
+    }
+
+    /// 模式 3、6 的四维倍率在面板与攻击时取值，和模式 4 的预乘路径分开。
+    fn equalization_mode(&self) -> i8 {
+        if self.dungeon_revision { 3 } else if self.war_room_level.is_some() { 6 }
+        else if self.pvp.is_some() { 4 } else { 0 }
+    }
+
+    /// B1BB24、B1BC57 在角色和练习 APC 的成长记录已就绪、实际装备尚未叠加时应用天平。
+    pub(crate) fn register_pvp(&mut self, table: &dnf_pvf::parameter::PvpEqualization) -> Result<()> {
+        ensure!(self.pvp.is_none(), "PVP equalization already applied");
+        let row = table.row(self.level.into());
+        self.register_hp_scale(row[2])?;
+        for (&tag, &scale) in ATTRIBUTE_TAGS[2..6].iter().zip(&row[3..7]) {
+            let base = self.get(tag)?.base;
+            self.set_base(tag, truncate_i32(f64::from(base as f32) * f64::from(scale)))?;
+        }
+        self.pvp = Some(row);
+        let reference = table.row(table.reference_level);
+        self.reference_scales = [reference[2], reference[12]];
+        Ok(())
     }
 
     /// 45B7EE、45E94E 和 5B0EBC、5B0F97 的固定上限追加使用基准等级，百分比另行累加。
@@ -283,6 +327,8 @@ impl CharacterAttributes {
         Ok(Self {
             declarations,
             pvp: None,
+            war_room_level: None,
+            dungeon_revision: false,
             reference_scales: [1.; 2],
             compact_hp: (record.raw_hp(), record.base(0, stamina)),
             stamina,
@@ -395,9 +441,9 @@ impl CharacterAttributes {
         ensure!(kind < 2, "defense kind outside native pair");
         Ok(crate::combat::defense::DefenseContext {
             attack_type: kind as i32,
-            mode: if self.pvp.is_some() { 4 } else { 0 },
+            mode: self.equalization_mode(),
             defender_level: self.level,
-            mode6_level: 0,
+            mode6_level: self.war_room_level.unwrap_or_default(),
             mode7_level: 0,
             physical_defense: self.equipment_defense[0].integer().max(MIN_COMBAT_STAT),
             magical_defense: self.equipment_defense[1].integer().max(MIN_COMBAT_STAT),
@@ -440,7 +486,7 @@ impl CharacterAttributes {
         let stats = self.primary_stats()?;
         Ok(crate::combat::attack_power::AttackPowerContext {
             attack_type,
-            mode: if self.pvp.is_some() { 4 } else { 0 },
+            mode: self.equalization_mode(),
             base_attack: base_attack.max(MIN_COMBAT_STAT),
             primary_stat: if attack_type == 0 { stats[0] } else { stats[1] },
             stat_divisor: if attack_type == 0 {
@@ -451,7 +497,7 @@ impl CharacterAttributes {
             bonus: self.attack_bonus_percent[usize::from(attack_type != 0)],
             // 原 CF6C70 把公共百分比除数 +108C9A8 初始化为单精度 100。
             bonus_divisor: 100.0,
-            stat_scaling: 1.0,
+            stat_scaling: self.scaling(if attack_type == 0 { 3 } else { 5 }),
             base_scaling: self.scaling(0),
         }
         .resolve())

@@ -8,6 +8,34 @@ use crate::passive_object::NativeTarget;
 
 use crate::global::network::GetObjectId;
 
+/// 旁观一次 13h 或本机普通接触。保留 ATK 的伤害开关，区分零伤、回避和成功扣血。
+#[cfg(test)]
+#[derive(serde::Serialize)]
+pub(super) struct ObjectStrike {
+    pub(super) obj: u32,
+    instance: u32,
+    time: i32,
+    pub(super) stuck: bool,
+    has_damage: bool,
+    pub(super) loss: i32,
+}
+
+#[cfg(test)]
+impl ObjectStrike {
+    /// 在单个物件的 strike_packet 返回后立刻取差值，不含随后的反馈、其他接触或持续异常。
+    pub(super) fn sample(o: &crate::passive_object::PassiveObject, time: i32, stuck: bool,
+                         before: i32, after: i32) -> Self {
+        Self {
+            obj: o.definition.index,
+            instance: o.id,
+            time,
+            stuck,
+            has_damage: o.attack.as_ref().is_some_and(|a| a.has_damage()),
+            loss: before.saturating_sub(after),
+        }
+    }
+}
+
 impl Monster {
     /// 4FAF50 的 STUCK 在攻击控制端读取目标防御，13 保留本次抽样和公共随机种子。
     pub(super) fn native_character_contacts(
@@ -19,14 +47,20 @@ impl Monster {
         effects: &mut Vec<HitEffect>,
         now: i32,
     ) -> Result<()> {
-        let manual = self.objects.take_native_hits();
+        let mut manual = self.objects.take_native_hits();
+        for o in &mut self.objects.instances {
+            o.take_monster_append_hits(&mut manual);
+        }
         let penalty = self.attack_stuck_penalty();
         let attacker = self.attack_values();
         let mut contacts = Vec::new();
         for (i, o) in self.objects.instances.iter().enumerate() {
-            // 6CDAD0 由受体控制端发起 4FAF50，其他投射物仍由物件控制端判交。
+            // 6CDAD0 的手动接触和 51D914 的普通动画框都要核对受体控制席。
             let blue = o.definition.index == 51325;
-            if o.dead || (!blue && !o.native_controls()) || !o.has_native_contact() || !o.attack_enabled {
+            let reported = o.target_reports_contact();
+            let append = !manual.is_empty() && o.monster_appends_hit();
+            if o.dead || !o.attack_enabled
+                || (!reported && !append && (!o.has_native_contact() || (!blue && !o.native_controls()))) {
                 continue;
             }
             let Some(attack) = &o.attack else { continue };
@@ -35,6 +69,7 @@ impl Monster {
                     party
                         .others
                         .iter()
+                        .filter(|_| !reported)
                         .map(|p| (*p, p.runtime.combat_team())),
                 )
                 .chain(
@@ -47,9 +82,17 @@ impl Monster {
                 let Some(id) = r.network_identity else {
                     continue;
                 };
-                let forced = manual.iter().find(|(source, h)| {
+                // 51D914 检查受体控制席。后面的 4FB700 及 ATK 许可已区分同队和异队。
+                if reported && (!IsMyControlObject(r) || !r.scene_allows_hit()) {
+                    continue;
+                }
+                let mut requests = manual.iter().filter(|(source, h)| {
                     *source == o.local_identity() && h.target == Key::Character(id)
                 });
+                let forced = requests.next();
+                if append && forced.is_none() {
+                    continue;
+                }
                 if blue && (!IsMyControlObject(r) || forced.is_none()) {
                     continue;
                 }
@@ -93,7 +136,8 @@ impl Monster {
                 } else {
                     StuckAttackValues::from(attack).chance(
                         o.history.objects.len() as i32 + 1,
-                        r.damage.last_hit.recent_other(now, o.local_identity()),
+                        // 4FB05A 与 4FE5EC 均取 +2B8，和受体记录的所属怪物一致。
+                        r.damage.last_hit.recent_other(now, self.identity()),
                         back,
                         self.attack_stuck_penalty(),
                         r.stuck_defense(back)?,
@@ -103,30 +147,45 @@ impl Monster {
                 let candidate = native_scene::character(actor, Kind::Character(0), team)
                     .unwrap()
                     .candidate;
-                contacts.push((
-                    i,
-                    id,
-                    bounds,
-                    chance,
-                    NativeTarget {
-                        candidate,
-                        state: GetState(&r.action).native_code(),
-                        height: r.height,
-                        sleeping: IsValidActiveStatus(
-                            r,
-                            crate::character::active_status::ActiveStatus::Sleep,
-                        ),
-                        grabbable: crate::character::grab::Grab::eligible(r),
-                    },
-                ));
+                let target = NativeTarget {
+                    candidate,
+                    state: GetState(&r.action).native_code(),
+                    height: r.height,
+                    sleeping: IsValidActiveStatus(
+                        r,
+                        crate::character::active_status::ActiveStatus::Sleep,
+                    ),
+                    grabbable: crate::character::grab::Grab::eligible(r),
+                };
+                contacts.push((i, id, bounds, chance, reported, append, target));
+                if append {
+                    // 跨过多个 ACT 帧时，同一受体的每条 APPEND HIT 都是独立的 4FAF50。
+                    contacts.extend(requests.map(|(_, h)| (i, id, h.contact, chance, reported, append, target)));
+                }
             }
         }
         let mut feedback = Vec::new();
+        let mut reported_contact = false;
         let root = self.identity();
         let owner = self.position();
-        for (i, id, bounds, chance, target) in contacts {
+        for (i, id, bounds, chance, reported, append, target) in contacts {
             // 零贯穿弹可能在同帧第一次判交后已经销毁。
             if self.objects.instances[i].dead { continue; }
+            if reported {
+                use crate::combat::character_hit::HitCharacter;
+                let o = &mut self.objects.instances[i];
+                let victim = if player.runtime.network_identity == Some(id) {
+                    &mut *player
+                } else if let Some(a) = apcs.iter_mut().find(|a| a.identity() == id) {
+                    &mut a.player
+                } else {
+                    continue;
+                };
+                if !AddHitObject(&mut o.history, GetObjectId(id))
+                    || victim.runtime.can_calculate_hit_damage() && victim.intercept_projectile(o, bounds)? {
+                    continue;
+                }
+            }
             let stuck = StuckAttackValues::roll(chance, || player.runtime.damage.random_value());
             let source = self.objects.instances[i].local_identity();
             let packet =
@@ -144,9 +203,18 @@ impl Monster {
                 }
             }
             o.jol_hit(stuck,bounds);
-            o.native_notified_hit(&packet, now)?;
-            o.native_contact_target(target, stuck, now)?;
-            AddHitObject(&mut o.history, GetObjectId(id));
+            if reported || append {
+                if append {
+                    // AEF913 不经过 4FEF15 的普通碰撞去重。历史仍可供后续普通攻击读取。
+                    AddHitObject(&mut o.history, GetObjectId(id));
+                }
+                o.target_reported_hit(&packet, now, || player.runtime.damage.random_value())?;
+                reported_contact = true;
+            } else {
+                o.native_notified_hit(&packet, now)?;
+                o.native_contact_target(target, stuck, now)?;
+                AddHitObject(&mut o.history, GetObjectId(id));
+            }
             let attack = o.attack.clone().context("missing native contact ATK")?;
             let stats = attacker.monster_projectile(o);
             let contact = Contact {
@@ -172,6 +240,14 @@ impl Monster {
                     Some(&packet),
                     None,
                 )?;
+                #[cfg(test)]
+                if let Some(hits) = &mut self.audit_object_hits {
+                    hits.push(ObjectStrike::sample(o, now, stuck, before, player.runtime.hp.value));
+                }
+                if (reported || append) && player.runtime.hp.value < before && attack.is_hit_number_increasing
+                    && !player.charging_stand_alone() {
+                    party.score.add(id[1], 6, -1);
+                }
                 if !stuck
                     && !o.temporary_hit()
                     && IsMyControlObject(&player.runtime)
@@ -207,20 +283,28 @@ impl Monster {
                 party.hits.push(packet);
             }
         }
+        for o in &mut self.objects.instances {
+            reported_contact |= o.finish_monster_append_hits()?;
+        }
+        if reported_contact {
+            // AE5820 的 33h 先于行为产生的 15h。预警在本帧稍后由 resolve_monster_summons 建立。
+            self.objects.resolve_directed(now)?;
+            self.objects.collect_outputs();
+        }
         if self.zombie.is_some() {
             self.publish_eye_explosion(player, party, now)?;
         }
         for (id, before, stuck) in feedback {
             if player.runtime.network_identity == Some(id) {
                 if party.controller {
-                    self.actor_event(player, ai::Event::Attack(stuck), now)?;
+                    self.actor_ai_event(player, ai::Event::Attack(stuck), now)?;
                 }
             } else if let Some(a) = apcs.iter_mut().find(|a| a.identity() == id) {
                 if !stuck {
                     a.monster_event(self, before, true, now)?;
                 }
                 if party.controller {
-                    self.actor_event(&a.player, ai::Event::Attack(stuck), now)?;
+                    self.actor_ai_event(&a.player, ai::Event::Attack(stuck), now)?;
                 }
             }
         }
@@ -417,11 +501,67 @@ impl Battle {
                 .push(p.target);
             return Ok(Some(true));
         }
+        // 944736 → 7AB650 → 4F9350。受体已在发包席扣血，此处仅向攻击者交付本体接触。
+        if let Some(m) = self.monsters.iter_mut().find(|m| {
+            m.identity() == p.attacker && m.act_movement.as_ref().is_some_and(|e| e.contacts.is_some())
+        }) {
+            let (target, owner, team) = if let Some(i) = apc {
+                let a = &self.apcs[i];
+                (&a.player, a.master, a.team)
+            } else {
+                (&*actor, (p.target[0] == 0x111).then_some(p.target[1]), actor.runtime.combat_team())
+            };
+            if sender == self.roster.local || owner != Some(sender)
+                || m.master() != Some(self.roster.local) || m.acknowledged || m.hp <= 0
+                || !m.enemy_of_character(target, team)
+            {
+                return Ok(Some(false));
+            }
+            let Some(frame) = m.act_movement.as_mut().and_then(|e| e.contacts.as_mut())
+                .and_then(|contacts| contacts.accept(&m.animation.clip, p)) else {
+                return Ok(Some(false));
+            };
+            m.actor_event(target, ai::Event::Attack(p.stuck), now)?;
+            m.contact_frame(frame);
+            return Ok(Some(true));
+        }
+        // 944736 的物件 +268 独立于受体 +274。发送席已计算伤害，此处不再用副本角色重算。
+        if let Some((m, i)) = self.monsters.iter_mut().find_map(|m| {
+            m.objects.instances.iter()
+                .position(|o| o.peer_id == Some(p.attacker) && o.target_reports_contact())
+                .map(|i| (m, i))
+        }) {
+            let (victim, owner, team) = if let Some(i) = apc {
+                let a = &mut self.apcs[i];
+                (&mut a.player, a.master, a.team)
+            } else {
+                let team = actor.runtime.combat_team();
+                (actor, (p.target[0] == 0x111).then_some(p.target[1]), team)
+            };
+            let source_team = m.team();
+            let o = &mut m.objects.instances[i];
+            if sender == self.roster.local || owner != Some(sender)
+                || o.dead || !o.attack_enabled
+                || !f32::from_bits(p.contact_x_bits).is_finite()
+                || p.contact_remaining[2..].iter().any(|&v| v < 0)
+                || !o.can_attack_with_source(source_team, team, &m.reaction.runtime, false)
+                || !AddHitObject(&mut o.history, GetObjectId(p.target))
+            {
+                return Ok(Some(false));
+            }
+            o.target_reported_hit(p, now, || victim.runtime.damage.random_value())?;
+            m.objects.resolve_directed(now)?;
+            m.objects.collect_outputs();
+            if m.master() == Some(self.roster.local) {
+                m.actor_ai_event(victim, ai::Event::Attack(p.stuck), now)?;
+            }
+            return Ok(Some(true));
+        }
         let Some((m, i)) = self.monsters.iter_mut().find_map(|m| {
             m.objects
                 .instances
                 .iter()
-                .position(|o| o.peer_id == Some(p.attacker) && o.has_native_contact())
+                .position(|o| o.peer_id == Some(p.attacker) && (o.has_native_contact() || o.monster_appends_hit()))
                 .map(|i| (m, i))
         }) else {
             return Ok(None);
@@ -456,6 +596,15 @@ impl Battle {
         ) else {
             return Ok(Some(false));
         };
+        if o.monster_appends_hit() {
+            // AEF812 的控制权属于行为源。远端只消费 33 登记的受体和接触点，不能凭 13 补造行为。
+            if !o.accept_append_hit(p) {
+                return Ok(Some(false));
+            }
+            // 远端不执行 AE5820。用已通过核对的 13 保存受体，供后续 LAST ATTACKSUCCESS 的 33 校验。
+            o.record_hit(p.target);
+            AddHitObject(&mut o.history, GetObjectId(p.target));
+        }
         if matches!(o.definition.index, 30004 | 30005) {
             if !o.attack_enabled || !AddHitObject(&mut o.history, GetObjectId(p.target)) {
                 return Ok(Some(false));
@@ -500,7 +649,7 @@ impl Battle {
         }
         o.finish_temporary_contact();
         if m.master() == Some(self.roster.local) {
-            m.actor_event(victim, ai::Event::Attack(p.stuck), now)?;
+            m.actor_ai_event(victim, ai::Event::Attack(p.stuck), now)?;
         }
         if let Some(a) = apc
             && !p.stuck

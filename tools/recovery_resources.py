@@ -42,8 +42,9 @@ def prepare(check):
     # 5BBBC7 由 CNSuperArmor 启动，独立增量包不覆盖既有恢复音频。
     armor = build(client, output, check, breakables={'SUPERARMOR'}, breakable_group='superarmor')
     assert not armor.get('missing_roots')
-    # 42B95D 通知角色复活时传入 D16D98 的声音标签，和命运硬币的投掷、落地声分开。
-    revive = build(client, output, check, breakables={'COIN_INSERT'}, breakable_group='revival')
+    # AA04F1 团灭数字变化时播放 COUNT_DOWN，42B95D 仅在通知角色复活时播放 COIN_INSERT。
+    revive = build(client, output, check, breakables={'COIN_INSERT', 'COUNT_DOWN'},
+                   breakable_group='revival', refresh_manifest=not check)
     assert not revive.get('missing_roots')
 
 

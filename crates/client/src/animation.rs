@@ -44,6 +44,7 @@ impl Frame {
             effect: self.effect,
             effect_rgb: self.effect_rgb,
             alpha_ref,
+            ..Default::default()
         }
     }
 

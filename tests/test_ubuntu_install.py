@@ -221,11 +221,29 @@ class Installer(unittest.TestCase):
                 grants = ' '.join(row[0] for row in cur.fetchall())
                 self.assertIn('SELECT, INSERT, UPDATE, DELETE', grants)
                 self.assertNotIn('ALL PRIVILEGES', grants)
+            # 旧版只有十六个角色槽，缺少两塔成绩、奖励与每日物品记录。升级须沿用原账号和口令。
+            with mysql_local.connect(admin, database=install.DB) as db, db.cursor() as cur:
+                cur.execute('ALTER TABLE characters DROP CHECK characters_slot_capacity, '
+                            'ADD CONSTRAINT original_character_slots CHECK(slot_index BETWEEN 0 AND 15)')
+                cur.execute('DROP TABLE tower_records, tower_reward_runs, character_daily_items')
+                # 在测试实例模拟师徒功能上线前的库，先移除外键子表。
+                cur.execute('DROP TABLE mentor_contributions')
+                cur.execute('DROP TABLE mentor_relations,mentor_activity,mentor_daily_fatigue,mentor_account_fatigue')
             install.credentials(folder, None, admin)
             self.assertEqual(path.read_bytes(), original)
             with mysql_local.connect(path) as db, db.cursor() as cur:
                 cur.execute('SELECT account_name FROM accounts')
                 self.assertEqual(cur.fetchone()[0], 'sample')
+                cur.execute("INSERT INTO characters(account_id,slot_index,name,job) "
+                            "SELECT account_id,19,'last',4 FROM accounts WHERE account_name='sample'")
+                self.assertEqual(cur.rowcount, 1)
+                cur.execute('SELECT (SELECT COUNT(*) FROM tower_records), (SELECT COUNT(*) FROM tower_reward_runs), '
+                            '(SELECT COUNT(*) FROM character_daily_items)')
+                self.assertEqual(cur.fetchone(), (0, 0, 0))
+                cur.execute('SELECT (SELECT COUNT(*) FROM mentor_activity), (SELECT COUNT(*) FROM mentor_relations), '
+                            '(SELECT COUNT(*) FROM mentor_contributions), (SELECT COUNT(*) FROM mentor_daily_fatigue), '
+                            '(SELECT COUNT(*) FROM mentor_account_fatigue)')
+                self.assertEqual(cur.fetchone(), (0, 0, 0, 0, 0))
             path.unlink()
             with self.assertRaisesRegex(ValueError, '已有'):
                 install.credentials(folder, None, admin)

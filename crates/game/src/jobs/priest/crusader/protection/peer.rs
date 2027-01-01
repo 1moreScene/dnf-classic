@@ -212,7 +212,7 @@ impl CharacterRuntime {
                 && damage > 0
         }) else {
             return Ok(if self.damage.has_ordered_damage() {
-                self.damage.adjust_damage(damage, c.damage_reductions())
+                self.damage.adjust_damage_with(damage, c.damage_reductions(), |_, v| v)
             } else {
                 c.adjust_damage(damage)
             });

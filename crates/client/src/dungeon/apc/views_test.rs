@@ -342,6 +342,7 @@ fn vane_exchange(apc_cast: bool) -> Result<()> {
             } else {
                 trials += packets;
             }
+            if !apc_cast { p.apply_state_notification(None)?; }
             lifted |= t.action.state == CharacterState::Down && t.position()[2] > 0;
             smash |= p.runtime.resources.drain_outputs().iter().any(|o|
                 matches!(o, ActionOutput::SoundResource(tag) if tag == "SM_YEOLPA_DOWN"));

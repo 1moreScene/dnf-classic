@@ -296,6 +296,12 @@ pub struct Map {
     pub scroll: [i32; 3],
 }
 impl Map {
+    /// 8EE368、8EFABD…8EFB1E 只在未声明练习区域时复制普通战的红蓝两组，保留显式零值。
+    pub fn practice_areas(&self) -> Option<[i32; 8]> {
+        self.pvp_practice_start_area
+            .or_else(|| self.pvp_start_area?.last_chunk().copied())
+    }
+
     /// 按城镇清单和 TWN 定位 MAP，切图两端复用相同的编号解析。
     pub fn load(archive: &Archive, area: &Area) -> Result<(String, Self)> {
         let path = resolve("map/town", &area.map)?;

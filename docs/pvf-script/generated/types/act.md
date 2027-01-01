@@ -159,7 +159,7 @@
 | [FIX DIRECTION] | 463 | 91 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:358 | 词法识别；语义待验证 |
 | [FIXTURE] | 18 | 18 | monster/act8/woodendoll_ny/action/woodendoll_yellow.act:27 | 紧接 ADD CATEGORY 或 REMOVE CATEGORY 时属于下一标签。899580 未读到整数返回零，不把这个标签替换为类别 24。 |
 | [FLASH SCREEN EX] | 3 | 3 | passiveobject/actionobject/spc/despair_tower/action/gravity_stay1.act:41 | 词法识别；语义待验证 |
-| [FLASH SCREEN] | 71 | 57 | monster/act8/ghost_flu/action/sout.act:198 | 按渐入、保持、渐出毫秒数、透明度和三色分量提交屏幕闪光。见[斯卡萨与风力](../../scasa.md)。 |
+| [FLASH SCREEN] | 71 | 57 | monster/act8/ghost_flu/action/sout.act:198 | 按渐入、保持、渐出毫秒数、透明度和三色分量提交底层闪屏。AF0F4B 调用 600F60 时不检查来源是否在视口内，层号为 2。见[斯卡萨与风力](../../scasa.md)。 |
 | [FOLLOW SUMMONER] | 2 | 2 | passiveobject/actionobject/monster/bloodbutterfly/action/cocoon_apc2.act:59 | 词法识别；语义待验证 |
 | [FOLLOWING TARGET AND DIRECTION] | 1 | 1 | passiveobject/actionobject/monster/dimensiongate/blackearth/michaela/action/angel.act:27 | 词法识别；语义待验证 |
 | [FOLLOWING TARGET] | 27 | 21 | passiveobject/actionobject/monster/dimensiongate/blackearth/michaela/action/coinchange.act:97 | 词法识别；语义待验证 |
@@ -245,7 +245,7 @@
 | [NOW] | 1652 | 1332 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:669 | 词法识别；语义待验证 |
 | [OFF] | 3473 | 801 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:364 | 词法识别；语义待验证 |
 | [OFf] | 3 | 3 | passiveobject/actionobject/map/dimentiongate/cosmofiend/action/rad_ballb2.act:257 | 混合大小写不符合 AF620B 的开关名称，停止读取当前行为组。 |
-| [ON ATTACKSUCCESS] | 311 | 298 | passiveobject/actionobject/monster/riding/action/drak_sword.act:17 | 攻击成功时触发。不同对象的事件接入范围见执行说明。 |
+| [ON ATTACKSUCCESS] | 311 | 298 | passiveobject/actionobject/monster/riding/action/drak_sword.act:17 | 由实际碰撞源的控制端派发。4F953F → AE5820 对 STUCK 也派发该事件，后续条件由触发器另行检查。详见[斯卡萨](../../scasa.md)。 |
 | [ON CREATE OBJECT] | 1 | 1 | monster/newmonsters/ranjerus/bitbusty/action/proc.act:2 | 词法识别；语义待验证 |
 | [ON DAMAGE] | 240 | 168 | monster/newmonsters/ancient/noir_dimension_gate/action/proc.act:2 | 词法识别；语义待验证 |
 | [ON DESTROY ME] | 3 | 3 | passiveobject/actionobject/monster/dimensiongate/bakal/bakal/action/sidefly.act:418 | 词法识别；语义待验证 |
@@ -306,7 +306,7 @@
 | [SET USE HOMING] | 29 | 22 | passiveobject/actionobject/monster/action/blackhole_mine.act:23 | 本版不识别。结束当前行为，不改变对象的跟踪设置。 |
 | [SET VISIBLITY] | 11 | 6 | passiveobject/actionobject/monster/bloodbutterfly/action/cocoon_chr_start.act:42 | 词法识别；语义待验证 |
 | [SET WIDTH] | 4 | 3 | passiveobject/actionobject/monster/jeff/action/healbox_stay.act:12 | 词法识别；语义待验证 |
-| [SET Z ACCEL] | 1 | 1 | passiveobject/actionobject/trap/action/snowball.act:16 | 词法识别；语义待验证 |
+| [SET Z ACCEL] | 1 | 1 | passiveobject/actionobject/trap/action/snowball.act:16 | AEC72B…AEC79E 设置运动记录的 Z 轴加速度。8105 进入动作时用 −2000 覆盖 OBJ 的重力加速度。见[利库天井](../../ridge.md#哥布林投石车与雪球)。 |
 | [SHAKE INPUT] | 1 | 1 | passiveobject/actionobject/monster/action/bubble_explosion.act:5 | 词法识别；语义待验证 |
 | [SHAKING] | 175 | 167 | passiveobject/actionobject/common/action/junktree.act:35 | 词法识别；语义待验证 |
 | [SIT] | 20 | 20 | monster/newmonsters/lizardman/dragon_man/action/change_action.act:70 | 词法识别；语义待验证 |
@@ -346,7 +346,7 @@
 | [USE TARGET TEAM] | 18 | 16 | passiveobject/actionobject/monster/dimensiongate/blackearth/michaela/action/coinchange.act:98 | 词法识别；语义待验证 |
 | [USE TARGET] | 2 | 2 | passiveobject/actionobject/spc/despair_tower/action/booldrave.act:59 | 词法识别；语义待验证 |
 | [VALIDTIME] | 2 | 2 | passiveobject/actionobject/spc/despair_tower/action/booldrave.act:57 | 词法识别；语义待验证 |
-| [WARNING MARK] | 584 | 109 | passiveobject/actionobject/monster/action/rocketman_rocket1.act:48 | AEBA2B、AEBBCF 预警模式先创建 48012，由控制端在预警结束后提交实际物件和可选运动 PTL。见 monster-attacks.md。 |
+| [WARNING MARK] | 584 | 109 | passiveobject/actionobject/monster/action/rocketman_rocket1.act:48 | AEBA2B、AEBBCF 预警模式先创建 48012，由控制端在预警结束后提交实际物件和可选运动 PTL。6CBDC5 保留原创建者。见 [monster-attacks.md](../../monster-attacks.md) 和[利库天井](../../ridge.md#哥布林投石车与雪球)。 |
 | [WHICH] | 5729 | 1698 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:15 | 词法识别；语义待验证 |
 | [WIND APPENDAGE] | 3 | 2 | monster/newmonsters/dragon/scasa/action/storm_1_ready.act:82 | 为选中的活动对象附加风力。依次读 X、Y 分量、X、Y 方向和持续毫秒数。X 方向 2、Y 方向 1 分别使对应分量取反。见[斯卡萨与风力](../../scasa.md)。 |
 | [WITHIN SIGHT] | 3 | 3 | passiveobject/actionobject/spc/despair_tower/action/cypher_airexp.act:12 | 词法识别；语义待验证 |

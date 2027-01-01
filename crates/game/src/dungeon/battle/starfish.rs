@@ -123,7 +123,6 @@ impl Monster {
             State::Attack(i) if matches!(self.data.skills[i].index, 0 | 1 | 2 | 6) => {
                 self.native.sounds.push("ZGM_SPRING");
             }
-            State::Down => self.native.sounds.push("ZGM_DIE"),
             _ => {}
         }
         if self.starfish.king.is_some() {

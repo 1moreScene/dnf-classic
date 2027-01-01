@@ -101,7 +101,7 @@ impl Session {
                             &mut row,
                             actor,
                             target.checked_sub(old).context("invalid experience")?,
-                            0,
+                            [0; 2],
                             None,
                         )?
                         .1;
@@ -165,7 +165,7 @@ impl Session {
                 } else {
                     tx.execute(
                         "INSERT INTO character_skills(character_id,skill_id,level) VALUES(?1,?2,?3)
-                        ON CONFLICT(character_id,skill_id) DO UPDATE SET level=excluded.level",
+                        ON DUPLICATE KEY UPDATE level=VALUES(level)",
                         params![id, key, level.min(max.try_into()?)],
                     )?;
                 }
@@ -256,7 +256,7 @@ impl Session {
                 let now = crate::avatar::now()?;
                 if let BlackDiamond(days) = action {
                     tx.execute("INSERT INTO account_premiums(account_id,service_id,expires_at) VALUES(?1,256,?2+?3)
-                    ON CONFLICT(account_id,service_id) DO UPDATE SET expires_at=max(expires_at,?2)+?3",params![account,now,i64::from(days)*86400])?;
+                    ON DUPLICATE KEY UPDATE expires_at=GREATEST(expires_at,?2)+?3",params![account,now,i64::from(days)*86400])?;
                 }
                 let phase = if town {
                     stamina::Phase::Town
@@ -291,7 +291,7 @@ impl Session {
             Expert(n) => {
                 let (job, _) = crate::enchant::expert(&tx, id)?;
                 ensure!(job != 0, "missing expert job");
-                tx.execute("UPDATE character_expert_jobs SET experience=min(experience+?2,?3) WHERE character_id=?1",params![id,n,i32::MAX])?;
+                tx.execute("UPDATE character_expert_jobs SET experience=LEAST(experience+?2,?3) WHERE character_id=?1",params![id,n,i32::MAX])?;
                 refresh = true;
             }
             CreatureExp(_) | CreatureFill(_) | Evolve => {
@@ -307,7 +307,7 @@ impl Session {
                     CreatureFill(n) => {
                         tx.execute(
                             "UPDATE character_creatures SET stomach=?2 WHERE creature_uid=?1",
-                            params![pet.uid, f64::from(n)],
+                            params![pet.uid, f64::from(n.min(store.creature_growth.maximum_fill.into()))],
                         )?;
                     }
                     _ => {
@@ -343,13 +343,16 @@ impl Session {
                     "maximum guild level"
                 );
                 let threshold = store.guild_rules.levels[current.min(target)][1];
-                tx.execute("UPDATE guild_state SET level=?2,skill_points=min(65535,max(0,skill_points+?3)),
-                    experience=CASE WHEN ?3>0 THEN max(experience,?4) ELSE min(experience,?4) END WHERE guild_id=?1",params![guild,target,delta,threshold])?;
+                tx.execute("UPDATE guild_state SET level=?2,skill_points=LEAST(65535,GREATEST(0,skill_points+?3)),
+                    experience=CASE WHEN ?3>0 THEN GREATEST(experience,?4) ELSE LEAST(experience,?4) END WHERE guild_id=?1",params![guild,target,delta,threshold])?;
                 tx.commit()?;
                 return store.publish_guild(id, None, false);
             }
             Upgrade(effect) => set_upgrade(&tx, id, effect)?,
             _ => unreachable!(),
+        }
+        if matches!(action, CreatureExp(_) | CreatureFill(_) | Evolve) {
+            frames.push(store.creature_list(&tx,id)?);
         }
         if refresh {
             frames.extend(store.character_frames(&tx, &row, actor, doc, false)?);
@@ -391,11 +394,11 @@ impl Session {
 /// 本机服务进程结束后丢弃待生效效果。强化与增幅分别占一行。
 fn set_upgrade(tx: &Transaction<'_>, id: i64, effect: Effect) -> Result<()> {
     if matches!(effect, Effect::Fail | Effect::Random) {
-        tx.execute("DELETE FROM temp.gm_upgrade WHERE character_id=?1", [id])?;
+        tx.execute("DELETE FROM gm_upgrade WHERE character_id=?1", [id])?;
     }
     if effect != Effect::Random {
         tx.execute(
-            "INSERT OR REPLACE INTO temp.gm_upgrade VALUES(?1,?2,?3)",
+            "REPLACE INTO gm_upgrade VALUES(?1,?2,?3)",
             params![id, effect == Effect::Amplify, effect != Effect::Fail],
         )?;
     }
@@ -404,10 +407,10 @@ fn set_upgrade(tx: &Transaction<'_>, id: i64, effect: Effect) -> Result<()> {
 
 /// 与扣款处在同一个事务，强化回滚时保留下次效果。
 pub(super) fn take_upgrade(tx: &Transaction<'_>, id: i64, amp: bool) -> Result<Option<bool>> {
-    let value=tx.query_row("SELECT success FROM temp.gm_upgrade WHERE character_id=?1 AND amplify=?2",
+    let value=tx.query_row("SELECT success FROM gm_upgrade WHERE character_id=?1 AND amplify=?2",
         params![id,amp],|r|r.get(0)).optional()?;
     if value.is_some() {
-        tx.execute("DELETE FROM temp.gm_upgrade WHERE character_id=?1 AND amplify=?2",params![id,amp])?;
+        tx.execute("DELETE FROM gm_upgrade WHERE character_id=?1 AND amplify=?2",params![id,amp])?;
     }
     Ok(value)
 }

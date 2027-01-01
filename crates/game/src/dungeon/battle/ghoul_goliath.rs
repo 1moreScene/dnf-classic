@@ -49,6 +49,10 @@ impl Monster {
             return Ok(());
         };
         self.advance_native_ai_mode_base(target, now)?;
+        // 7E5EB0 先经 7E5440，再做 2% 与 501530 两次独立抽取。
+        if self.info.monster_index == 50034 {
+            self.request_etc_choice(0, 1, Some(2), true); // 7E5ED5
+        }
         if self.native_ai_mode.mode == 0 {
             return self.initialize_native_ai_mode(now);
         }

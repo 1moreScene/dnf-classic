@@ -2,6 +2,7 @@
 #[test]
 fn breakable_drop_position() {
     let mut map = CNRDMap {
+        original_gate_cells: Default::default(),
         tiles: vec![vec![[0; 14]; 10]],
         extended_tiles: vec![vec![[0; 14]; 10]],
         virtual_movable_area: vec![],

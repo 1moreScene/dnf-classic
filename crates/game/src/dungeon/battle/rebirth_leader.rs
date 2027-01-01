@@ -48,7 +48,6 @@ pub(super) struct Instance {
     last_guard: i32,
     last_dust: i32,
     cancelled: bool,
-    found: bool,
     dust: Emitter,
     aura: Option<CNAuraChangeStatusRebirthGBLLeader>,
 }
@@ -61,7 +60,6 @@ impl Instance {
             last_guard: now,
             last_dust: now,
             cancelled: false,
-            found: false,
             dust: Emitter::new(now),
             aura: None,
         }
@@ -165,11 +163,6 @@ impl Monster {
         let (Some(params), Some(leader)) = (&self.data.leader, &mut self.leader) else {
             return Ok(());
         };
-        if !leader.found && self.control.target.is_some() {
-            // 50B54C 首次取得目标后播放并清空 +2698。
-            leader.found = true;
-            self.native.sounds.push("B_RELIGION_01");
-        }
         if now.wrapping_sub(leader.last_dust) >= params.dust_interval {
             player
                 .particles

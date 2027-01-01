@@ -12,45 +12,14 @@ use dnf_protocol::{
 };
 use crate::db::{Connection, params};
 
-/// 存量账号默认没有权益。旧角色首次结算前无时间戳，不能从 Unix 纪元补给。
-pub(super) fn schema(db: &Connection) -> Result<()> {
-    let tx = db.unchecked_transaction()?;
-    for (table, column, default) in [
-        ("character_progress", "stamina_updated_at", 0),
-        ("characters", "used_fatigue", 0),
-        ("characters", "max_fatigue", 156),
-        ("characters", "cumulative_fatigue", 0),
-        ("characters", "fatigue_day", 0),
-        ("characters", "fatigue_buff", 0),
-    ] {
-        if !tx
-            .prepare(&format!(
-                "SELECT 1 FROM pragma_table_info('{table}') WHERE name=?1"
-            ))?
-            .exists([column])?
-        {
-            tx.execute_batch(&format!(
-                "ALTER TABLE {table} ADD COLUMN {column} INTEGER NOT NULL DEFAULT {default}"
-            ))?;
-        }
-    }
-    tx.execute_batch(
-        "CREATE TABLE IF NOT EXISTS account_premiums(
-        account_id INTEGER NOT NULL REFERENCES accounts(account_id) ON DELETE CASCADE,
-        service_id INTEGER NOT NULL CHECK(service_id BETWEEN 1 AND 256),
-        expires_at INTEGER NOT NULL CHECK(expires_at>=0),PRIMARY KEY(account_id,service_id));
-        CREATE TABLE IF NOT EXISTS character_premium_effects(
-        character_id INTEGER NOT NULL REFERENCES characters(character_id) ON DELETE CASCADE,
-        service_id INTEGER NOT NULL,active INTEGER NOT NULL CHECK(active IN (0,1)),
-        PRIMARY KEY(character_id,service_id));",
-    )?;
-    tx.commit()?;
-    Ok(())
-}
-
 /// GameDayAt 的 UTC+8 每日六点分界。
 pub(super) fn day(time: i64) -> i64 {
     (time + 7200).div_euclid(86400)
+}
+
+/// 疲劳与每日补发使用同一个东八区六点边界，返回下个游戏日开始的 UTC 秒。
+pub(super) fn next_day(time: i64) -> i64 {
+    (day(time) + 1) * 86400 - 7200
 }
 
 /// 按账号权益和每个角色的上次生效标记调平，重复检查不再补发二十点。
@@ -67,19 +36,19 @@ fn reconcile(db: &Connection, account: i64, time: i64) -> Result<i64> {
         |r| r.get(0),
     )?;
     if expires > 0 {
-        db.execute("UPDATE characters SET used_fatigue=MAX(0,188-MIN(188,MAX(0,max_fatigue-used_fatigue)+20)),max_fatigue=188
+        db.execute("UPDATE characters SET used_fatigue=GREATEST(0,188-LEAST(188,GREATEST(0,max_fatigue-used_fatigue)+20)),max_fatigue=188
             WHERE account_id=?1 AND NOT EXISTS(SELECT 1 FROM character_premium_effects e
             WHERE e.character_id=characters.character_id AND e.service_id=256 AND e.active=1)",[account])?;
     } else {
         db.execute(
-            "UPDATE characters SET used_fatigue=MIN(used_fatigue,156),max_fatigue=156
+            "UPDATE characters SET used_fatigue=LEAST(used_fatigue,156),max_fatigue=156
             WHERE account_id=?1 AND (max_fatigue<>156 OR used_fatigue>156)",
             [account],
         )?;
     }
     db.execute("INSERT INTO character_premium_effects(character_id,service_id,active)
         SELECT character_id,256,?2 FROM characters WHERE account_id=?1
-        ON CONFLICT(character_id,service_id) DO UPDATE SET active=excluded.active",params![account,expires>0])?;
+        ON DUPLICATE KEY UPDATE active=VALUES(active)",params![account,expires>0])?;
     Ok(expires)
 }
 
@@ -117,11 +86,12 @@ pub(super) fn recover_fatigue(
 pub(super) fn charge(
     db: &Connection,
     rules: &dnf_pvf::guild::GuildRules,
+    world: &crate::world::World,
     members: &[Option<(u16, i64)>; 4],
     entry: bool,
 ) -> Result<Option<u8>> {
     let tx = db.unchecked_transaction()?;
-    let failed = charge_in(&tx, rules, members, entry)?;
+    let failed = charge_in(&tx, rules, world, members, entry)?;
     if failed.is_none() {
         tx.commit()?;
     }
@@ -132,30 +102,56 @@ pub(super) fn charge(
 pub(super) fn charge_in(
     tx: &Connection,
     rules: &dnf_pvf::guild::GuildRules,
+    world: &crate::world::World,
     members: &[Option<(u16, i64)>; 4],
     entry: bool,
 ) -> Result<Option<u8>> {
     let time = now()?;
+    // ChargeDungeonEntry / AddUsedFatigue / ChargePartyRoom 均在无限疲劳活动中跳过师徒贡献。
+    let unlimited = tx.prepare_cached(
+        "SELECT 1 FROM dnf_event_log WHERE event_type=1 AND start_time<=?1 AND end_time=0",
+    )?.exists([time])?;
     for (slot, member) in members.iter().enumerate() {
         let Some((_, id)) = member else { continue };
-        let account = tx.query_row(
-            "SELECT account_id FROM characters WHERE character_id=?1",
-            [id],
-            |r| r.get(0),
-        )?;
-        reconcile(&tx, account, time)?;
-        if tx.execute(
-            "UPDATE characters SET used_fatigue=MIN(used_fatigue+1,max_fatigue),
-            cumulative_fatigue=MIN(cumulative_fatigue+1,65535)
-            WHERE character_id=?1 AND (?2=0 OR used_fatigue<max_fatigue)",
-            params![id, entry],
-        )? != 1
-        {
+        if !charge_character(tx, rules, *id, entry, 1, time)? {
             return Ok(Some(slot as u8));
         }
-        crate::guild::charge(tx, rules, *id, entry)?;
+        if !unlimited {
+            world.record_mentor_contribution(tx, *id, 0, 1)?;
+        }
     }
     Ok(None)
+}
+
+/// 普通地图每次一点，战场一次结清 DGN 指定的疲劳。扣量与所有公会贡献同事务提交。
+pub(super) fn charge_character(
+    tx: &Connection,
+    rules: &dnf_pvf::guild::GuildRules,
+    id: i64,
+    entry: bool,
+    amount: u16,
+    time: i64,
+) -> Result<bool> {
+    if amount == 0 { return Ok(true) }
+    let account = tx.query_row(
+        "SELECT account_id FROM characters WHERE character_id=?1",
+        [id],
+        |r| r.get(0),
+    )?;
+    reconcile(tx, account, time)?;
+    if tx.execute(
+        "UPDATE characters SET used_fatigue=LEAST(used_fatigue+?3,max_fatigue),
+        cumulative_fatigue=LEAST(cumulative_fatigue+?3,65535)
+        WHERE character_id=?1 AND (?2=0 OR used_fatigue+?3<=max_fatigue)",
+        params![id, entry, amount],
+    )? != 1
+    {
+        return Ok(false);
+    }
+    for point in 0..amount {
+        crate::guild::charge(tx, rules, id, entry && point == 0)?;
+    }
+    Ok(true)
 }
 
 /// 恢复只计完整周期，在线保留余秒，选角、退图和离线时重设起点。
@@ -221,6 +217,51 @@ pub(super) struct Status {
     pub next: i64,
 }
 
+impl Status {
+    /// 城镇恢复、单人退出和团灭回城共用疲劳、虚弱及身份的通知顺序。决斗场保留频道属性。
+    pub(super) fn packets(
+        &self,
+        returning: bool,
+        previous: Option<&Fatigue>,
+        pvp: bool,
+        load_identity: impl FnOnce() -> Result<Frame>,
+    ) -> Result<Vec<Frame>> {
+        let mut frames = vec![];
+        if returning || previous != Some(&self.fatigue) {
+            frames.push(notification(town::FATIGUE, self.fatigue.body()));
+        }
+        if !pvp && (self.changed || (returning && (self.stamina < 100 || self.applied))) {
+            let opcode = if self.applied {
+                town::CITRIS_NOTIFICATION_33
+            } else {
+                town::CITRIS_NOTIFICATION_4
+            };
+            frames.push(notification(opcode, vec![self.stamina]));
+            frames.push(load_identity()?);
+        }
+        Ok(frames)
+    }
+}
+
+impl Store {
+    /// 用同一份体力事务中的角色资料刷新公开身份，私有详情不广播。
+    pub(super) fn stamina_identity(
+        &self,
+        tx: &crate::db::Transaction<'_>,
+        actor: u16,
+        row: &crate::Stored,
+    ) -> Result<Frame> {
+        let data = self.character_frames(
+            tx,
+            row,
+            actor,
+            &self.character_documents[&row.character.job],
+            false,
+        )?;
+        identity(&data).context("missing identity").cloned()
+    }
+}
+
 /// 比对原值及时钟后写回。地下城内不恢复，退出被豁免时也不能把整段战斗时间算成城镇时间。
 pub(super) fn update(db: &Connection, id: i64, phase: Phase, time: i64) -> Result<Status> {
     let (account,value,updated,level):(i64,u8,i64,u8)=db.query_row(
@@ -251,7 +292,7 @@ pub(super) fn update(db: &Connection, id: i64, phase: Phase, time: i64) -> Resul
             "stamina conflict"
         );
     }
-    let mut next = (day(time) + 1) * 86400 - 7200;
+    let mut next = next_day(time);
     if expires > 0 {
         next = next.min(expires);
     }
@@ -357,24 +398,22 @@ impl Session {
             } else if let Err(e) = position {
                 server_error!("位置保存失败 {e:#}");
             }
-            s.commit_stamina(db, returning, phase)?;
+            // 提交失败也要独立结清师徒贡献、撤销在线地址。保留正常离场的体力和公会写回顺序。
+            let status = s.commit_stamina(db, returning, phase);
+            // 账号租约在清理完本频道的队伍与视野后释放。
+            s.mentor_depart(db)?;
+            status?;
             Ok(())
         };
-        let (store, result) = if shared.pool.is_some() {
-            let worker = store.detached()?;
-            let (store, _, result) = self.outside(
-                shared,
-                store,
-                &[self.actor_id],
-                worker,
-                "depart",
-                |s, db| Ok(save(s, db)),
-            )?;
-            (store, result)
-        } else {
-            let result = save(self, &store);
-            (store, result)
-        };
+        let worker = store.detached();
+        let (store, _, result) = self.outside(
+            shared,
+            store,
+            &[self.actor_id],
+            worker,
+            "depart",
+            |s, db| Ok(save(s, db)),
+        )?;
         if returning {
             result?;
         } else if let Err(e) = result {
@@ -390,37 +429,18 @@ impl Session {
         status: Status,
         returning: bool,
     ) -> Result<Vec<Frame>> {
-        let mut frames = vec![];
-        let applied = status.applied;
-        if returning
-            || self.loading_data.as_ref().and_then(|d| d.fatigue.as_ref()) != Some(&status.fatigue)
-        {
-            frames.push(notification(town::FATIGUE, status.fatigue.body()));
-        }
-        // 决斗场仍按城镇在线时钟恢复，实际虚弱值只保存在进度表，禁止通知覆盖频道属性。
-        if !store.channels.pvp(self.channel)
-            && (status.changed || (returning && (status.stamina < 100 || applied)))
-        {
-            frames.push(notification(
-                if applied {
-                    town::CITRIS_NOTIFICATION_33
-                } else {
-                    town::CITRIS_NOTIFICATION_4
-                },
-                vec![status.stamina],
-            ));
-            let row = self.selected.as_ref().context("missing actor")?;
-            let tx = store.database.unchecked_transaction()?;
-            let data = store.character_frames(
-                &tx,
-                row,
-                self.actor_id,
-                &store.character_documents[&row.character.job],
-                false,
-            )?;
-            frames.push(identity(&data).context("missing identity")?.clone());
-            tx.commit()?;
-        }
+        let frames = status.packets(
+            returning,
+            self.loading_data.as_ref().and_then(|d| d.fatigue.as_ref()),
+            store.channels.pvp(self.channel),
+            || {
+                let row = self.selected.as_ref().context("missing actor")?;
+                let tx = store.database.unchecked_transaction()?;
+                let frame = store.stamina_identity(&tx, self.actor_id, row)?;
+                tx.commit()?;
+                Ok(frame)
+            },
+        )?;
         self.install_updates(store, &frames)?;
         Ok(frames)
     }

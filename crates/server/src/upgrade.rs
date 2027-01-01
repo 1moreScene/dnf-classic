@@ -147,7 +147,7 @@ impl Session {
         let mut reply = if let Operation::Upgrade(amp) = q.operation {
             // UpgradeHandlers 只将仍生效的强化秘药计入普通材料强化。
             if !amp && q.ticket.is_none() && tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM character_timed_items WHERE character_id=?1 AND kind=1 AND item_id=?2 AND expires_at>unixepoch())", params![id, dnf_game::inventory::UPGRADE_POTION], |row| row.get::<_,bool>(0)
+                "SELECT EXISTS(SELECT 1 FROM character_timed_items WHERE character_id=?1 AND kind=1 AND item_id=?2 AND expires_at>UNIX_TIMESTAMP())", params![id, dnf_game::inventory::UPGRADE_POTION], |row| row.get::<_,bool>(0)
             )? {
                 q.failure = (f64::from(q.failure)*0.95 - 5000.).max(0.) as u32;
             }
@@ -195,7 +195,7 @@ impl Session {
             "UPDATE character_items SET attribute=?1,enhance_type=?2,enhance_value=?3
           WHERE character_id=?4 AND space=0 AND slot=?5 AND item_id=?6 AND attribute=?7
           AND enhance_type=?8 AND enhance_value=?9 AND additional=?10 AND durability=?11
-          AND sealed=?12 AND enchant=?13 AND (expires_at=0 OR (?14 AND expires_at>unixepoch()))",
+          AND sealed=?12 AND enchant=?13 AND (expires_at=0 OR (?14 AND expires_at>UNIX_TIMESTAMP()))",
             params![
                 changed.attribute,
                 changed.enhance_type,
@@ -276,7 +276,7 @@ impl Session {
                     changes.items.push(row);
                 }
             }
-            tx.execute_batch("RELEASE destroy_rewards")?;
+            tx.execute_batch("RELEASE SAVEPOINT destroy_rewards")?;
         }
         changes.items.push(changed);
         if q.gold != 0 {

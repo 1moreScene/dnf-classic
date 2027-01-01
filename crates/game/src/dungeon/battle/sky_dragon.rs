@@ -54,7 +54,6 @@ pub(super) struct Instance {
     last_call: i32,
     alert: Option<[u16; 2]>,
     flap: bool,
-    found: bool,
     backward: bool,
     biting: bool,
     // 8027D1 的命令字段与 801BCC 的发射准备位相互独立。
@@ -328,18 +327,7 @@ impl Monster {
         d.wing_command = None;
         d.shot_used = false;
         let id = self.info.monster_index;
-        if self.state == State::Down && previous != State::Down && self.hp == 0 {
-            // 4CAE18 读取 +1FF8。803191 和 7FDAD9 分别安装翼龙与龙人的死亡声。
-            self.native.sounds.push(if matches!(id, 50 | 51) {
-                "FLYDRAGON_DIE"
-            } else {
-                "DRAGONMAN_DIE"
-            });
-        }
         if matches!(id, 50 | 51) {
-            if matches!(self.state, State::Attack(_)) {
-                self.native.sounds.push("FLYDRAGON_HIT");
-            }
             if id == 50 && matches!(self.state,State::Attack(i) if self.data.skills[i].index==1) {
                 Self::attach_layer(&mut self.attached, &p.layers[&8], 100, [0; 2], now)?;
             }
@@ -770,11 +758,6 @@ impl Monster {
     fn dragon_walk(&mut self, now: i32) -> Result<()> {
         let frame = GetAnimationFrameIndex(&self.animation).unwrap_or(0);
         let d = self.dragon.as_mut().unwrap();
-        // 7FDAF7 安装 +2698。50B54C 在第一次取得目标时消费并清空。
-        if !d.found && self.control.target.is_some() {
-            d.found = true;
-            self.native.sounds.push("DRAGONMAN_FIND");
-        }
         if self.state == State::Moving {
             let backward =
                 (self.walking_velocity[0] > 0.) != self.right || self.walking_velocity[0] == 0.;

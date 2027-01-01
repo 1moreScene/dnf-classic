@@ -60,7 +60,7 @@ class TownPresence(unittest.TestCase):
     peer = characters.CharacterTests.peer
     ui = characters.CharacterTests.ui
 
-    def select(self, peer, index):
+    def select(self, peer, index, *, welcome_frame=characters.WELCOME_FRAME):
         """完整消费选角和私人房间响应，保存服务器的 USERINFO0 供跨连接逐字节比较。"""
         peer.send(4, bytes([index]))
         kind, opcode, selection = peer.receive()
@@ -79,7 +79,7 @@ class TownPresence(unittest.TestCase):
             peer.mail_count, = struct.unpack('<h', welcome[2])
             self.assertGreater(peer.mail_count, 0)
             welcome = peer.receive()
-        self.assertEqual(welcome, characters.WELCOME_FRAME)
+        self.assertEqual(welcome, welcome_frame)
         self.assertEqual(peer.receive(), (0, 23, room))
         self.assertEqual(peer.receive(), (0, 24, users(room)))
 
@@ -99,6 +99,20 @@ class TownPresence(unittest.TestCase):
             self.assertEqual(other.receive(), (0, 3, peer.activity))
             self.assertEqual(other.receive(), (0, 23, target))
         return target
+
+    def test_welcome_from_file(self):
+        """在独立工作目录替换提示，核对启动时读取的正文与首个私人房间通知顺序。"""
+        self.stop()
+        notice = self.root / 'config/welcome.str'
+        notice.parent.mkdir()
+        text = '入场测试 & BUG 反馈: https://example.com/'
+        notice.write_bytes((text + '\r\n').encode('utf-8-sig'))
+        self.start('--pvf', str(characters.ROOT/'dnf-client/Script.pvf'), cwd=self.root)
+        notice.unlink()
+        peer = self.peer()
+        peer.roster()
+        self.assertEqual(peer.create('提示甲')[0], b'\1')
+        self.select(peer, 0, welcome_frame=(0, 12, bytes(3) + characters.wire_string(text)))
 
     def test_public_area_lifecycle(self):
         """三名角色分两区，验证私人隔离、双向通知、半包、跨区、断线以及同一连接重新选角。"""

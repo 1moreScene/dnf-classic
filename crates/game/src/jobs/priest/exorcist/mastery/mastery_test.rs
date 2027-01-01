@@ -232,6 +232,42 @@ fn accept<const N: usize>(p: &mut PlayerCharacter, body: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// 队伍判交暂借整张物件表时，战斧精通新建的 24028 必须保留在旧物件之后且只发布一次。
+#[test]
+fn battle_axe_hit_restores_created_objects() -> Result<()> {
+    let a = archive()?;
+    let (_, chr) = Document::for_job(&a, 4)?;
+    let mut p = actor(&a, 0, false, &[[83, 5]])?;
+    p.change_weapon(&a, &chr, 4)?;
+    mastery_attack(&mut p);
+    let mut expected = Vec::new();
+    let mut sent = Vec::new();
+    for _ in 0..2 {
+        let previous = std::mem::take(&mut p.objects.instances);
+        p.body_hit_callback(
+            HitCallback::Attacker,
+            TARGET,
+            [410, 300, 0],
+            CollisionBox::from_bounds([400, 298, 20, 20, 4, 50]),
+            false,
+            None,
+            true,
+        )?;
+        assert_eq!(p.objects.instances.len(), 1);
+        let created = &p.objects.instances[0];
+        assert_eq!(created.definition.index, 24028);
+        assert!(!expected.contains(&created.id));
+        expected.push(created.id);
+        p.objects.restore_hit_instances(previous);
+        assert_eq!(p.objects.instances.iter().map(|o| o.id).collect::<Vec<_>>(), expected);
+        p.objects.publish_creations(1, &mut sent)?;
+        assert_eq!(sent.len(), expected.len());
+    }
+    p.objects.publish_creations(1, &mut sent)?;
+    assert_eq!(sent.len(), 2);
+    Ok(())
+}
+
 /// 75B280、75E7C0 从实际攻击分派到 4FA3A0 与 4FAF50，两端都要加载相同原版动作。
 #[test]
 fn scythe_and_axe_callbacks() -> Result<()> {

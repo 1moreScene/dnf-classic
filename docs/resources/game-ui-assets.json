@@ -7,40 +7,47 @@
         "source": "ImagePacks2/sprite_interface.NPK",
         "output": "ImagePacks2/game_ui_sprite_interface.npk",
         "source_sha256": "e0952968d54f50fc4d79b69d64ed2a78cb53f32037089231c872fb068be9bda1",
-        "sha256": "953f81d814070b5469a2ef9ee579181af0d8326152e3764393165a8ae64685a5",
+        "sha256": "abf9a418d55a93e0240f0abdb69e0453df2332bae7eb572d72220fa146c2b49b",
         "entries": [
           {
             "index": 0,
+            "path": "sprite/interface/danjin_gambling_window.img",
+            "offset": 1636,
+            "bytes": 137111,
+            "sha256": "066e7a8c145398c7468a935de22323b6f3f24e4e908b9b47e5bf203d1917df0b"
+          },
+          {
+            "index": 1,
             "path": "sprite/interface/iteminventorywindow.img",
-            "offset": 1372,
+            "offset": 138747,
             "bytes": 71007,
             "sha256": "e3a91b52da6762da3784619806f706f482a751b10dc66632a29aff643be26a61"
           },
           {
-            "index": 1,
+            "index": 2,
             "path": "sprite/interface/mainhud.img",
-            "offset": 72379,
+            "offset": 209754,
             "bytes": 83811,
             "sha256": "3065b2a6ee851aa159a36fa5a80244da3919787e66e8c8b888fd4cdfc847efc4"
           },
           {
-            "index": 2,
+            "index": 3,
             "path": "sprite/interface/newiteminventory.img",
-            "offset": 156190,
+            "offset": 293565,
             "bytes": 84808,
             "sha256": "5efa3dee0fe263dafe5a20cb536dfb959c1b23bff60473bf15a237fcb4cea9b1"
           },
           {
-            "index": 3,
+            "index": 4,
             "path": "sprite/interface/statusillust.img",
-            "offset": 240998,
+            "offset": 378373,
             "bytes": 32882,
             "sha256": "05d00762148e160d785ca163a4eac921b9c6e4bb2b995f5123dc84edbe1d6021"
           },
           {
-            "index": 4,
+            "index": 5,
             "path": "sprite/interface/statuswindow.img",
-            "offset": 273880,
+            "offset": 411255,
             "bytes": 29876,
             "sha256": "3de675a91a4cfea3a60f4dcde15b9e3f4ee2bfa31149ba02c1e1aec6123fbb84"
           }
@@ -122,6 +129,12 @@
     ],
     "files": [],
     "image_candidates": {
+      "sprite/interface/danjin_gambling_window.img": [
+        {
+          "source": "ImagePacks2/sprite_interface.NPK",
+          "sha256": "066e7a8c145398c7468a935de22323b6f3f24e4e908b9b47e5bf203d1917df0b"
+        }
+      ],
       "sprite/interface/iteminventorywindow.img": [
         {
           "source": "ImagePacks2/sprite_interface.NPK",

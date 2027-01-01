@@ -17,6 +17,13 @@ use crate::character::equipment_effects::{AuraActor,AuraChanges};
 use crate::jobs::constants::swordman::DARK_AURA;
 
 impl Swordman {
+    /// 77DA7F 调完公共技能接收后，77DAE3..77DAEF 对里鬼的每次使用清除取消残影。
+    pub(in crate::jobs) fn after_skill_use(&self, index: i32, fx: &mut PlayerEffects) {
+        if index == skill_id::WEAPON_COMBO {
+            fx.body.clear_cancel();
+        }
+    }
+
     /// 空中连斩是已有跳攻的追加段，独立技能可用时让出快捷入口。
     pub(in crate::jobs) fn airborne_follow_up(&self,id:i32)->bool {
         id==super::techniques::AIR_CHAIN_SLASH

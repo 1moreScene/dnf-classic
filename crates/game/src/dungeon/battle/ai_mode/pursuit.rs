@@ -11,6 +11,7 @@ enum Pursuit {
     Alternate(u32),
     TauCaptain,
     YoungSpider,
+    Zepplin,
 }
 
 impl Pursuit {
@@ -24,6 +25,7 @@ impl Pursuit {
             0x83EF50 | 0x83DE10 | 0x7F5580 | 0x7F5640 => Self::ApproachOnly,
             0x846C90 | 0x7E3170 | 0x86D5C0 | 0x86D420 | 0x876520 | 0x872FE0 | 0x873280
             | 0x7E0570 | 0x824E80 => Self::Approach,
+            0x8368C0 | 0x836460 => Self::Zepplin,
             0x879F40 => Self::Thief,
             0x86E970 | 0x872C50 => Self::Chase,
             0x7EACE0 => Self::Nugol,
@@ -46,10 +48,12 @@ impl Pursuit {
             (4, true) => match self {
                 Chase | Nugol | YoungSpider => Some(5),
                 TauCaptain if below(30) => Some(5),
+                Zepplin if below(5) => Some(5),
                 Alternate(_) if below(10) => Some(5),
                 _ => None,
             },
             (5, true) => match self {
+                Zepplin if below(5) => Some(4),
                 Alternate(chance) if below(chance as i32) => Some(4),
                 YoungSpider if below(10) => Some(4),
                 _ => None,
@@ -89,6 +93,8 @@ impl Monster {
         self.advance_native_ai_mode_base(target, now)?;
         let mode = self.native_ai_mode.mode;
         if mode == 0 {
+            // 835D95 明确提交 13，不走 500D20 的领主分支。
+            if policy == Pursuit::Zepplin { return self.change_native_ai_mode(13, now); }
             self.initialize_native_ai_mode(now)?;
             if policy == Pursuit::Nugol {
                 self.change_native_ai_mode(15, now)?;

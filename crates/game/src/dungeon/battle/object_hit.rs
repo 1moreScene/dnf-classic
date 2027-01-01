@@ -296,6 +296,8 @@ impl Pair<'_> {
             self.seed,
             r.resources.statuses.room_seed,
             reinforcement,
+            r.attributes.war_room_level,
+            if matches!(self.origin, Origin::Player(..)) {r.attributes.pvp} else {None},
         )
     }
 }
@@ -319,6 +321,8 @@ impl PassiveObject {
         seed: u32,
         room_seed: u32,
         reinforcement: [i32; 4],
+        basis: Option<i16>,
+        source: Option<[f32; 13]>,
     ) -> Result<i32> {
         let mut defender = DefenderDamageProperties::base(
             self.object_flags(), self.source_level as i8, [0; 2], [0; 2],
@@ -331,10 +335,11 @@ impl PassiveObject {
             HitDirectionContext::back_attack(attack, direction, facing(self.motion.right)), false,
         );
         event.hp_damage_addition = attack.weakness_damage(room_seed, self.hp.unwrap_or_default(), None);
+        let mut environment = event.room_environment(basis, source, None);
         let input = DamageCalculationInput {
             attack: attack.clone(), attacker, defender, event, rules: rules.clone(),
         };
-        Ok(input.calculate(&mut InitialEnvironment)?.damage)
+        Ok(input.calculate(&mut environment)?.damage)
     }
 }
 
@@ -369,7 +374,7 @@ impl Monster {
             .direction();
             let attack = self.display().enchanted(attack, false);
             target.map_hit_damage(&attack, self.attack_values(), direction, rules,
-                crate::combat::hit_receive::hit_receive_seed(packet) as u32, room_seed, [0; 4])?
+                crate::combat::hit_receive::hit_receive_seed(packet) as u32, room_seed, [0; 4], None, None)?
         } else { 0 };
         AddHitObject(&mut self.grass_history, key);
         target.damage_contact_from(Some((Key::Monster(self.identity()), self.identity())), amount,

@@ -1,7 +1,7 @@
 //! CNRDBaseInterface 的 MainHUD 消费者；比例、裁剪和按钮均走公共控件接口。
 use super::{
     PlayerStatus,
-    mobile_hud::{BAR_HEIGHT, BAR_WIDTH, Emblem, GOLD, ITEM_STRIP, LEVEL_CELL, Skin},
+    mobile_hud::{BAR_HEIGHT, BAR_WIDTH, Emblem, GOLD, LEVEL_CELL, Skin},
 };
 use crate::{
     assets::Assets,
@@ -18,12 +18,22 @@ use std::collections::VecDeque;
 
 const IMAGE: &str = "interface/mainhud.img";
 
+mod durability;
+
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct GaugeValue {
     pub current: i32,
     pub maximum: i32,
 }
 impl GaugeValue {
+    /// A4EFC1 用百分比替换本人的 HP 液面，A551D9 的悬停帮助仍用角色实际 HP。
+    fn fill(self, index: usize, assault_hp: Option<u32>) -> Self {
+        if index == 0 && let Some(percent) = assault_hp {
+            return Self { current: percent as i32, maximum: 100 };
+        }
+        self
+    }
+
     /// 原 A4EF00 通过 BC7400 以单精度端点、双精度运算和 CRT 截断求裁剪高度。
     pub fn extent(self, pixels: i32) -> i32 {
         if self.current >= self.maximum {
@@ -138,6 +148,11 @@ pub struct CNRDBaseInterface {
     gauges: [GaugeHistory; 2],
     #[serde(skip)]
     gauge_values: [(i32, i32); 2],
+    /// 仅缓存本次绘制用的 +214，既不改角色 HP，也不改队友槽和帮助数字。
+    #[serde(skip)]
+    assault_hp: Option<u32>,
+    #[serde(skip)]
+    creature: std::cell::Cell<Option<super::creature_inventory::Hud>>,
     #[serde(skip)]
     notices: std::cell::RefCell<Vec<Notice>>,
 }
@@ -229,6 +244,17 @@ impl CNRDBaseInterface {
         Ok(())
     }
 
+    /// A4EF9F 调 57F3C0 检查本人参战，再由 56D570 过滤活动号。转入战斗恢复普通血球。
+    pub(crate) fn set_assault_hp(
+        &mut self,
+        power: &dnf_protocol::guild::power::PowerWar,
+        actor: u16,
+        town_activity: bool,
+    ) -> bool {
+        let percent = (power.joined && town_activity).then(|| power.hp_percent(actor));
+        std::mem::replace(&mut self.assault_hp, percent) != percent
+    }
+
     /// A53B1B、A53B24 共用会话时钟。数值变化时重建文字与帮助，缓动帧原地改裁剪。
     pub(crate) fn update_gauges(
         &mut self,
@@ -237,6 +263,9 @@ impl CNRDBaseInterface {
         mut scene: Option<&mut Scene>,
     ) -> Result<bool> {
         let previous = std::mem::replace(&mut self.status_now, now);
+        if let Some(scene) = scene.as_deref_mut() {
+            self.update_durability(scene)?;
+        }
         let mut changed = self.status_detail.get().is_some()
             && previous / 1000 != now / 1000
             && scene.as_ref().is_some_and(|scene| scene.touch_controls);
@@ -245,7 +274,7 @@ impl CNRDBaseInterface {
             let raw = (value.current, value.maximum);
             let last = std::mem::replace(&mut self.gauge_values[index], raw);
             changed |= last != raw;
-            let height = value.extent(56);
+            let height = value.fill(index, self.assault_hp).extent(56);
             if height == history.current && history.trails.is_empty() {
                 continue;
             }
@@ -305,7 +334,8 @@ impl CNRDBaseInterface {
                 false,
             )?;
             let id = scene.touch_image(assets, &format!("hud:{name}"), rect, skin)?;
-            scene.set_image_clip(id, Some([0, 0, value.extent(BAR_WIDTH), BAR_HEIGHT]))?;
+            let extent = value.fill(index, self.assault_hp).extent(BAR_WIDTH);
+            scene.set_image_clip(id, Some([0, 0, extent, BAR_HEIGHT]))?;
             let history = &self.gauges[index];
             for i in 0..history.trails.len() {
                 let base =
@@ -354,7 +384,7 @@ impl CNRDBaseInterface {
             .into_iter()
             .enumerate()
         {
-            let extent = value.extent(56);
+            let extent = value.fill(index, self.assault_hp).extent(56);
             let id = layout::image(
                 scene,
                 assets,
@@ -491,16 +521,18 @@ impl CNRDBaseInterface {
             if personal {
                 scene.touch_panel(assets, "hud:status-panel", [left + 44, 13, 193, 61])?;
             }
-            let rect = if configure_skills && self.extended_skill_slots {
-                [ITEM_STRIP[0], 370, ITEM_STRIP[2], 91]
-            } else {
-                ITEM_STRIP
-            };
+            let mut rect = scene.touch_item_strip();
+            if configure_skills && self.extended_skill_slots {
+                rect = [rect[0], 370, rect[2], 91];
+            }
             let first = scene.states.len();
             scene.draw_touch_counted_gauges(assets, rect)?;
-            if !scene.touch_skill_groups.is_empty() {
-                // 在物品栏上方继续避开实际出现的次数槽，不为未装填的技能预留位置。
+            if !scene.touch_skill_groups.is_empty() || scene.touch_war.is_some() {
+                // 职业物件与战场提示都避开实际出现的次数槽，不为未装填的技能预留位置。
                 let bottom = scene.states[first..].iter().map(|s| s.position[1]).min().unwrap_or(rect[1]);
+                if let Some(war) = &mut scene.touch_war {
+                    war.item_top = Some(bottom);
+                }
                 scene.place_touch_skill_groups(bottom);
             }
             let base = scene.touch_panel(assets, "hud:background", rect)?;
@@ -691,7 +723,7 @@ impl CNRDBaseInterface {
                 break;
             }
             let position = if touch {
-                let x = 196 + slot as i32 * 42;
+                let x = scene.touch_slot_x(slot);
                 scene.touch_tile(
                     assets,
                     &format!("hud:item-slot:{slot}"),
@@ -727,6 +759,10 @@ impl CNRDBaseInterface {
         }
         if !touch || !configure_skills {
             scene.item_route(background, 0, None, assets.equipped_catalog()?);
+        }
+        // A54754 紧邻等级绘制，叠在球和底板上。与整组 MainHUD 一次缩放、一次平移。
+        if !touch {
+            super::creature_inventory::hud(scene, assets, data, &self.creature)?;
         }
         // 等级按钮和数字属于左上面板；不建立按钮就不会在原位置留下透明的切换热区。
         if !personal {

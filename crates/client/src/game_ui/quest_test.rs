@@ -487,27 +487,17 @@ fn common_skill_town_panels() -> Result<()> {
     let mut scene = empty(&mut assets)?;
     ui.draw_guild(&mut scene, &mut assets, &mut font)?;
     super::window::snapshot(&mut scene, &mut assets, &mut font, "guild-create")?;
-    for (i, key, value) in [(0, "name", "公会"), (1, "address", "guild60")] {
-        let cmd = ui
-            .guild_events(
-                &[
-                    event(
-                        &format!("guild:{key}"),
-                        EventKind::TextChanged(value.into()),
-                    ),
-                    event(&format!("guild:check-{key}"), EventKind::Clicked),
-                ],
-                100,
-                &mut modal,
-                &assets,
-            )
-            .context("missing duplicate check")?;
-        assert!(matches!(
-            (i, &cmd),
-            (0, Command::CheckName(_)) | (1, Command::CheckAddress(_))
-        ));
-        ui.guild_result(&assets, &cmd, None, &mut modal)?;
-    }
+    let cmd = ui.guild_events(
+        &[
+            event("guild:name", EventKind::TextChanged("公会".into())),
+            event("guild:check-name", EventKind::Clicked),
+        ],
+        100,
+        &mut modal,
+        &assets,
+    ).context("missing duplicate check")?;
+    assert!(matches!(&cmd, Command::CheckName(name) if name == "公会"));
+    ui.guild_result(&assets, &cmd, None, &mut modal)?;
     assert!(
         ui.guild_events(
             &[
@@ -555,9 +545,12 @@ fn common_skill_town_panels() -> Result<()> {
         experience: 675,
         ..Default::default()
     });
+    // 9E73AA 提交后关闭登记窗；重新打开社区页才请求公会成员。
+    assert!(!ui.guild_window.open);
+    ui.open_guild()?;
     let mut body = vec![1];
     body.extend(42u32.to_le_bytes());
-    dnf_protocol::put_string(&mut body, b"guild60");
+    dnf_protocol::put_string(&mut body, &dnf_protocol::name_bytes("公会")?);
     body.extend(0u32.to_le_bytes());
     body.extend(10u16.to_le_bytes());
     body.push(10);
@@ -575,7 +568,7 @@ fn common_skill_town_panels() -> Result<()> {
         ]);
         body.extend(0u32.to_le_bytes());
     }
-    ui.guild_page(true, &body)?;
+    ui.guild_page(dnf_protocol::guild::CALL_GUILD_MEMBERS, &body)?;
     let mut scene = empty(&mut assets)?;
     ui.draw_guild(&mut scene, &mut assets, &mut font)?;
     assert!(scene.find("guild:select:0").is_err());
@@ -589,25 +582,27 @@ fn common_skill_town_panels() -> Result<()> {
     scene.mouse(true, &mut font)?;
     scene.mouse(false, &mut font)?;
     let events = scene.drain_events();
-    ui.guild_input(&mut scene, &events, &mut modal, &assets);
+    ui.guild_input(&mut scene, &events, &mut modal, &assets)?;
     let mut menu = empty(&mut assets)?;
     ui.draw_guild(&mut menu, &mut assets, &mut font)?;
     super::window::snapshot(&mut menu, &mut assets, &mut font, "guild-menu")?;
-    for (i, name) in [
+    let commands = [
         "guild:menu",
+        "guild:party-whisper",
+        "guild:party-friend-add",
+        "guild:party-block",
         "guild:kick",
         "guild:delegate",
         "guild:grade:0",
         "guild:grade:4",
         "guild:grade:3",
-    ]
-    .iter()
-    .enumerate()
-    {
+    ];
+    let [left, top, _, _] = layout::command_rect([x + 5, y + 5], commands.len() - 1);
+    for (i, name) in commands.iter().enumerate() {
         let control = menu.find(name)?;
         assert_eq!(
             menu.states[control.index()].position,
-            [x + 5, y + 5 + 21 * i as i32]
+            [left, top + 21 * i as i32]
         );
     }
     assert_eq!(layout::command_rect([638, 478], 5), [548, 354, 100, 126]);
@@ -624,12 +619,14 @@ fn common_skill_town_panels() -> Result<()> {
     assert!(question.find("guild:select:1").is_err());
     ui.escape_guild();
     assert!(ui.guild_window.open);
-    ui.guild_events(
+    assert!(matches!(ui.guild_events(
         &[event("guild:offline", EventKind::Checked(true))],
         4002,
         &mut modal,
         &assets,
-    );
+    ), Some(Command::List(true))));
+    ui.guild_page(dnf_protocol::guild::CALL_GUILD_ALL_MEMBERS, &body)?;
+    ui.guild_result(&assets, &Command::List(true), None, &mut modal)?;
     let mut scene = empty(&mut assets)?;
     ui.draw_guild(&mut scene, &mut assets, &mut font)?;
     assert!(scene.find("guild:select:0").is_err());

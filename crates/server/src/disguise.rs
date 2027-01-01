@@ -1,7 +1,7 @@
 //! CNDisguiseStackable 的城镇状态只随本次选角生存，物品冷却由 character_timed_items 保存。
 use crate::{Session, Shared, Store, Stored};
 use anyhow::{Context, Result};
-use dnf_protocol::{Frame, player::CurrentCharacterInfo, town::Disguise};
+use dnf_protocol::{Frame, town::Disguise};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy)]
@@ -32,25 +32,9 @@ impl Stored {
 
     /// 沿用已确认的穿戴与副职业，重新编码本人 USERINFO0，不重新生成背包和战斗资料。
     pub(super) fn costume_identity(&self, actor: u16, current: &Frame) -> Result<Frame> {
-        let mut expert = (0, 0);
-        let mut users = CurrentCharacterInfo::read_users(&current.body, |id, profile| {
-            if actor == id {
-                expert = (profile.expert_job, profile.expert_experience);
-            }
-        })?;
-        let (character, stamina) = users.remove(&actor).context("missing town identity")?;
-        Ok(crate::town_presence::notification(
-            dnf_protocol::USERINFO,
-            CurrentCharacterInfo::town_body(
-                actor,
-                &character,
-                &character.appearance,
-                stamina,
-                crate::SERVER_GROUP,
-                expert,
-                self.public_disguise(),
-            )?,
-        ))
+        crate::player_store::update_public_profile(actor, current, |p| {
+            p.disguise = self.public_disguise();
+        })
     }
 }
 

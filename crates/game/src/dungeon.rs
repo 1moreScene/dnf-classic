@@ -4,6 +4,8 @@ pub mod countdown;
 pub mod buildings;
 pub mod event_monsters;
 pub mod warroom;
+mod battle_talk;
+pub use battle_talk::{BattleTalk, TalkImage};
 mod tower;
 mod entry;
 mod layout;
@@ -31,7 +33,7 @@ pub use layout::{DungeonLayout, QuestRoomOverride};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct RegisteredMap {
     pub path: String,
     pub map: Map,
@@ -40,6 +42,21 @@ pub struct RegisteredMap {
 /// 4BA8C6、630C9A、630E84 读取当前地下城编号，判定移动时是否产生水下气泡。
 pub(crate) fn water_bubbles(dungeon: Option<u16>) -> bool {
     matches!(dungeon, Some(15 | 16))
+}
+
+/// B230FD → B07940 按选图编号判断有无难度档位。账号暂时只能选普通时仍返回 Some(0)。
+pub fn worldmap_difficulty(index: i32, difficulty: u8) -> Option<u8> {
+    (!(11000..12000).contains(&index)).then_some(difficulty)
+}
+
+/// 953BE3..953C21 普通地下城与塔内只允许这组 NPC 打开服务菜单。
+pub fn is_dungeon_npc(index: u32) -> bool {
+    (1000..2000).contains(&index)
+}
+
+/// 5200E1..520114 首领地图会把地下城 NPC 的 Z 抬高，直到结算才落到角色身边。
+pub fn npc_waits_for_result(map: &Map, index: i32) -> bool {
+    map.kind.as_deref() == Some("[boss]") && u32::try_from(index).is_ok_and(is_dungeon_npc)
 }
 
 /// map.lst 的编号索引供各副本共用，不按目录前缀推断房间归属。
@@ -114,10 +131,20 @@ impl MapCatalog {
         maze: &MazeInfo,
         pos: [i32; 2],
     ) -> Result<Vec<u16>> {
-        let shape = maze.cell(pos)?;
         let boss = !maze.boss_map.contains(&[-1, -1]) && pos == info.boss_position.map(i32::from);
+        self.room_candidates(info.dungeon_index, maze, pos, boss)
+    }
+
+    /// 同一格在领主转移前后可承担不同用途，分别遵守两张指定表。
+    fn room_candidates(
+        &self,
+        dungeon: u16,
+        maze: &MazeInfo,
+        pos: [i32; 2],
+        boss: bool,
+    ) -> Result<Vec<u16>> {
+        let shape = maze.cell(pos)?;
         let kind = if boss { "[boss]" } else { "[normal]" };
-        let accepts = |map: &Map| map.kind.as_deref() == Some(kind);
         let spec = maze.specified(pos, boss).filter(|v| !v.is_empty());
         if let Some(ids) = spec {
             let mut result = Vec::new();
@@ -131,18 +158,23 @@ impl MapCatalog {
             }
             return Ok(result);
         }
-        Ok(self
+        Ok(self.matching_maps(dungeon, shape, kind))
+    }
+
+    /// LoadMatchingRoom 按所属地下城、通路图形和类型查表，假领主房直接使用此入口。
+    fn matching_maps(&self, dungeon: u16, shape: u8, kind: &str) -> Vec<u16> {
+        self
             .maps
             .iter()
             .filter_map(|(&id, entry)| {
                 let map = &entry.map;
                 let data = &map.dungeon;
-                (accepts(map)
-                    && data.dungeons.contains(&i32::from(info.dungeon_index))
+                (map.kind.as_deref() == Some(kind)
+                    && data.dungeons.contains(&i32::from(dungeon))
                     && data.greed.iter().any(|pair| pair[0] == shape))
                 .then_some(id)
             })
-            .collect())
+            .collect()
     }
 
     /// 首次进图要求实际存在可用的起始矩形，同一图形的普通房间未必能承担起点。
@@ -262,6 +294,8 @@ impl Room {
     pub fn skill_mode(&self) -> i32 {
         if crate::global::object::IsTowerDungeon(self) {
             10
+        } else if self.monster_difficulty.war_room {
+            6
         } else {
             3
         }
@@ -283,6 +317,8 @@ pub enum EntryPhase {
 pub struct DungeonEntry {
     tower: Option<tower::DeathTower>,
     dungeon: Option<(SelectDungeon,DungeonScript)>,
+    /// 仅记录世界地图提供的难度，直接进入的房间没有选图档位。
+    selected_difficulty: Option<u8>,
     /// 4ABB28 的剩余量属于所选迷宫，离开房间时不重置。
     destroy_remaining: Vec<(u16, u32)>,
     phase: EntryPhase,
@@ -322,7 +358,7 @@ impl DungeonEntry {
             start:StartMap{position:room_id.to_le_bytes(),map_random_seed:u32::from(map_index),
                 dungeon_flags:0,info:MapInfo::Reuse},
         };
-        Self{tower:None,dungeon:None,destroy_remaining:Vec::new(),phase:EntryPhase::Ready,layout:None,room:Some(room),visited:BTreeMap::new()}
+        Self{tower:None,dungeon:None,selected_difficulty:None,destroy_remaining:Vec::new(),phase:EntryPhase::Ready,layout:None,room:Some(room),visited:BTreeMap::new()}
     }
     /// 无 DGN 的房间不进入通关、疲劳和迷宫分支。
     pub fn is_arena(&self)->bool{self.dungeon.is_none()}
@@ -394,7 +430,9 @@ impl DungeonEntry {
                 "hell gate unavailable"
             );
         }
-        Self::from_selection(pvf, level, selection)
+        let mut entry = Self::from_selection(pvf, level, selection)?;
+        entry.selected_difficulty = worldmap_difficulty(id, entry.difficulty());
+        Ok(entry)
     }
 
     /// 4353FF 直接选教学地下城，不经世界地图。资格由频道按选角进度验证。
@@ -416,7 +454,7 @@ impl DungeonEntry {
         let script = DungeonScript::load(pvf, selection.dungeon_index.into())?;
         ensure!(script.meets_level(level), "level too low");
         let tower = tower::DeathTower::load(&script)?;
-        ensure!(script.normal_entry() || (tower.is_some() && selection.mode == 0),
+        ensure!(script.normal_entry() || ((tower.is_some() || script.power_entry()) && selection.mode == 0),
             "unsupported entry requirements");
         ensure!(
             selection.mode == 0 || script.has_seal(),
@@ -425,6 +463,7 @@ impl DungeonEntry {
         Ok(Self {
             tower,
             dungeon: Some((selection,script)),
+            selected_difficulty: None,
             destroy_remaining: Vec::new(),
             phase: EntryPhase::Selecting,
             layout: None,
@@ -441,6 +480,11 @@ impl DungeonEntry {
     /// 本次命令 16 选择的难度，进入房间前由通知 28 复核，后续换房保持不变。
     pub fn difficulty(&self) -> u8 {
         self.dungeon.as_ref().map_or(0,|(s,_)|s.dungeon_difficulty)
+    }
+
+    /// 标题只显示选图时提供的难度。战斗计算仍读取命令 16 的原始难度。
+    pub fn selected_difficulty(&self) -> Option<u8> {
+        self.selected_difficulty
     }
 
     /// 已通过起始房间检查的地图资料，仅允许加载阶段安装额外通行表。
@@ -506,6 +550,7 @@ impl DungeonEntry {
                     "selection mismatch"
                 );
                 let mut layout = catalog.layout(script, info)?;
+                layout.start_boss_route()?;
                 if selection.mode == 1 {
                     layout.install_seal(script, catalog)?;
                 }
@@ -557,6 +602,7 @@ impl DungeonEntry {
         }
         let next = match &start.info {
             MapInfo::Reuse => {
+                ensure!(!layout.reload_boss(pos), "cannot reuse previous boss target");
                 let mut old = self
                     .visited
                     .remove(&pos)
@@ -566,10 +612,12 @@ impl DungeonEntry {
                 old
             }
             MapInfo::Create(data) | MapInfo::Recreate(data) => {
-                ensure!(
-                    !self.visited.contains_key(&pos) || matches!(start.info, MapInfo::Recreate(_)),
-                    "map already created"
-                );
+                // DungeonRoomsHandler 只为已走过的格发状态 2，首次创建必须与扣费分支一致。
+                let reload = matches!(start.info, MapInfo::Recreate(_));
+                ensure!(reload == self.visited.contains_key(&pos), "invalid map creation state");
+                if layout.dummy.is_some() {
+                    ensure!(reload == layout.reload_boss(pos), "unexpected boss room reload");
+                }
                 if self.room.is_none() {
                     ensure!(
                         layout
@@ -580,7 +628,7 @@ impl DungeonEntry {
                     );
                 }
                 let room = layout.room(pvf, catalog, self.script(), start)?;
-                if !self.visited.contains_key(&pos) {
+                if !reload {
                     commit()?;
                 }
                 self.visited.remove(&pos);
@@ -636,7 +684,8 @@ impl DungeonLayout {
             self.rooms
                 .iter()
                 .any(|r| r.position == start.position && r.maps.contains(&map_index))
-                || self.quest_rooms.iter().any(|r| r.position == start.position && r.map == map_index),
+                || (self.info.boss_position != start.position
+                    && self.quest_rooms.iter().any(|r| r.position == start.position && r.map == map_index)),
             "map outside maze candidates"
         );
         let maze = script

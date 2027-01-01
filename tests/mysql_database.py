@@ -30,13 +30,18 @@ def database(path):
             path.unlink(missing_ok=True)
 
 
-def setup(case, *, tutorial_completed=False):
+def setup(case, *, tutorial_completed=False, daily_items_claimed=False):
     """普通测试和手动调用 setUp 的回放都通过 tearDown 回收独立库。"""
     case.mysql = ExitStack()
     path = case.mysql.enter_context(database(case.root / 'characters.json'))
     if tutorial_completed:
         ddl(path, "CREATE TRIGGER fixture_completed_tutorial BEFORE INSERT "
                   "ON characters FOR EACH ROW SET NEW.tutorial_completed=1")
+    if daily_items_claimed:
+        # 仅给需要固定初始背包的用例预置领取日，保留正式取时和选角检查。
+        ddl(path, "CREATE TRIGGER fixture_claimed_tickets AFTER INSERT ON characters FOR EACH ROW "
+                  "INSERT INTO character_daily_items(character_id,item_id,refresh_day) "
+                  "VALUES(NEW.character_id,4183,(UNIX_TIMESTAMP()+7200) DIV 86400)")
     return path, _fixture(path)[1]
 
 

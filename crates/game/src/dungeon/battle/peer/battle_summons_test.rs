@@ -1036,10 +1036,49 @@ fn apc_tower_summon_health() -> Result<()> {
     battle.tower = Some(table);
     let ids = battle.summon(&pvf, &room.collision, &mut player, packet, 0)?;
     let m = battle.monsters.last().unwrap();
-    assert_eq!(battle.tower_level(ids[0]), level);
+    assert_eq!(battle.registered_level(ids[0]), level);
     let mut value = m.data.hp_attribute;
     value.base = (f64::from(value.base) * f64::from(rate)) as i32;
     value.base = (f64::from(value.base) * f64::from(0.2_f32)) as i32;
+    assert_eq!(m.hp, value.integer());
+    assert_eq!(m.max_hp(), m.hp);
+    Ok(())
+}
+
+/// 94591A 对玩家召唤的怪物按主人的登记等级合并倍率，仅截断一次。房主在蓝队时仍按红队召唤者登记。
+#[test]
+fn war_room_summon_health() -> Result<()> {
+    use dnf_protocol::warroom::{OPEN, Seat, WarRoomInfo, WAIT};
+    use dnf_pvf::town::dungeon::WarRoomEqualize;
+    let pvf = crate::test_archive()?;
+    let maps = MapCatalog::load(&pvf)?;
+    let table = WarRoomEqualize::load(&pvf)?;
+    let mut seats = [Seat { state: OPEN, actor: u16::MAX }; 8];
+    seats[0] = Seat { state: 2, actor: 22 };
+    seats[7] = Seat { state: 1, actor: 11 };
+    let war = maps.war_room(&pvf, WarRoomInfo {
+        room: 17, dungeon_kind: 0, level_separation: 0, list_index: 0, state: WAIT, map: 45000, seats,
+    })?;
+    let room = war.enter(&pvf, 0)?;
+    let mut battle = Battle::load(&pvf, &maps, &room, false, 0)?;
+    battle.install_control(11, None, 0);
+    battle.install_war_control(&war.info, 0)?;
+    let mut player = PlayerCharacter::load_job(&pvf, 0, [500., 180., 0.], 0, 0, 20, 0)?;
+    player.runtime.network_identity = Some([0x111,11]);
+    player.runtime.pvp_group = crate::dungeon::warroom::seat_group(&war.info, 7);
+    player.install_war_room_skills(&pvf, &table.levels[0], &[])?;
+    let mut packet = native_summon()?;
+    packet.monsters[0].index = 901;
+    packet.monsters[0].level = 19;
+    packet.monsters[0].identity[1] = u16::MAX;
+    let ids = battle.summon(&pvf, &room.collision, &mut player, packet, 0)?;
+    let m = battle.monsters.last().unwrap();
+    let rates = table.levels[0].rows[19];
+    assert_eq!(m.data.war_rates(), Some(rates));
+    assert_eq!(battle.registered_level(ids[0]), 20);
+    let mut value = m.data.hp_attribute;
+    value.base = (f64::from(value.base) * f64::from(rates[2] * table.slave_hp_equalization)) as i32;
+    assert_eq!(m.team(),0);
     assert_eq!(m.hp, value.integer());
     assert_eq!(m.max_hp(), m.hp);
     Ok(())

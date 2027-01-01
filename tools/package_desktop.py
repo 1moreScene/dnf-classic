@@ -10,6 +10,7 @@ import tempfile
 
 from package_windows import ROOT, TARGET, VERSION, digest, verify_session
 from client_images import verify_images
+from resource_inventory import DIALOG_FONT, DIALOG_PROFILE, WARROOM_CAPTIONS
 from verify_client_resources import verify as verify_resources
 
 OUTPUT = ROOT / "artifacts/release" / VERSION
@@ -18,26 +19,17 @@ APP = "DNF Classic.app"
 MAC = "macos-arm64"
 WIN = "windows-x64"
 PATTERNS = ["*.json", "Script.pvf", "ChannelScript.pvf", "audio.xml", "native/*.str",
-            "native/*.json", "Strings/*.txt", "Fonts/*.ttf", "Fonts/*.ttc",
+            "native/*.json", "Strings/*.txt", "Fonts/*.ttf", "Fonts/*.ttc", DIALOG_FONT,
             "ImagePacks2/*.npk", "SoundPacks/*.npk", "Music/*.ogg", "Video/ClassChange*.avi"]
 
 
 def stage_resources(dest, windows):
     """只复制游戏资源，排除本机字体路径、账号、锁、回归素材与旧包。"""
-    packages = verify_resources(RESOURCES, windows=windows)
+    packages = verify_resources(RESOURCES, windows=windows, include_sound_packages=True)
     paths = {p for pattern in PATTERNS for p in RESOURCES.glob(pattern)}
-    # IMG 必须有可挂载的清单。不要把旧版残留的图包随新版本分发。
-    paths = {p for p in paths if p.parent.name != "ImagePacks2" or
+    # 图像、声音都由清单挂载。重建目录保留的历史包不应进入新安装包。
+    paths = {p for p in paths if p.parent.name not in {"ImagePacks2", "SoundPacks"} or
              p.relative_to(RESOURCES).as_posix() in packages}
-    dialog = RESOURCES / "npc-dialog-font.json"
-    if windows:
-        profile = json.loads(dialog.read_bytes())
-        font = RESOURCES / profile["path"]
-        if font.parent != RESOURCES / "Fonts" or digest(font) != profile["sha256"]:
-            raise ValueError("NPC 字体未通过校验")
-        paths.add(font)
-    else:
-        paths.discard(dialog)
     for src in sorted(paths):
         destfile = dest / src.relative_to(RESOURCES)
         destfile.parent.mkdir(parents=True, exist_ok=True)
@@ -51,6 +43,13 @@ def stage_resources(dest, windows):
         destfile.chmod(0o644)
     # 从实际暂存目录重新打开 NPK，避免白名单、平台文件名或复制过程丢失整组 IMG。
     verify_images(dest)
+    sounds = {name for name in packages if name.startswith("SoundPacks/")}
+    if missing := sounds - {p.relative_to(dest).as_posix() for p in dest.glob("SoundPacks/*.npk")}:
+        raise ValueError(f"发行目录缺少声音包 {sorted(missing)}")
+    # 桌面与移动端的战场共用同一套中文词条和字面，禁止只打包字体配置。
+    for name in (WARROOM_CAPTIONS, DIALOG_PROFILE, DIALOG_FONT):
+        if not (dest / name).is_file() or digest(dest / name) != digest(RESOURCES / name):
+            raise ValueError(f"战场文字资源缺少或内容不符 {name}")
 
 
 def verify_files(source, installed):

@@ -6,7 +6,7 @@ import unittest
 
 from reference_dungeon_exe import DungeonMachine, loading_data
 from test_antberr_channel import path
-from test_career_dungeons import script
+from test_career_dungeons import check_death, script
 import test_hellparty_server as channel
 import test_party as party
 from test_town_presence import position
@@ -103,8 +103,7 @@ class CharnakChannel(unittest.TestCase):
                     continue
                 leader.send(42, struct.pack('<HH25x', row[2], leader.actor))
                 for p in users:
-                    received = self.notice(p, 38, (37,))
-                    self.assertEqual(struct.unpack_from('<H', received)[0], row[2])
+                    check_death(self, p, row, self.notice(p, 38, (37,)))
             if current == (bx, by):
                 bosses = [r for r in rows if r[5] in (3, 8)]
                 expected = boss_id if isinstance(boss_id, tuple) else (boss_id,)

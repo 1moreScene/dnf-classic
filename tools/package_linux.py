@@ -38,7 +38,10 @@ def build(output):
         files['data/'+name] = ROOT/'dnf-client'/name
     for name in ['network.example.json', 'network.nat.example.json', 'dnf-server.service', 'README.md', 'install.py']:
         files[name] = ROOT/'deploy/ubuntu'/name
-    for name in ['tools/mysql_local.py', 'tools/migrate_mysql.py', 'crates/server/mysql.sql']:
+    for name in ['tools/mysql_local.py', 'tools/migrate_mysql.py', 'crates/server/mysql.sql',
+                 'crates/server/guild_name_upgrade.sql', 'crates/server/blacklist_upgrade.sql',
+                 'crates/server/guild_presence_upgrade.sql', 'crates/server/guild_storage_upgrade.sql',
+                 'crates/server/power_war_upgrade.sql', 'crates/server/mentor_upgrade.sql']:
         files[name] = ROOT/name
     checksums = []
     output.parent.mkdir(parents=True, exist_ok=True)

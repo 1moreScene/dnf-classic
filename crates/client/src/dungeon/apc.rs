@@ -19,6 +19,7 @@ mod gunner_test;
 #[cfg(test)]
 mod snowstorm_test;
 use crate::actor_hit::{HitTiming, attempt_player_hit};
+use dnf_game::combat::character_hit::QueuedHit;
 use dnf_game::{
     collision::CollisionBox,
     combat::{character_hit::receive_attack_hit, damage::DamageRules},
@@ -55,8 +56,8 @@ impl ActorView {
         };
         appearance::draw_player_name(
             scene, assets, font, &prefix, anchor,
-            &self.character.name, appearance::PlayerLabel::Apc(r.level.into()), false,
-        )
+            apc.identity()[1], &self.character, appearance::PlayerLabel::Apc(r.level.into()), false,
+        ).map(|_| ())
     }
 }
 
@@ -85,6 +86,8 @@ fn team_contacts(
     stuck: &mut i32,
     direct: Option<CollisionBox>,
     received: Option<&HitPacket>,
+    mut queued: Option<QueuedHit>,
+    mut delay: Option<&mut pvp::Practice>,
     now: i32,
     effects: &mut Vec<dnf_game::combat::hit_effect::HitEffect>,
 ) -> Result<Vec<HitPacket>> {
@@ -100,15 +103,25 @@ fn team_contacts(
             if target.runtime.hp.dead {
                 break;
             }
+            // 63DFE0 按身份派发，第一次出队之前物件没有当前 ATK，也没有 ANI 攻击框。
+            if received.is_none() && let Some(o) = object.as_deref_mut()
+                && o.attack_enabled && o.dual_object() && IsMyControlObject(&source.runtime)
+            {
+                o.prepare_dual_character(source.runtime.position(), &target.runtime, now)?;
+            }
             if object
                 .as_ref()
                 .is_some_and(|o| o.dead || (received.is_none() && !o.attack_enabled)
-                    || o.attack.is_none() || o.device_attack() || o.fairy().is_some())
+                    || (o.attack.is_none() && !received.is_some_and(|p| o.notified_attack(p.target).is_some()))
+                    || o.device_attack() || o.fairy().is_some())
             {
                 continue;
             }
             let mut native=false;
-            let p = if let Some(packet) = received {
+            let p = if let Some(hit) = &queued {
+                // 已经判交的本地通知持有原来源，交付一次即可，不重新遍历场内物件。
+                hit.packet.clone()
+            } else if let Some(packet) = received {
                 let id = object
                     .as_ref()
                     .map(|o| o.local_identity())
@@ -177,9 +190,21 @@ fn team_contacts(
                     if native && let Some(o)=object.as_deref_mut(){o.finish_native_contact_attempt()?;}
                     continue;
                 };
+                // 已登记碰撞历史、接触框、STUCK 和种子。排队后不在形成接触的这一帧执行六次回调。
+                if let Some(q) = delay.as_deref_mut() {
+                    if let Some(hit) = QueuedHit::capture(p, source, &target.runtime, object.as_deref_mut())? {
+                        q.incoming.push(now as u32, hit);
+                    } else if native && let Some(o) = object.as_deref_mut() {
+                        o.finish_native_contact_attempt()?;
+                    }
+                    continue;
+                }
                 p
             };
-            let hit = receive_attack_hit(&p, source, target, rules, object.as_deref_mut())?;
+            let hit = match queued.take() {
+                Some(hit) => hit.deliver(source, target, rules, now)?,
+                None => receive_attack_hit(&p, source, target, rules, object.as_deref_mut())?,
+            };
             if native && let Some(o)=object.as_deref_mut(){o.finish_native_contact_attempt()?;}
             if hit.received {
                 if let (Some(score), Some(id)) = (score.as_deref_mut(), source.runtime.network_identity) {
@@ -211,6 +236,10 @@ fn team_contacts(
 /// 本帧按组合身份推进抓取，收到 13 时只回放该包，不再次消费直击。
 pub(super) enum Exchange<'a> {
     Frame(&'a dnf_game::world::CNRDMap, Option<&'a mut Vec<dnf_protocol::nudp::PeerMessage>>),
+    /// 调整练习场两名角色之间的 13h 到达时刻，抓取跟随和动作时钟仍逐帧更新。
+    Practice(&'a dnf_game::world::CNRDMap, &'a mut pvp::Practice),
+    /// 练习局已经判交的来源。不能用换招后待发的抓取直击再次验证原接触。
+    Queued(QueuedHit),
     Received(&'a HitPacket),
     /// 发起席已经按受体及其控制者确认，物件仍属于实际的攻击者。
     Target(&'a HitPacket),
@@ -243,7 +272,19 @@ pub(super) fn exchange(
         return Ok(vec![]);
     }
     // 5C5110 的跟随和解除也要在非施放端执行。致死或施放者中断时先解除状态九。
+    let mut delay = None;
+    let mut queued = None;
+    let queued_packet;
     let (to_apc, to_actor, received) = match exchange {
+        Exchange::Queued(hit) => {
+            queued_packet = hit.packet.clone();
+            queued = Some(hit);
+            (None, None, Some(&queued_packet))
+        }
+        Exchange::Practice(map, queue) => {
+            delay = Some(queue);
+            (a.sync_grab(actor, map, false)?, a.player.sync_apc_grab(actor, map, None)?, None)
+        }
         Exchange::Frame(map, out) => {
             let to_apc = a.sync_grab(actor, map, out.is_some())?;
             let to_actor = a.player.sync_apc_grab(actor, map, out)?;
@@ -251,6 +292,7 @@ pub(super) fn exchange(
         }
         Exchange::Received(packet) | Exchange::Target(packet) => (None, None, Some(packet)),
     };
+    let delayed = queued.is_some();
     if a.player.runtime.hp.dead {
         return Ok(vec![]);
     }
@@ -266,17 +308,18 @@ pub(super) fn exchange(
             &mut a.last_stuck,
             to_apc,
             received,
+            queued.take(),
+            delay.as_deref_mut(),
             now,
             effects,
         )?;
         if hits.iter().any(|p| !p.stuck) {
-            party_hit::projectile_contacts(
-                actor,
-                &hits,
-                a.master,
-                IsMyControlObject(&a.player.runtime),
-                now,
-            )?;
+            // 延迟交付已按原实例完成命中派生，不再按可能复用的编号查询一次。
+            if !delayed {
+                party_hit::projectile_contacts(
+                    actor, &hits, a.master, IsMyControlObject(&a.player.runtime), now,
+                )?;
+            }
             a.killer = actor.runtime.network_identity.map(|id| id[1]);
             a.event(actor, previous, true, false, now)?;
         }
@@ -296,17 +339,18 @@ pub(super) fn exchange(
             stuck,
             to_actor,
             received,
+            queued,
+            delay,
             now,
             effects,
         )?;
         if outgoing.iter().any(|p| !p.stuck) {
-            party_hit::projectile_contacts(
-                &mut a.player,
-                &outgoing,
-                actor.runtime.network_identity.map(|id| id[1]),
-                IsMyControlObject(&actor.runtime),
-                now,
-            )?;
+            if !delayed {
+                party_hit::projectile_contacts(
+                    &mut a.player, &outgoing, actor.runtime.network_identity.map(|id| id[1]),
+                    IsMyControlObject(&actor.runtime), now,
+                )?;
+            }
             a.event(actor, previous, false, true, now)?;
         }
         hits.extend(outgoing);
@@ -335,6 +379,7 @@ pub(super) fn apc_contacts(
             if !checks_contacts(&source.player, &target.player) { return Ok(Vec::new()); }
             (direct, None)
         }
+        Exchange::Practice(..) | Exchange::Queued(_) => anyhow::bail!("practice queue only connects the player and opponent"),
         Exchange::Received(_) if IsMyControlObject(&source.player.runtime) => return Ok(Vec::new()),
         Exchange::Target(packet) | Exchange::Received(packet) => (None, Some(packet)),
     };
@@ -345,7 +390,7 @@ pub(super) fn apc_contacts(
     let previous = target.player.runtime.hp.value;
     let own_hp = source.player.runtime.hp.value;
     let hits = team_contacts([source.team.into(),target.team.into()], None, &mut source.player, &mut target.player, rules,
-        &mut target.last_hit, &mut target.last_stuck, direct, received, now, effects)?;
+        &mut target.last_hit, &mut target.last_stuck, direct, received, None, None, now, effects)?;
     if hits.iter().any(|p| !p.stuck) {
         party_hit::projectile_contacts(
             &mut source.player,
@@ -362,6 +407,27 @@ pub(super) fn apc_contacts(
 }
 
 impl DungeonScene {
+    /// 63D94A 在追击到期时量取受体的当前主体。普通命中、未到期和跟随受体的分支不加载图像。
+    pub(super) fn measure_dual_targets(&mut self, assets: &mut Assets, local: &mut ActiveCharacter, now: i32) -> Result<()> {
+        let ids = std::iter::once(&local.player)
+            .chain(self.combat.battle.apcs.iter().map(|a| &a.player))
+            .filter(|p| IsMyControlObject(&p.runtime) && !p.runtime.hp.dead)
+            .flat_map(|p| &p.objects.instances)
+            .filter_map(|o| o.dual_body_target(now))
+            .collect::<Vec<_>>();
+        if ids.is_empty() { return Ok(()); }
+        let actors = std::iter::once((&self.view, &mut local.player))
+            .chain(self.others.iter_mut().map(|m| (&m.view, &mut m.active.player)))
+            .chain(self.combat.apc_views.iter().zip(&mut self.combat.battle.apcs)
+                .filter(|(_, a)| !a.acknowledged).map(|(view, a)| (view, &mut a.player)));
+        for (view, target) in actors {
+            if !target.runtime.hp.dead && target.runtime.network_identity.is_some_and(|id| ids.contains(&id)) {
+                view.measure_current_body(assets, target)?;
+            }
+        }
+        Ok(())
+    }
+
     /// 4FB700 的命中对应本次判交姿态。进入下一次角色更新前交付 13，避免下一动作、
     /// 6E09B6 的身体判定或 4ADA00 的末动作先到，导致接收端丢失直接来源。
     pub(super) fn collect_apc_contacts(&mut self, local: &mut ActiveCharacter, now: i32) -> Result<()> {
@@ -377,6 +443,7 @@ impl DungeonScene {
 
     /// 对每个目标单独维护 STUCK 时钟，副本角色只作为本机 APC 的碰撞目标。
     pub(super) fn attack_apcs(&mut self, local: &mut ActiveCharacter, now: i32) -> Result<()> {
+        let mut practice = self.pvp.as_mut().and_then(|p| p.practice.as_mut());
         let Battle {
             apcs,
             hits,
@@ -387,6 +454,21 @@ impl DungeonScene {
         } = &mut self.combat.battle;
         let map = self.world.collision_map();
         let network = !self.others.is_empty();
+        // 先交付旧消息，再采集当帧判交。缩短延迟或设为零后也不能让新接触越过旧消息。
+        if let Some(queue) = practice.as_deref_mut()
+            && let Some(a) = apcs.iter_mut().find(|a| a.is_practice_opponent())
+        {
+            while let Some(packet) = queue.incoming.pop_due(now as u32, queue.delay_ms) {
+                if local.player.runtime.hp.dead || a.player.runtime.hp.dead { continue; }
+                let previous = a.player.runtime.hp.value;
+                let delivered = exchange(Some(score), a, &mut local.player, &local.rules,
+                    &mut self.last_object_hit, &mut self.last_object_stuck,
+                    Exchange::Queued(packet), now, effects)?;
+                if delivered.iter().any(|p| p.target == a.identity() && !p.stuck) {
+                    *target_hit = Some((a.identity(), previous));
+                }
+            }
+        }
         for i in 0..apcs.len() {
             let (before, tail) = apcs.split_at_mut(i);
             let a = &mut tail[0];
@@ -401,6 +483,13 @@ impl DungeonScene {
                 }
             }
             let previous = a.player.runtime.hp.value;
+            let delivery = if let Some(queue) = practice.as_deref_mut()
+                && queue.delay_ms != 0 && a.is_practice_opponent()
+            {
+                Exchange::Practice(map, queue)
+            } else {
+                Exchange::Frame(map, network.then_some(&mut self.outgoing))
+            };
             let packets = exchange(
                 Some(score),
                 a,
@@ -408,7 +497,7 @@ impl DungeonScene {
                 &local.rules,
                 &mut self.last_object_hit,
                 &mut self.last_object_stuck,
-                Exchange::Frame(map, network.then_some(&mut self.outgoing)),
+                delivery,
                 now,
                 effects,
             )?;

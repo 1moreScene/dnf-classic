@@ -69,9 +69,9 @@ impl DimensionEntry {
 
     /// 日期回退时不覆盖未来记录。MySQL 按赋值次序求值，须先根据旧日期计算次数。
     fn consume(&self, tx: &Transaction<'_>, id: i64, today: i64) -> Result<bool> {
-        if tx.execute(
+        if tx.insert_if_absent(
             "INSERT INTO character_entry_usage(character_id,entry_group,game_day,used_count)
-             VALUES(?1,?2,?3,1) ON CONFLICT(character_id,entry_group) DO NOTHING",
+             VALUES(?1,?2,?3,1)",
             params![id, self.group, today],
         )? == 1
         {

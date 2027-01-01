@@ -19,6 +19,7 @@ fn room(pvf: &Archive, remote: bool) -> Result<(ObjectWorld, CNRDMap)> {
         )?;
     }
     let map = CNRDMap {
+        original_gate_cells: Default::default(),
         tiles: vec![vec![[0; 14]; 30]; 5],
         extended_tiles: vec![],
         virtual_movable_area: vec![[0, 0, 1120, 420]],
@@ -198,7 +199,7 @@ fn purgatory_rocks() -> Result<()> {
         assert_eq!(
             o.outputs
                 .iter()
-                .any(|(_, _, _, c)| matches!(c, Command::Particle(..))),
+                .any(|(_, pos, _, c)| *pos == o.position() && matches!(c, Command::ParticleAt(_))),
             variant < 4
         );
     }

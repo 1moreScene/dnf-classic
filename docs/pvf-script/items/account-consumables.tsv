@@ -14,11 +14,11 @@
 134	10000点购物券	开放	10000					stackable/cash/ticket_10000cera.stk	382bed3b3c9dc23431b3789f892b70f84440113efb414c8567ceecf38dad6592
 135	30000点购物券	开放	30000					stackable/cash/ticket_30000cera.stk	25ded1558b4dbbc654e48e01c42173ef85ea423e28c8964535b389b85bed3ef9
 136	50000点购物券	开放	50000					stackable/cash/ticket_50000cera.stk	47afea15d785139ba5b417f4df7d7b010876170e0cf05928dd7cd7239a710239
-137	拍卖行优惠券 (功能)	待支持		30	30	29	拍卖行上架和手续费	stackable/cash/ticket_premiumauction.stk	fd5ec855f56fdd72cd3c0c65923a1416aeaf73be29a48fb1ad8bfe94fecdd211
+137	拍卖行优惠券 (功能)	账号生效		30	30	29		stackable/cash/ticket_premiumauction.stk	fd5ec855f56fdd72cd3c0c65923a1416aeaf73be29a48fb1ad8bfe94fecdd211
 190	10月的梦想优惠券	开放	2000					stackable/cash/dreamcoupon_10.stk	f88488b84983d60aebcddbe370958a56aeb6b05d134d6664029ed08fe4282d9e
 191	11月的梦想优惠券	开放	2000					stackable/cash/dreamcoupon_11.stk	31993c2b68e68b864f62c44d237c91513ff3deb2f9bb1ae28dec291c8b87f262
 192	12月梦想优惠券	开放	2000					stackable/cash/dreamcoupon_12.stk	0199672cf538450cad91cd9c10de82d806097908a87c0ca29d059939508cb1c8
-193	拍卖行优惠券	待支持		30	30	29	拍卖行上架和手续费	stackable/cash/ticket_premiumauction2.stk	0bbb3e1359c4e94688be29b56e9a5dc8748aeaa32f8b1e89f4c91045b96bce26
+193	拍卖行优惠券	账号生效		30	30	29		stackable/cash/ticket_premiumauction2.stk	0bbb3e1359c4e94688be29b56e9a5dc8748aeaa32f8b1e89f4c91045b96bce26
 194	遗忘之契约 (1天)	账号生效		31	1	33		stackable/cash/ticket_onedaylethe.stk	2d40af3be906759815a3d999edb88ce8a0cb425801c2da47d875e46fcda0702c
 196	遗忘之契约 (30天)	账号生效		32	30	33		stackable/cash/ticket_30dayslethe.stk	9a4df7c3ef173cb87ee36b73aa89f5c89b58c9e0b60ef302651e082135b32a75
 197	遗忘之契约 (fake)	账号生效		34	1	33		stackable/cash/ticket_onedaylethefake.stk	7147506faf3d427d60351e78eabf3a87f4624f7c4b20a24fb945ceec6e498e17

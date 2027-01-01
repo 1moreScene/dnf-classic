@@ -46,7 +46,8 @@ class SystemMessages(unittest.TestCase):
 
         self.reader = threading.Thread(target=collect, daemon=True)
         self.reader.start()
-        host, port = json.loads(self.responses.get(timeout=10))['listening'].rsplit(':', 1)
+        timeout = max(10, float(os.environ.get('DNF_TEST_PEER_TIMEOUT', '10')))
+        host, port = json.loads(self.responses.get(timeout=timeout))['listening'].rsplit(':', 1)
         self.address = host, int(port)
 
     def stop(self):

@@ -31,6 +31,91 @@ mod priest_crusader_attacks;
 #[path = "priest_protection_render_test.rs"]
 mod priest_protection;
 
+/// 在跃翔临期时重挂，比较首次与续加的实际头顶像素，并让同一块画布连续局部重绘。
+#[test]
+fn buff_icon_refresh() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    assets.mount("common-skill-resources.json")?;
+    assets.load_chinese_numbered_strings()?;
+    let mut font = Font::new(assets.font()?)?;
+    for facing in [MovementDirection::Left, MovementDirection::Right] {
+        let mut retained = Canvas::desktop()?;
+        assert_eq!([retained.width, retained.height], [854, 480]);
+        let (room, mut actor) =
+            benchmark_room::setup_monsters(&mut assets, 0, 0, benchmark_room::LORIEN)?;
+        actor.player.install_skills(&assets.pvf, &[[175, 1]])?;
+        actor.player.runtime.resources.facing = facing;
+        let mut start = Vec::new();
+        for now in [
+            0, 190, 200, 400, 999, 1000, 8800, 9100, 9200, 9600, 10200, 18000, 19200,
+        ] {
+            let p = &mut actor.player;
+            p.update(now, &Default::default(), None)?;
+            if matches!(now, 0 | 9200) {
+                for (state, arguments) in [
+                    (CharacterState::Buff, vec![175]),
+                    (CharacterState::Standing, vec![]),
+                ] {
+                    p.receive_state(&StateRequest {
+                        state,
+                        arguments,
+                        priority: 1,
+                        sent: true,
+                    })?;
+                }
+            }
+            let mut scene = room.scene(&mut assets, &mut font, &actor)?;
+            let mut layers = Vec::new();
+            for (i, state) in scene.states.iter_mut().enumerate() {
+                state.visible &= scene.document.controls[i].name.starts_with("common-skill-");
+                if state.visible {
+                    layers.push(scene.players[i].as_ref().unwrap().visual());
+                }
+            }
+            let (count, alpha) = match now {
+                0 | 190 | 200 | 9200 => (3, 255),
+                400 | 999 | 9600 => (2, 255),
+                8800 | 18000 => (2, 50),
+                9100 => (2, 128),
+                _ => (0, 0),
+            };
+            assert_eq!(layers.len(), count, "{facing:?} {now}");
+            if count > 0 {
+                let effects = if matches!(now, 0 | 190 | 9200) {
+                    [5, 5]
+                } else {
+                    [0, 2]
+                };
+                assert_eq!(
+                    [layers[0].effect, layers[1].effect],
+                    effects,
+                    "{facing:?} {now}"
+                );
+            }
+            for layer in layers.iter().take(2) {
+                assert_eq!(layer.rgba[3], alpha, "{facing:?} {now}");
+            }
+            let mut full = Canvas::desktop()?;
+            scene.render(&mut assets, &mut font, &mut full)?;
+            retained.begin_frame();
+            scene.render_frame(&mut assets, &mut font, &mut retained)?;
+            retained.finish_frame();
+            assert!(full.pixels == retained.pixels, "局部重绘 {facing:?} {now}");
+            if matches!(now, 0 | 400) {
+                assert!(full.pixels.iter().any(|&v| v != full.pixels[0]));
+                start.push(full.pixels.clone());
+            } else if matches!(now, 9200 | 9600) {
+                assert!(
+                    full.pixels == start[usize::from(now == 9600)],
+                    "续加 {facing:?} {now}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 /// 76140F → 77BF70 收回意念驱动时仅第九槽附层改写 alpha，原身体、衣着和图形效果不变。
 #[test]
 fn status_icon_priest_weapon_return() -> Result<()> {

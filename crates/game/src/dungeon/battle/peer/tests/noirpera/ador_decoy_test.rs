@@ -113,6 +113,9 @@ fn noirpera_ador_decoy_cross_controller()->Result<()> {
         peer.update(&mut owner,&room.collision,now,&[&observer])?;
         if host.monsters[0].state==State::Spirit(18) {
             assert_eq!(peer.monsters[0].state,State::Spirit(18));assert_eq!(host.monsters[0].changes.len(),1);assert_eq!(peer.monsters[0].changes.len(),1);
+            for battle in [&mut host, &mut peer] {
+                assert_eq!(battle.monsters[0].object_audio().filter(|v| *v == (-1, Some("FIRESOUL_CAST"))).count(), 1);
+            }
             assert!(owner.objects.instances.iter().filter(|o|o.network_identity()==Some(packet.identity)).all(|o|o.dead));
             assert!(remote.objects.instances.iter().filter(|o|o.network_identity()==Some(packet.identity)).all(|o|o.dead));
             let mut sent=vec![];owner.objects.publish_removals(&mut sent)?;assert_eq!(sent.iter().filter(|m|m.opcode==DESTROY_OBJECT).count(),1);

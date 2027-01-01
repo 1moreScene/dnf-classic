@@ -207,7 +207,7 @@ impl Session {
                     )?;
                     claim(
                         &tx,
-                        tx.last_insert_rowid(),
+                        tx.last_insert_id(),
                         row.id,
                         dungeon,
                         record_floor,
@@ -223,7 +223,7 @@ impl Session {
                     }
                     result.seats[seat] = cards;
                     let (award, progress) =
-                        store.stage_experience(&tx, &mut row, id, exp, 0, None)?;
+                        store.stage_experience(&tx, &mut row, id, exp, [0; 2], None)?;
                     changes.extend(progress);
                     if !dead {
                         store.advance_quests(
@@ -337,7 +337,7 @@ impl Session {
             }
         };
         self.clear_state(store)?.tower_result.deadline = Some(next);
-        store.parties.schedule_tower(seats, next);
+        store.parties.schedule_dungeon_settlement(seats, next);
         Ok(())
     }
 }

@@ -6,6 +6,8 @@ use std::time::Instant;
 
 #[path = "invincible_test.rs"]
 mod invincible_test;
+#[path = "action_test/weapon_combo_test.rs"]
+mod weapon_combo_test;
 
 /// 用不同等级端点、装备施法修正和 CHR 速度验证准备时间只换算一次，受击暂停不推进蓝条。
 #[test]
@@ -357,7 +359,7 @@ fn cancel_pixels() -> Result<()> {
     let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client"));
     let mut assets = Assets::open(root)?;
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::mobile()?;
+    let mut canvas = Canvas::desktop()?;
     for facing in [MovementDirection::Left, MovementDirection::Right] {
         let mut test = ActionTest::load(&mut assets, 3)?;
         test.actor.runtime.resources.facing = facing;

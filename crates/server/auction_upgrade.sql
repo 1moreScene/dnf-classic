@@ -1,0 +1,40 @@
+CREATE TABLE IF NOT EXISTS auction_escrow (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    seller BIGINT NOT NULL,
+    created_at BIGINT NOT NULL,
+    closed BIGINT NOT NULL DEFAULT 0 CHECK(closed IN (0,1)),
+    space BIGINT NOT NULL,
+    slot BIGINT NOT NULL,
+    item BIGINT NOT NULL,
+    count BIGINT NOT NULL CHECK(count>0),
+    durability BIGINT NOT NULL,
+    enhance_type BIGINT NOT NULL,
+    enhance_value BIGINT NOT NULL,
+    sealed BIGINT NOT NULL,
+    attr BIGINT NOT NULL,
+    expires_at BIGINT NOT NULL,
+    creature_uid BIGINT NOT NULL DEFAULT 0 CHECK(creature_uid=0),
+    bid BIGINT NOT NULL CHECK(bid>0),
+    buyout BIGINT NOT NULL CHECK(buyout>0),
+    avatar_sockets BLOB NOT NULL,
+    quality_seed BIGINT NOT NULL,
+    enchant_card BIGINT NOT NULL,
+    deadline BIGINT NOT NULL,
+    bidder BIGINT NOT NULL DEFAULT 0,
+    highest_bid BIGINT NOT NULL DEFAULT 0,
+    revision BIGINT NOT NULL DEFAULT 0,
+    fee_percent BIGINT NOT NULL CHECK(fee_percent IN (3,5)),
+    settlement BIGINT NOT NULL DEFAULT 0,
+    FOREIGN KEY (seller) REFERENCES characters (character_id) ON DELETE CASCADE,
+    INDEX auction_due (closed,deadline,id),
+    INDEX auction_item_due (closed,expires_at,id),
+    INDEX auction_seller (seller,closed,id),
+    INDEX auction_bidder (bidder,closed,id),
+    INDEX auction_average (item,settlement,attr)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS auction_mail (
+    mail_id BIGINT PRIMARY KEY,
+    expires_at BIGINT NOT NULL,
+    FOREIGN KEY (mail_id) REFERENCES character_mail (id) ON DELETE CASCADE
+) ENGINE=InnoDB;

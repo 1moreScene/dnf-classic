@@ -81,7 +81,8 @@ impl MonsterMessagePacket {
             // 7B15D2 的同族通知和 6C31C0 的亚德炎指令复用 0Eh，后者额外带一对标识。
             0x0e if word_count == 1 => (1, true), // 8082C7 只写分身 UID。
             0x0e if word_count == 2 => (2, true),
-            0x0e => (4, true),
+            // 84BAD0、8522C0 按顺序读受令者和目标的两对 WORD。
+            0x0d | 0x0e => (4, true),
             0x0f | 0x11 => (2, false),
             // 81BE12…81BE3B 的 10h 在公共头后不写额外字段。
             // 800920 对 12h 也只写控制者与命令，不附带目标或物件参数。

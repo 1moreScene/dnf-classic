@@ -8,94 +8,54 @@ use dnf_protocol::{
 };
 use crate::db::params;
 
-/// 建立持久化表。旧角色补建进度时胜点仍为零，新角色只在建角事务中领取初始胜点。
-pub fn schema(database: &crate::db::Connection) -> Result<()> {
-    database.execute_batch("CREATE TABLE IF NOT EXISTS character_progress(
-        character_id INTEGER PRIMARY KEY REFERENCES characters(character_id) ON DELETE CASCADE,
-        experience INTEGER NOT NULL DEFAULT 0,gold INTEGER NOT NULL DEFAULT 0,revival_coins INTEGER NOT NULL DEFAULT 0,
-        win_points INTEGER NOT NULL DEFAULT 0,skill_points INTEGER NOT NULL DEFAULT 0,stamina INTEGER NOT NULL DEFAULT 100,
-        cargo_capacity INTEGER NOT NULL DEFAULT 8,sp_awarded_level INTEGER NOT NULL DEFAULT 0);
-        CREATE TABLE IF NOT EXISTS character_permanent_items(
-        character_id INTEGER NOT NULL REFERENCES characters(character_id) ON DELETE CASCADE,
-        item_id INTEGER NOT NULL,effect INTEGER NOT NULL,amount INTEGER NOT NULL CHECK(amount>0),
-        used_count INTEGER NOT NULL CHECK(used_count>0),PRIMARY KEY(character_id,item_id));
-        CREATE TABLE IF NOT EXISTS tower_records(
-            character_id INTEGER NOT NULL REFERENCES characters(character_id) ON DELETE CASCADE,
-            dungeon INTEGER NOT NULL,floor INTEGER NOT NULL,milliseconds INTEGER NOT NULL,PRIMARY KEY(character_id,dungeon));
-        CREATE TABLE IF NOT EXISTS tower_reward_runs(
-            run INTEGER PRIMARY KEY AUTOINCREMENT,character_id INTEGER NOT NULL REFERENCES characters(character_id) ON DELETE CASCADE,
-            dungeon INTEGER NOT NULL,awarded INTEGER NOT NULL DEFAULT 0);
-        CREATE TABLE IF NOT EXISTS dungeon_permissions(
-        character_id INTEGER NOT NULL REFERENCES characters(character_id) ON DELETE CASCADE,
-        dungeon_id INTEGER NOT NULL,difficulty INTEGER NOT NULL,PRIMARY KEY(character_id,dungeon_id));
-        CREATE TABLE IF NOT EXISTS character_entry_usage(
-        character_id INTEGER NOT NULL REFERENCES characters(character_id) ON DELETE CASCADE,
-        entry_group INTEGER NOT NULL CHECK(entry_group>0),game_day INTEGER NOT NULL,
-        used_count INTEGER NOT NULL CHECK(used_count>=0),PRIMARY KEY(character_id,entry_group));
-        CREATE TABLE IF NOT EXISTS account_currency(
-        account_id INTEGER PRIMARY KEY REFERENCES accounts(account_id) ON DELETE CASCADE,cera INTEGER NOT NULL DEFAULT 0);
-        CREATE TABLE IF NOT EXISTS character_items(
-        character_id INTEGER NOT NULL REFERENCES characters(character_id) ON DELETE CASCADE,
-        space INTEGER NOT NULL,slot INTEGER NOT NULL,item_id INTEGER NOT NULL,additional INTEGER NOT NULL DEFAULT 1,
-        attribute INTEGER NOT NULL DEFAULT 0,durability INTEGER NOT NULL DEFAULT 0,sealed INTEGER NOT NULL DEFAULT 0,
-        enchant INTEGER NOT NULL DEFAULT 0,enhance_type INTEGER NOT NULL DEFAULT 0,enhance_value INTEGER NOT NULL DEFAULT 0,
-        avatar_sockets BLOB NOT NULL DEFAULT X'',look INTEGER NOT NULL DEFAULT 0,
-        PRIMARY KEY(character_id,space,slot));
-        CREATE TABLE IF NOT EXISTS character_timed_items(
-        character_id INTEGER NOT NULL REFERENCES characters(character_id) ON DELETE CASCADE,
-        item_id INTEGER NOT NULL,kind INTEGER NOT NULL,group_id INTEGER NOT NULL,expires_at INTEGER NOT NULL,
-        PRIMARY KEY(character_id,item_id,kind));
-        CREATE TABLE IF NOT EXISTS character_expert_giveups(
-        character_id INTEGER PRIMARY KEY REFERENCES characters(character_id) ON DELETE CASCADE,
-        count INTEGER NOT NULL);
-        CREATE TABLE IF NOT EXISTS character_expert_jobs(
-        character_id INTEGER PRIMARY KEY REFERENCES characters(character_id) ON DELETE CASCADE,
-        job INTEGER NOT NULL,experience INTEGER NOT NULL DEFAULT 0);
-        CREATE TABLE IF NOT EXISTS character_disjoint_machines(
-        character_id INTEGER PRIMARY KEY REFERENCES character_expert_jobs(character_id) ON DELETE CASCADE,
-        level INTEGER NOT NULL, endurance INTEGER NOT NULL);
-        CREATE TABLE IF NOT EXISTS character_expert_recipes(
-        character_id INTEGER NOT NULL REFERENCES character_expert_jobs(character_id) ON DELETE CASCADE,
-        recipe INTEGER NOT NULL,PRIMARY KEY(character_id,recipe));
-        CREATE TABLE IF NOT EXISTS character_skills(
-        character_id INTEGER NOT NULL REFERENCES characters(character_id) ON DELETE CASCADE,
-        skill_id INTEGER NOT NULL,level INTEGER NOT NULL,PRIMARY KEY(character_id,skill_id));
-        CREATE TABLE IF NOT EXISTS character_skill_slots(
-        character_id INTEGER NOT NULL,skill_id INTEGER NOT NULL,slot_index INTEGER NOT NULL,
-        PRIMARY KEY(character_id,skill_id),UNIQUE(character_id,slot_index),
-        FOREIGN KEY(character_id,skill_id) REFERENCES character_skills(character_id,skill_id) ON DELETE CASCADE);")?;
-    crate::item_attr::schema(database)?;
-    // 旧库只有可用余额，不能从余额反推已发等级。保留现有等级，选角时再补齐遗漏区间。
-    if !database
-        .prepare(
-            "SELECT 1 FROM pragma_table_info('character_progress') WHERE name='sp_awarded_level'",
-        )?
-        .exists([])?
-    {
-        let tx = database.unchecked_transaction()?;
-        tx.execute_batch(
-            "ALTER TABLE character_progress ADD COLUMN sp_awarded_level INTEGER NOT NULL DEFAULT 0;
-            UPDATE character_progress SET sp_awarded_level=(SELECT level FROM characters
-            WHERE characters.character_id=character_progress.character_id);",
-        )?;
-        tx.commit()?;
-    }
-    for column in ["acquired_at", "expires_at", "creature_uid"] {
-        let exists: bool = database.query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('character_items') WHERE name=?1)",
-            [column],
-            |r| r.get(0),
-        )?;
-        if !exists {
-            database.execute_batch(&format!(
-                "ALTER TABLE character_items ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0"
-            ))?;
+/// 变身和个人商店只重写 USERINFO0 的相应字段。穿戴、称号、宠物及副职业仍取同一已确认的身份。
+pub(super) fn update_public_profile(
+    actor: u16,
+    current: &Frame,
+    change: impl FnOnce(&mut wire::player::PublicProfile),
+) -> Result<Frame> {
+    update_presence(actor, current, None, change)
+}
+
+/// 436270 恢复本人和同街参战角色的体力，仍由同一份可变长身份重新编码。
+pub(super) fn update_presence(
+    actor: u16,
+    current: &Frame,
+    stamina_override: Option<u8>,
+    change: impl FnOnce(&mut wire::player::PublicProfile),
+) -> Result<Frame> {
+    let mut public = wire::player::PublicProfile::default();
+    let mut users = CurrentCharacterInfo::read_users(&current.body, |id, profile| {
+        if actor == id {
+            public = profile;
         }
-    }
-    database.execute_batch("CREATE TRIGGER IF NOT EXISTS item_acquired AFTER INSERT ON character_items WHEN NEW.acquired_at=0 BEGIN
-        UPDATE character_items SET acquired_at=unixepoch() WHERE rowid=NEW.rowid; END;
-        UPDATE character_items SET acquired_at=unixepoch() WHERE acquired_at=0;")?;
-    Ok(())
+    })?;
+    let (character, stamina) = users.remove(&actor).context("missing town identity")?;
+    change(&mut public);
+    Ok(crate::town_presence::notification(
+        wire::USERINFO,
+        CurrentCharacterInfo::body_with_profile(
+            actor,
+            &character,
+            &character.appearance,
+            stamina_override.unwrap_or(stamina),
+            crate::SERVER_GROUP,
+            public,
+        )?,
+    ))
+}
+
+/// 每次构造公开身份都取同一事务内的公会记录，退会后无记录即清空原公会。
+pub(super) fn public_guild(db: &crate::db::Connection, id: i64) -> Result<wire::guild::PublicGuild> {
+    use crate::db::OptionalExtension;
+    Ok(db.query_row(
+        "SELECT m.guild_id,g.name,s.level,COALESCE(p.power,0) FROM guild_members m JOIN guilds g USING(guild_id)
+         JOIN guild_state s USING(guild_id) LEFT JOIN guild_power p USING(guild_id) WHERE m.character_id=?1",
+        [id],
+        |r| Ok(wire::guild::PublicGuild {
+            id: r.get(0)?, name: r.get(1)?, level: r.get(2)?, power: r.get(3)?,
+        }),
+    ).optional()?.unwrap_or_default())
 }
 
 /// 入场校验和拾取合堆使用相同的库存行投影，保留全部实例字段。
@@ -141,9 +101,8 @@ impl Store {
         document: &dnf_pvf::character::Document,
         win_points: u32,
     ) -> Result<()> {
-        let created = tx.execute(
-            "INSERT INTO character_progress(character_id,win_points) VALUES(?1,?2)
-             ON CONFLICT(character_id) DO NOTHING",
+        let created = tx.insert_if_absent(
+            "INSERT INTO character_progress(character_id,win_points) VALUES(?1,?2)",
             params![id, win_points],
         )?;
         if created != 0
@@ -189,7 +148,8 @@ impl Store {
         stored: &Stored,
         entering: bool,
     ) -> Result<Vec<(u8, Item, u32)>> {
-        let inventory=db.prepare("SELECT space,slot,item_id,additional,attribute,durability,sealed,enchant,enhance_type,enhance_value,avatar_sockets,look,acquired_at,expires_at FROM character_items WHERE character_id=?1 AND (?2 OR space=3) ORDER BY space,slot")?
+        // CharacterItem.ItemAdditionalInfo 优先发送宠物实例号，蛋、宠物装备保留原品质字段。
+        let inventory=db.prepare("SELECT space,slot,item_id,CASE WHEN creature_uid<>0 THEN creature_uid ELSE additional END,attribute,durability,sealed,enchant,enhance_type,enhance_value,avatar_sockets,look,acquired_at,expires_at FROM character_items WHERE character_id=?1 AND (?2 OR space=3) ORDER BY space,slot")?
             .query_map(params![stored.id,entering],|row|Ok((row.get::<_,u8>(0)?,inventory_item(row)?,row.get::<_,u32>(11)?,row.get::<_,i64>(12)?,row.get::<_,i64>(13)?)))?
             .collect::<crate::db::Result<Vec<_>>>()?;
 
@@ -207,11 +167,7 @@ impl Store {
                 if end != 0 && end <= now {
                     continue;
                 }
-                item.additional = if end == 0 {
-                    0
-                } else {
-                    (end - now).min(i64::from(i32::MAX)) as u32
-                };
+                item.additional = crate::avatar::remaining_seconds(end, now);
             }
             let end = self.stack_deadline(item.id, acquired, expires)?;
             if end != 0 && end <= now {
@@ -251,7 +207,9 @@ impl Store {
                 "unregistered or misplaced item"
             );
             let stk = self.equipment.1.stackables.get(&item.id).context("missing STK")?;
-            if stk.material.is_some() || self.equipment.1.jewels.contains_key(&item.id) {
+            if space == 7 || matches!(stk.kind.as_str(), "[feed]" | "[creature]")
+                || stk.material.is_some() || self.equipment.1.jewels.contains_key(&item.id)
+            {
                 let dest = dnf_game::inventory::stackable_destination(stk)?;
                 ensure!(
                     (space == 2 || dest.accepts(space, item.slot))
@@ -282,6 +240,10 @@ impl Store {
                 "invalid avatar inventory"
             ),
             3 => {
+                if equ.slot == 19 {
+                    ensure!(equ.parameters.as_ref().and_then(|p| p.sub_type) == Some(0),
+                        "creature egg cannot be equipped");
+                }
                 dnf_game::inventory::check_worn(
                     equ,
                     item.slot,
@@ -292,7 +254,11 @@ impl Store {
                         .equip_level(equ.slot, character.level, monarch),
                 )?;
             }
-            7 => ensure!(equ.slot >= 19, "invalid creature inventory"),
+            7 => ensure!(
+                dnf_game::inventory::destination(&self.equipment, &self.archive, item.id)?
+                    .accepts(space, item.slot),
+                "invalid creature inventory"
+            ),
             _ => {}
         }
         if look != 0 {
@@ -321,8 +287,17 @@ impl Store {
         let transaction = self.database.unchecked_transaction()?;
         // 清除到期物品与生成首次穿戴、属性和库存快照共同提交。
         let next_expiry = self.expire(&transaction, stored.id)?.0;
-        transaction.execute("INSERT OR IGNORE INTO account_currency(account_id) SELECT account_id FROM characters WHERE character_id=?1",[stored.id])?;
-        let cera=transaction.query_row("SELECT cera FROM account_currency JOIN characters USING(account_id) WHERE character_id=?1",[stored.id],|row|row.get::<_,u32>(0))?;
+        transaction.insert_if_absent("INSERT INTO account_currency(account_id) SELECT account_id FROM characters WHERE character_id=?1",[stored.id])?;
+        // 选角已确认没有其他租约。断线收摊若曾回滚，须先回收旧托管，不能混入新建摊位。
+        let (cera, unsold): (u32, bool) = transaction.query_row(
+            "SELECT cera,EXISTS(SELECT 1 FROM private_store_items WHERE character_id=?1)
+             FROM account_currency JOIN characters USING(account_id) WHERE character_id=?1",
+            [stored.id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        if unsold {
+            crate::private_store::recover_owner(&transaction, stored.id)?;
+        }
         Self::initialize_progress(&transaction, stored, document)?;
         Self::read_growth(&transaction, stored)?;
         self.progression.add_experience(&transaction, stored, 0)?;
@@ -334,13 +309,18 @@ impl Store {
             phase,
             crate::avatar::now()?,
         )?;
+        let creatures = self.ensure_creature_inventory(&transaction, stored.id)?;
+        // 先补齐并修正技能槽，确保首次 USERINFO 1 和随后通知 19 读取同一份槽位。
+        let info = self.load_skill_info(&transaction, stored.id, stored.character.job, document, true)?;
         let mut frames = self.character_frames(&transaction, stored, actor_id, document, true)?;
+        if let Some(list) = creatures {
+            frames.insert(0, list);
+        }
         match crate::enchant::expert(&transaction, stored.id)?.0 {
             0 => {}
             3 => frames.push(crate::production::machine_info(&transaction,stored.id)?),
             _ => frames.push(crate::enchant::recipes(&transaction,stored.id)?),
         }
-        let info = self.load_skill_info(&transaction, stored, document, true)?;
         frames.push(Frame {
             kind: 0,
             opcode: wire::skill::SKILL_INFO,
@@ -350,6 +330,7 @@ impl Store {
         if let Some(guild)=crate::guild::notice(&transaction,stored.id)? {
             frames.push(crate::guild::grade_notice(&transaction,stored.id)?);
             frames.push(guild);
+            frames.extend(crate::power::agit_info(&transaction, stored.id)?);
         }
         if stored.character.level >= self.favor.settings.begin {
             frames.extend(crate::npc::initial(&transaction,stored.id,&self.favor)?);
@@ -365,14 +346,15 @@ impl Store {
         stored: &Stored,
         document: &dnf_pvf::character::Document,
     ) -> Result<wire::skill::SkillInfo> {
-        self.load_skill_info(tx, stored, document, false)
+        self.load_skill_info(tx, stored.id, stored.character.job, document, false)
     }
 
     /// 选角时修复旧版跨分类交换遗留的错页主动技能，保留快捷键和同页的自定义排序。
     fn load_skill_info(
         &self,
         tx: &crate::db::Transaction<'_>,
-        stored: &Stored,
+        character_id: i64,
+        job: u8,
         document: &dnf_pvf::character::Document,
         repair_pages: bool,
     ) -> Result<wire::skill::SkillInfo> {
@@ -381,7 +363,7 @@ impl Store {
         let mut info = wire::skill::SkillInfo {
             sp: tx.query_row(
                 "SELECT skill_points FROM character_progress WHERE character_id=?1",
-                [stored.id],
+                [character_id],
                 |r| r.get(0),
             )?,
             ..Default::default()
@@ -393,7 +375,7 @@ impl Store {
             LEFT JOIN character_skill_slots USING(character_id,skill_id)
             WHERE character_id=?1 ORDER BY skill_id",
         )?;
-        let mut rows = query.query([stored.id])?;
+        let mut rows = query.query([character_id])?;
         while let Some(row) = rows.next()? {
             let (id, level) = (row.get::<_, u8>(0)?, row.get::<_, u8>(1)?);
             if let Some(slot) = row.get::<_, Option<u8>>(2)? {
@@ -421,7 +403,6 @@ impl Store {
                     .position(|s| s.skill == i32::from(id))
                     .unwrap_or(usize::MAX)
             });
-            let job = stored.character.job;
             let mut docs = SkillDocuments::for_job(&self.archive, job.into())?
                 .context("job skill list missing")?;
             let mut load = |id: u8| -> Result<SkillDataTables> {
@@ -440,7 +421,7 @@ impl Store {
                         continue;
                     };
                     tx.execute("UPDATE character_skill_slots SET slot_index=?1 WHERE character_id=?2 AND skill_id=?3",
-                        params![next, stored.id, *id])?;
+                        params![next, character_id, *id])?;
                     occupied[usize::from(*slot)] = false;
                     occupied[usize::from(next)] = true;
                     *slot = next;
@@ -450,17 +431,27 @@ impl Store {
                 let slot = slots::allocate_slot(id, &load(id)?, &occupied)?;
                 occupied[usize::from(slot)] = true;
                 tx.execute("INSERT INTO character_skill_slots(character_id,skill_id,slot_index) VALUES(?1,?2,?3)",
-                    params![stored.id,id,slot])?;
+                    params![character_id,id,slot])?;
                 info.skills.push([slot, id, level]);
             }
         }
-        for [id,n] in crate::guild::skills(tx,stored.id)? {
+        for [id,n] in crate::guild::skills(tx,character_id)? {
             let slot = dnf_protocol::skill::guild_skill_slot(id).context("invalid guild skill")?;
             info.skills.push([slot, id, n]);
         }
         info.validate()?;
         info.skills.sort_by_key(|row| row[0]);
         Ok(info)
+    }
+
+    /// 跨频道公会技能变更只重读目标自己的技能槽与 SP，不借用会长的职业或技能栏。
+    pub(super) fn guild_skill_frame(&mut self, id: i64) -> Result<Frame> {
+        let job = self.database.query_row("SELECT job FROM characters WHERE character_id=?1", [id], |r| r.get(0))?;
+        self.load_character_document(job)?;
+        let tx = self.database.unchecked_transaction()?;
+        let info = self.load_skill_info(&tx, id, job, &self.character_documents[&job], false)?;
+        tx.commit()?;
+        Ok(crate::town_presence::notification(wire::skill::SKILL_INFO, info.body()?))
     }
 
     /// 对应 MoveSkillSlot 的事务交换，面板与快捷栏共用唯一槽号，公会保留区不参与。
@@ -474,7 +465,7 @@ impl Store {
         }
         let tx = self
             .database
-            .transaction_with_behavior(crate::db::TransactionBehavior::Immediate)?;
+            .unchecked_transaction()?;
         // 零级记录不显示，但仍受唯一键约束。移动到该空位时也要换走旧记录。
         use crate::db::OptionalExtension;
         let occupied = |slot| {
@@ -528,34 +519,6 @@ impl Store {
         Ok(changed)
     }
 
-    /// 成长时从同一事务组装身份、进度和详情，只有技能槽、等级或 SP 变化才补发通知 19。
-    pub fn updated_stats(
-        &self,
-        stored: &mut Stored,
-        actor_id: u16,
-        previous: Option<&wire::skill::SkillInfo>,
-    ) -> Result<Vec<Frame>> {
-        let transaction = self.database.unchecked_transaction()?;
-        if !Self::read_growth(&transaction, stored)? {
-            return Ok(Vec::new());
-        }
-        let document = self
-            .character_documents
-            .get(&stored.character.job)
-            .context("missing selected CHR")?;
-        let mut frames = self.character_frames(&transaction, stored, actor_id, document, false)?;
-        let info = self.skill_info(&transaction, stored, document)?;
-        if Some(&info) != previous {
-            frames.push(Frame {
-                kind: 0,
-                opcode: wire::skill::SKILL_INFO,
-                body: info.body()?,
-            });
-        }
-        transaction.commit()?;
-        Ok(frames)
-    }
-
     /// 入场和在线重算共享原紧凑记录和通知顺序，动态更新只查询穿戴空间。
     pub(super) fn character_frames(
         &self,
@@ -573,7 +536,10 @@ impl Store {
             100
         }else{stamina};
         let inventory = self.inventory(transaction, stored, entering)?;
-        let mut skills=transaction.prepare("SELECT skill_id,level FROM character_skills WHERE character_id=?1 ORDER BY skill_id")?
+        // CharacterStore.ReadSkills 按树和槽位读取，BuildCharacterDetails 跳过零级，最后追加公会技能。
+        let mut skills=transaction.prepare("SELECT skill_id,level FROM character_skills
+            LEFT JOIN character_skill_slots USING(character_id,skill_id)
+            WHERE character_id=?1 AND level>0 ORDER BY slot_index,skill_id")?
             .query_map([stored.id],|row|Ok([row.get::<_,u8>(0)?,row.get::<_,u8>(1)?]))?.collect::<crate::db::Result<Vec<_>>>()?;
         skills.extend(crate::guild::skills(transaction,stored.id)?);
         let mut frames = Vec::new();
@@ -643,18 +609,32 @@ impl Store {
                 avatar_sockets: sockets,
             });
         }
+        // BuildCurrentCharacterInfo 只下发实际出战实例的装备号，与详情中的等级来自同一查询。
+        let creature = self.creature(transaction, stored.id)?;
+        let (expert_job, expert_experience) = crate::enchant::expert(transaction, stored.id)?;
         // 先发送同时携带等级和转职的身份，避免按旧转职和新等级临时钳制 HP。
         frames.push(Frame {
             kind: 0,
             opcode: wire::USERINFO,
-            body: CurrentCharacterInfo::town_body(
+            body: CurrentCharacterInfo::body_with_profile(
                 actor_id,
                 &stored.character,
                 &appearance,
                 stamina,
                 crate::SERVER_GROUP,
-                crate::enchant::expert(transaction, stored.id)?,
-                stored.public_disguise(),
+                wire::player::PublicProfile {
+                    private_store_enabled: crate::private_store::enabled(transaction, stored.id)?,
+                    guild: public_guild(transaction, stored.id)?,
+                    join_power: self.world.fighters.lock().unwrap().contains_key(&stored.id),
+                    blacklist_points: crate::blacklist::points(transaction, stored.id)?,
+                    expert_job,
+                    expert_experience,
+                    creature_item: creature.map_or(0, |pet| pet.item),
+                    creature_alive: creature.is_some_and(|pet| pet.fed),
+                    creature_name: self.creature_name(transaction, creature)?,
+                    disguise: stored.public_disguise(),
+                    ..Default::default()
+                },
             )?,
         });
         let progress = Progress::new(stored.character.level, experience, skill_points, win_points);
@@ -676,9 +656,7 @@ impl Store {
             stats,
             equipment,
             skills,
-            creature_level: self
-                .creature(transaction, stored.id)?
-                .map_or(0, |pet| pet.level),
+            creature_level: creature.map_or(0, |pet| pet.level),
             extensions: [0; 3],
         };
         frames.push(Frame {

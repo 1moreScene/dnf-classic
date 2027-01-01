@@ -287,8 +287,7 @@ impl Session {
             }
             record_completion(store, &tx, id, q).with_context(|| format!("任务 {key}"))?;
             if q.definition.grade == Some(Grade::NormalyRepeat) {
-                tx.prepare_cached("INSERT OR IGNORE INTO gm_repeat_rewards VALUES(?1,?2)")?
-                    .execute(params![id, key])?;
+                tx.insert_if_absent("INSERT INTO gm_repeat_rewards VALUES(?1,?2)", params![id, key])?;
             } else {
                 done.insert(key);
             }
@@ -310,7 +309,7 @@ impl Session {
                 .progression
                 .required_for_level(CHARACTER_LEVEL_LIMIT, total)?;
         let (_, mut progress) =
-            store.stage_experience(&tx, &mut row, self.actor_id, delta, 0, None)?;
+            store.stage_experience(&tx, &mut row, self.actor_id, delta, [0; 2], None)?;
         if let Some(target) = awakening {
             let (_, updates) = store
                 .change_career(

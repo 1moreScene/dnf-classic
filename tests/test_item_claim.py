@@ -229,6 +229,62 @@ class ItemClaimTests(unittest.TestCase):
             self.assertNotIn("claim:category", points[str(item)]["control_names"])
             self.assertEqual(ui[str(item)]["item_info"]["id"], item)
 
+    def test_claim_filter_skins_at_left_edge(self):
+        """拖到宽屏左侧，按 WindowCommon 原帧核对称号的禁用箭头和装扮搜索框。"""
+        from reference_characters import Reference, region
+        from test_item_hover import click
+        from test_skill_quickslot import ENTER, pointer
+
+        peer = self.peer()
+        peer.roster()
+        peer.create("筛选框")
+        peer.close()
+
+        def capture(name):
+            """保留同一窗口切页前后的宽屏画布。"""
+            return dict(type="checkpoint", name=name, screenshot=str(self.root / f"{name}.png"))
+
+        events = ENTER + [
+            click("claim:open"), click("claim:category"), pointer(163, 105 + 4 * 16),
+            dict(type="mouse", down=True), dict(type="mouse", down=False),
+            pointer(320, 38), dict(type="mouse", down=True), pointer(100, 38),
+            dict(type="tick", milliseconds=100), dict(type="mouse", down=False), capture("title"),
+            click("claim:tab:4"), dict(type="pointer_leave"), capture("avatar"),
+            dict(type="visible", control="claim:search", value=False), capture("base"),
+        ]
+        report, _ = self.ui(events, "claim-filters")
+        points = report["checkpoints"]
+        common = "interface/windowcommon.img"
+        ref = Reference()
+        title = points["title"]
+        actual = b"".join(png(self.root / "title.png")[2])
+        ref.canvas = bytearray(actual)
+        for name, frame in (("category", 59), ("kind", 62), ("subtype", 62)):
+            with self.subTest(combo=name):
+                index = title["control_names"].index("claim:" + name)
+                state = title["ui"]["states"][index]
+                self.assertEqual(state["disabled"], frame == 62)
+                rect = next(h["rect"] for h in title["ui"]["hits"] if h["control"] == index and h["part"])
+                # 箭头只有四角透明，其余像素必须与对应状态的原图一致。
+                ref.sprite(common, frame, rect[:2])
+                self.assertEqual(region(actual, rect), region(ref.canvas, rect))
+
+        avatar = points["avatar"]
+        index = avatar["control_names"].index("claim:search")
+        x, y, width, _ = next(h["rect"] for h in avatar["ui"]["hits"] if h["control"] == index)
+        self.assertLess(x, 0)
+        self.assertGreater(x + width, 0)
+        # BA3220 的 18 像素原图与 12 像素行高。隐藏输入框取底图，包含半透明的中段。
+        top = y - ((18 - 12) // 2 + 1)
+        ref.canvas = bytearray(b"".join(png(self.root / "base.png")[2]))
+        ref.sprite(common, 63, (x - 6, top))
+        for column in range(x - 3, x + width):
+            ref.sprite(common, 64, (column, top))
+        ref.sprite(common, 65, (x + width, top))
+        actual = b"".join(png(self.root / "avatar.png")[2])
+        rect = (x - 6, top, width + 9, 18)
+        self.assertEqual(region(actual, rect), region(ref.canvas, rect))
+
     def test_town_search_and_inventory(self):
         """点击五栏真实物品，验证输入法、跨页搜索、滚轮、堆叠和重建后的背包。"""
         peer = self.peer()
@@ -352,8 +408,8 @@ class ItemClaimTests(unittest.TestCase):
         self.assertEqual(states("preedit")["claim:list"]["items"], [])
         self.assertTrue(all("诺顿的专家" in row["text"] for row in states("potion")["claim:list"]["items"]))
         self.assertTrue(states("expired")["claim:take:7361"]["disabled"])
-        # 376 种普通材料已含比尔马克的 3209，另有三种 [quest] 入场券在材料页领取。
-        tickets = (4083, 4176, 4343)
+        # 376 种普通材料已含比尔马克的 3209，另有四种 [quest] 入场券，两座塔共用 4183。
+        tickets = (4083, 4176, 4183, 4343)
         self.assertEqual(states("materials")["claim:scroll"]["range_max"] + len(hits), 376 + len(tickets))
         self.assertEqual(states("avatar")["claim:scroll"]["range_max"] + len(hits), 12513)
         self.assertNotIn("claim:list", report["control_names"])

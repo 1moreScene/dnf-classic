@@ -144,6 +144,38 @@ impl ObjectWorld {
         self.install_body_contact(&child, now, true)?;
         Ok(true)
     }
+    /// 练习场交付已确认的 13h 后，用原父弹执行同席的命中创建。已退场的父弹只在
+    /// 同步创建期间提供工厂参数，保留死亡标记，不参与更新、渲染、第二次判交或注销。
+    pub(crate) fn queued_projectile_contact(
+        &mut self,
+        handle: &std::sync::Weak<()>,
+        packet: &dnf_protocol::peer::HitPacket,
+        now: i32,
+    ) -> Result<()> {
+        let live = self.instances.len();
+        let Some((slot, parent)) = self.instances.iter().chain(&self.retired_contacts)
+            .enumerate().find(|(_, o)| o.queued_contacts.ptr_eq(handle))
+        else { return Ok(()) };
+        let bullet = parent.gunner_contact_pending();
+        if !bullet && !parent.jol.as_ref().is_some_and(|s| s.mage) {
+            return Ok(());
+        }
+        let i = slot.min(live);
+        if slot >= live {
+            self.instances.push(self.retired_contacts.swap_remove(slot - live));
+        }
+        let result = if bullet {
+            self.queue_bullet_impact_at(i, packet.target, now)
+        } else {
+            let contact = crate::combat::hit_receive::hit_contact(packet);
+            self.contact_creation(i, &contact, Some(packet.target[1]), true, now)
+        };
+        if slot >= live {
+            self.retired_contacts.push(self.instances.remove(i));
+        }
+        result
+    }
+
     /// 角色目标在 13h 确认后登记实际交集，允许贯穿检查刚刚将父弹标记为死亡。
     pub fn mage_projectile_contact(
         &mut self,

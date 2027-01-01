@@ -26,6 +26,7 @@ pub use creation::SPEAR_OF_VICTORY;
 #[path = "fighter/common/projectiles/character/mod.rs"]
 mod fighter_projectiles;
 mod revival;
+pub use revival::RevivalBlast;
 mod skill_effect;
 mod state_layers;
 pub(crate) use skill_effect::dispatch_target_effect;
@@ -257,6 +258,12 @@ impl PlayerEffects {
     /// 600F60 的第二个参数决定是否检查视口。保留全屏闪光的真实发生点，画面外不会抑制全屏分支。
     pub(crate) fn flash_screen(&mut self, check_view: bool, flash: crate::character::action_effects::FlashScreen) {
         if check_view { crate::global::effects::addFlashScreen(&mut self.flashes, flash); } else { crate::global::effects::addFlashScreen(&mut self.screen_flashes, flash); }
+    }
+
+    /// AF0F44…AF0F4B 对 [FLASH SCREEN] 传零，600FCE 跳过视口判断。施放者离开画面不影响已登记的闪屏。
+    pub(crate) fn act_flash(&mut self, origin: [i32; 3], now: i32, parameters: [i32; 7]) {
+        let flash = crate::character::action_effects::FlashScreen::from_act(origin, now, parameters);
+        crate::global::effects::flashScreen(self, false, flash);
     }
 
     /// 652870 跳到闪屏的最后一段，或按 +64(0) 直接注销。保留同帧其他来源的实例。
@@ -779,8 +786,12 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
                 }
             }
         }
-        if let Some(id) = target.runtime().network_identity {
-            self.dual_contact(id, target.runtime().position(), bounds)?;
+        Ok(())
+    }
+    /// 78584E 与角色抓取共用一次成功接触，追击仅在首次登记时读取原动作。
+    fn follow_up(&mut self, target: &CharacterRuntime, bounds: crate::collision::CollisionBox) -> Result<()> {
+        if let Some(id) = target.network_identity {
+            self.dual_contact(id, target.position(), bounds)?;
         }
         Ok(())
     }
@@ -906,7 +917,7 @@ impl PlayerCharacter {
         }
         runtime.hp.dead = false;
         if runtime.regeneration_scene.pvp_elapsed_ms.is_some() {
-            runtime.reset_pvp_protection()?;
+            runtime.clear_pvp_protection()?;
         }
         runtime.assign_hp(runtime.attributes.integer("[hp max]")? / divisor, true);
         self.skill_environment.dead = false;
@@ -914,15 +925,8 @@ impl PlayerCharacter {
         self.usage.mp.assign(
             self.skill_environment.maximum_mp / divisor, true, &mut self.skill_environment,
         );
-        runtime.enter_common_action(
-            crate::character::action_entry::ActionEntryRequest {
-                state: crate::character::state::CharacterState::Standing,
-                arguments: vec![],
-                reset_state_timer: true,
-                reset_body_motion: true,
-            },
-        )?;
-        Ok(())
+        // 状态 5 会关闭基本指令和职业技能。生命恢复后由完整站立入口重新计算可用指令。
+        self.reset_to_standing()
     }
 
     /// 本地怪物直击没有对等收包，只有存在按命中抽样的技能时才构造接触通知。

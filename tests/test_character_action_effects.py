@@ -11,7 +11,7 @@ from pathlib import Path
 from reference_ani import parse
 from reference_pvf import Archive
 from reference_skill_exe import OriginalSkills, UC_HOOK_CODE, UC_X86_REG_ESP
-from unicorn.x86_const import UC_X86_REG_EBP, UC_X86_REG_EIP, UC_X86_REG_ESI
+from unicorn.x86_const import UC_X86_REG_EBP, UC_X86_REG_EDI, UC_X86_REG_EIP, UC_X86_REG_ESI
 from test_job_actions import ROOT, Replay, play, tap
 from test_combat_audio import commands
 
@@ -79,8 +79,8 @@ class OriginalEffects(OriginalSkills):
 class ActionEffectsTests(unittest.TestCase):
     """同版本来源、最终外观和有界对象生命周期。"""
 
-    def test_native_cancel_entry(self):
-        """从接收端自动冷却之后执行原分支，只提供技能查找、外部时钟和声音出口。"""
+    def cancel_fixture(self):
+        """给原接收分支提供技能查找、时钟、声音出口和两帧主体。"""
         o = OriginalEffects()
         o.load_frames([None, 1])
         o.write_i(o.actor+0x2f98, 0)
@@ -91,20 +91,63 @@ class ActionEffectsTests(unittest.TestCase):
         o.cpu.mem_write(0xbd05e0, b'\x31\xc0\xc3')
         for offset in (8,16,24,32,40):
             o.protect(o.actor+0x2f60+offset, int(offset==16))
+        return o, skill
+
+    def receive_cancel(self, o, skill, index, state, kind, frame):
+        """从自动冷却之后执行公共接收分支，读取职业收尾之前的取消标志。"""
+        o.protect(o.actor+0x1e20, state)
+        o.protect(skill+0x68, kind)
+        o.write_i(o.obj+0xf8, frame)
+        o.write_i(0x200f008, index)
+        o.cpu.reg_write(UC_X86_REG_ESP, 0x200ef00)
+        o.cpu.reg_write(UC_X86_REG_EBP, 0x200f000)
+        o.cpu.reg_write(UC_X86_REG_ESI, o.actor)
+        o.cpu.emu_start(0x4e9e79, 0x4e9e93, count=10000)
+        self.assertEqual(o.cpu.reg_read(UC_X86_REG_EIP), 0x4e9e93)
+        return o.read_i(o.actor+0x2f9c) & 255
+
+    def test_native_cancel_entry(self):
+        """核对公共接收分支的状态、技能类型、期限和旧帧重入保护。"""
+        o, skill = self.cancel_fixture()
         for state, kind, frame, active in [(0,0,0,False),(8,1,0,False),(8,0,1,True),(8,0,0,True)]:
-            o.protect(o.actor+0x1e20, state)
-            o.protect(skill+0x68, kind)
-            o.write_i(o.obj+0xf8, frame)
-            o.write_i(0x200f008, 1)
-            o.cpu.reg_write(UC_X86_REG_ESP, 0x200ef00)
-            o.cpu.reg_write(UC_X86_REG_EBP, 0x200f000)
-            o.cpu.reg_write(UC_X86_REG_ESI, o.actor)
-            o.cpu.emu_start(0x4e9e79, 0x4e9e93, count=10000)
-            self.assertEqual(o.cpu.reg_read(UC_X86_REG_EIP), 0x4e9e93)
-            self.assertEqual(o.read_i(o.actor+0x2f9c) & 255, active)
+            self.assertEqual(self.receive_cancel(o, skill, 1, state, kind, frame), active)
             self.assertEqual(o.call(0x402180, [], receiver=o.actor+0x2f88), 600 if active else 0)
             # 重入时当前帧已换成零，仍应保留前一次主动技能触发时的第一号帧。
             self.assertEqual(o.read_i(o.actor+0x2f98), o.read_i(o.obj+0x60)+0x8c if active else 0)
+
+    def test_native_swordman_cancel(self):
+        """鬼剑士收尾时里鬼清除新旧取消标志，上挑保留，最后验证旧主体是否提交绘制。"""
+        for index in (67, 46):
+            for state, existing in ((0, False), (8, False), (8, True), (0, True)):
+                with self.subTest(index=index, state=state, existing=existing):
+                    o, skill = self.cancel_fixture()
+                    if existing:
+                        self.assertEqual(self.receive_cancel(o, skill, 46, 8, 0, 1), 1)
+                        o.write_i(o.actor+0x2f90, 1)
+                    pending = existing or state == 8
+                    self.assertEqual(self.receive_cancel(o, skill, index, state, 0, 0), pending)
+                    # 77DA84 接在公共接收返回之后。77DAE3 比较技能号，77DAE9 仅清 +2F9C。
+                    o.cpu.reg_write(UC_X86_REG_EDI, index)
+                    o.cpu.reg_write(UC_X86_REG_ESI, o.actor)
+                    o.cpu.reg_write(UC_X86_REG_ESP, 0x200ef00)
+                    o.write_i(0x200ef00+12, o.stop)  # EDI、ESI、EBP 之后的返回地址
+                    o.cpu.emu_start(0x77da84, o.stop, count=40)
+                    self.assertEqual(o.cpu.reg_read(UC_X86_REG_EIP), o.stop)
+                    visible = pending and index == 46
+                    self.assertEqual(o.read_i(o.actor+0x2f9c) & 255, visible)
+                    self.assertEqual(o.read_i(o.actor+0x2f90), 1 if existing else 0)
+                    o.frame = o.read_i(o.actor+0x2f98)
+                    saved = o.read_i(o.obj+0x60) + (0x8c if existing else 0)
+                    self.assertEqual(o.frame, saved if pending else 0)
+                    # 保留原计时比较、4E6B21 和 4DCF60，复用 AD5DA0 的提交记录。
+                    o.result = None
+                    o.write_i(0x20c7020, 2)
+                    o.cpu.reg_write(UC_X86_REG_ESI, o.actor)
+                    o.cpu.reg_write(UC_X86_REG_EBP, 0x200f000)
+                    o.cpu.reg_write(UC_X86_REG_ESP, 0x200ef00)
+                    o.cpu.emu_start(0x4e6af9, 0x4e6b8f, count=10000)
+                    self.assertEqual(o.cpu.reg_read(UC_X86_REG_EIP), 0x4e6b8f)
+                    self.assertEqual(o.result is not None, visible)
 
     def test_evidence(self):
         """逐段核对来源文件、函数范围、虚表、路径和浮点常量。"""

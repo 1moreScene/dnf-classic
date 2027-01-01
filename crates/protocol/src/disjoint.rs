@@ -39,7 +39,7 @@ impl StoreInfo {
         let mut r = Reader::new(body);
         let info = Self {
             owner: r.u16()?,
-            title: r.string(256)?,
+            title: r.gbk_text(256)?,
             town: r.u8()?,
             area: r.u8()?,
             position: [r.u16()?, r.u16()?],

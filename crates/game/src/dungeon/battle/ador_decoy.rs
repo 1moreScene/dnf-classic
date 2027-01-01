@@ -60,6 +60,15 @@ impl Monster {
     /// 82B847、82B858 的 +4B0 清平面两轴，已由 switch_at 停步和重置运动。保留攻击开关与冷却。
     pub(super) fn enter_ador_decoy(&mut self) {
         if self.state==State::Spirit(18) && self.ador.decoy.target.is_some() {
+            // 82B802…82B837 只有 +3090 仍指向目标才读 +3040。火精灵和其余三类共用此门。
+            let tag = match self.data.lower_spirit.as_ref().map(|p| p.class) {
+                Some(lower_spirit::Class::Naias) => "WATERSOUL_CAST",
+                Some(lower_spirit::Class::Stalker) => "DARKSOUL_CAST",
+                Some(lower_spirit::Class::Wisp) => "LIGHTSOUL_CAST",
+                None if self.data.ador.is_some() => "FIRESOUL_CAST",
+                None => return,
+            };
+            self.native.sound_groups.push((-1, Some(tag)));
             self.ador.decoy.consume=true;
         }
     }

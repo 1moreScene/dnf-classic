@@ -46,7 +46,7 @@ def authenticate(i):
     start=now()
     body=credentials(i)
     p=t.peer(False)
-    p.sock.settimeout(20)
+    p.sock.settimeout(float(os.environ.get('DNF_TEST_PEER_TIMEOUT', '20')))
     p.send(0)
     p.send(1,body)
     assert p.receive()[2][0]==1

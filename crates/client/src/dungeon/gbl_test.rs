@@ -1,10 +1,9 @@
 use super::*;
 use crate::{
-    audio::{AudioProcessor, Group, RATE},
+    audio::{AudioProcessor, RATE, SceneAudio},
     canvas::Canvas,
     font::Font,
 };
-use dnf_game::character::runtime_resources::ActionOutput;
 
 /// 通过普通选图和 MAP 声明重建 GBL 教阿拉德分部首图，逐只消隐对比同帧像素。
 #[test]
@@ -42,30 +41,38 @@ fn gbl_entrance_pixels() -> Result<()> {
             now,
             &[],
         )?;
-        // 同一次更新跨过了帧号 1，五个实例各出声一次。另用真实混音器检查挂载。
-        let voices = active
-            .player
-            .runtime
-            .resources
-            .outputs
+        // 和战斗场景一样从怪物自身取声。帧号 1 跨越时每个实例各出声一次，位置取自本帧。
+        let mut expected = dungeon
+            .combat
+            .battle
+            .monsters
             .iter()
-            .filter_map(|v| match v {
-                ActionOutput::SoundResource(tag) if tag == "BELIEVER_FIND_01" => Some(tag),
-                _ => None,
-            })
+            .map(|m| (m.identity(), m.position()[0]))
             .collect::<Vec<_>>();
+        let mut voices = Vec::new();
+        let mut audio = SceneAudio::default();
+        for (id, x, group, sound) in dungeon.combat.battle.take_object_audio() {
+            if sound == Some("BELIEVER_FIND_01") {
+                voices.push((id, x));
+                audio.object_sound_group(id, x, group, sound);
+            }
+        }
         if now == 3024 {
-            assert_eq!(voices.len(), dungeon.combat.battle.monsters.len());
+            expected.sort_unstable();
+            voices.sort_unstable();
+            assert_eq!(voices, expected);
             let mut mixer = AudioProcessor::open(&root)?;
-            mixer.play(voices[0], Group::Object(1, -1), None)?;
+            for command in audio.drain() {
+                mixer.apply(command)?;
+            }
             let mut samples = vec![[0.; 2]; RATE as usize];
             mixer.mix(&mut samples)?;
             assert!(samples.iter().flatten().any(|s| s.abs() > 0.001));
-        } else if now < 3024 {
+        } else {
             assert!(voices.is_empty());
         }
         let mut scene = dungeon.scene(&mut assets, &mut font, &mut active)?;
-        let mut with = Canvas::mobile()?;
+        let mut with = Canvas::desktop()?;
         scene.render(&mut assets, &mut font, &mut with)?;
         for m in &dungeon.combat.battle.monsters {
             assert_eq!(m.info.monster_index, 61101);
@@ -77,7 +84,7 @@ fn gbl_entrance_pixels() -> Result<()> {
             let [owner, id] = m.identity();
             let body = scene.find(&format!("mob-{owner}-{id}-{}", m.body_layer()))?;
             scene.set_alpha(body, 0)?;
-            let mut without = Canvas::mobile()?;
+            let mut without = Canvas::desktop()?;
             scene.render(&mut assets, &mut font, &mut without)?;
             assert!(
                 with.pixels != without.pixels,

@@ -11,7 +11,7 @@ class ActionCompiler(PassiveActionMachine):
     def compile(self, *tokens):
         """提供已切分的标签与整数，返回原版依次提交的组类型和指令。"""
         inputs = iter(tokens)
-        records, groups, params = [], [], []
+        records, groups, params, choices = [], [], [], []
         target = self.obj + 0x25000
         cursor = target + 0x1000
 
@@ -47,9 +47,26 @@ class ActionCompiler(PassiveActionMachine):
                     result = value
             elif pc == 0x899580:
                 result = next(inputs)
+                if self.read(sp) == 0xaf3fb9:
+                    # 8995B6/8995F4 把是否仍有整数写回调用方，AF3FB4 以此结束随机列表。
+                    cpu.mem_write(arg, bytes([isinstance(result, int)]))
+                    if isinstance(result, str):
+                        assert result == '[/RANDOM SELECT]'
+                        result = 0
                 assert isinstance(result, int)
             elif pc == 0x93ae60:
-                params.append(self.read(arg))
+                if self.read(sp) == 0xaf3fd2:
+                    # AF3FCD 先存入临时向量。原调用方根据首尾指针计算个数，再复制到指令向量。
+                    choices.append(self.read(arg))
+                    self.write(this + 8, 4 * len(choices))
+                else:
+                    params.append(self.read(arg))
+            elif pc == 0xaf3fff:
+                params.extend(choices)
+                choices.clear()
+                cpu.reg_write(UC_X86_REG_ESP, sp + 16)
+                cpu.reg_write(UC_X86_REG_EIP, 0xaf4004)
+                return
             elif pc == 0xafcf20:
                 records.append((self.read(arg), *params))
                 params.clear()
@@ -61,7 +78,7 @@ class ActionCompiler(PassiveActionMachine):
             cpu.reg_write(UC_X86_REG_ESP, sp + (4 if pc in (0x89adb0, 0x899580, 0x89b170) else 8))
             cpu.reg_write(UC_X86_REG_EIP, self.read(sp))
 
-        for addr in (0x89adb0, 0x899580, 0x89b170, 0x93ae60, 0xafcf20, 0xafd060):
+        for addr in (0x89adb0, 0x899580, 0x89b170, 0x93ae60, 0xaf3fff, 0xafcf20, 0xafd060):
             self.cpu.hook_add(UC_HOOK_CODE, intercept, begin=addr, end=addr)
         for addr in (0x4af650, 0x4b09e0, 0xbd28d0):
             self.stub(addr, 0)

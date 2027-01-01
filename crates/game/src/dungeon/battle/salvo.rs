@@ -6,6 +6,7 @@ use crate::passive_object::ObjectDefinition;
 
 /// 800373 的五份粒子各自携带角度，不能用相同的直线模板覆盖。
 pub(super) fn projectiles(pvf: &Archive, id: u16, slot: usize, out: &mut Vec<Throw>) -> Result<()> {
+    if id == 281 { return attack_motion::zepplin::projectiles(pvf, slot, out); }
     if (id,slot)==(1081,6) {
         // 7E91F7、7E922F、7E925D、7E9293 各组依次朝本向及反向发射。
         for (name,y) in [("straight",0),("round",40)] {
@@ -412,7 +413,7 @@ impl Monster {
             let Some((def, level)) = o.followup(true) else {
                 continue;
             };
-            let (owner, direction) = followup_source(def.index, o.motion.right, (!self.acknowledged).then_some(master), parent);
+            let (owner, direction) = o.followup_source((!self.acknowledged).then_some(master), parent);
             let pos = o.position();
             o.finish_followup()?;
             let start=summons.created.len();
@@ -471,7 +472,7 @@ impl Battle {
                 let Some((def, level)) = o.followup(false) else {
                     continue;
                 };
-                let (owner, direction) = followup_source(def.index, o.motion.right, (!m.acknowledged).then_some(master), parent);
+                let (owner, direction) = o.followup_source((!m.acknowledged).then_some(master), parent);
                 if o.dead
                     || p.direction != direction
                     || Some(owner) != p.owner
@@ -487,20 +488,6 @@ impl Battle {
             }
         }
         Ok(false)
-    }
-}
-
-/// 60D664 的地雷使用方向 4，6CB520 和 6C07C0 由投放者按当前弹体朝向创建。
-fn followup_source(
-    index: u32,
-    right: bool,
-    master: Option<[u16; 2]>,
-    parent: [u16; 2],
-) -> ([u16; 2], dnf_protocol::peer::ObjectDirection) {
-    match index {
-        40002 => (parent, dnf_protocol::peer::ObjectDirection::Neutral),
-        30008 | 30024 | 30078 | 30371 | 30044 | 30045 | 30361 => (master.unwrap_or(parent), right.into()),
-        _ => (parent, true.into()),
     }
 }
 
@@ -746,6 +733,7 @@ impl Battle {
                 };
                 match source.data.skills[s].index {
                     3 => {
+                        source.request_speech(24, Some(2), false); // 8288D9 在 827D10 之前
                         source.attack_motion.emitted = 1;
                         let point = source.position();
                         for actor in std::iter::once(&mut *player).chain(self.apcs.iter_mut()
@@ -756,7 +744,10 @@ impl Battle {
                         }
                         continue;
                     }
-                    2 => source.attack_motion.emitted = 1,
+                    2 => {
+                        source.request_speech(24, Some(0), false); // 828908 在 827F00 之前
+                        source.attack_motion.emitted = 1;
+                    }
                     _ => continue,
                 }
             }

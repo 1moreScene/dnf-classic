@@ -7,6 +7,11 @@ pub fn is_tower_temporary_item(id: u32) -> bool {
     (6500..7000).contains(&id)
 }
 
+/// 4C7448..4C74A8 对玩家的全部 STK 检查 DGN 开关。只豁免 24 的塔限制，宠物条件另查。
+pub fn meets_tower_item_limit(id: u32, tower: Option<bool>) -> bool {
+    tower != Some(true) || id == 24 || is_tower_temporary_item(id)
+}
+
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 pub struct ItemSummon {
     pub apc: bool,
@@ -41,6 +46,9 @@ pub struct ItemStats {
     pub changes: Vec<ChangeStatus>,
     /// 已由派生工厂传给 +50 的分类，未指定时使用 47D120。
     pub category: Option<i32>,
+    /// 592350 的每个附加对象带独立分类，按能力号保存，移除某一项不能改变其余项的分类。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub categories: Vec<(i32, i32)>,
     pub alternative: Option<(u32, Vec<ChangeStatus>)>,
     pub remove_harmful: bool,
     pub resistances: Vec<(usize, i32)>,
@@ -64,9 +72,12 @@ pub enum WeaponPotion {
 }
 
 impl ItemStats {
-    /// 47D120 返回 578F40 的分类。这里列出注册物品中 FD63D8 上限为一的能力。
-    fn change_category(category: Option<i32>, kind: i32) -> i32 {
-        category.unwrap_or(match kind {
+    /// 589BA6 先取工厂逐项分类，普通 STK 由 47D120 返回 578F40 的分类。
+    pub fn change_category(&self, kind: i32) -> i32 {
+        if let Some(&(_, category)) = self.categories.iter().find(|row| row.0 == kind) {
+            return category;
+        }
+        self.category.unwrap_or(match kind {
             stat::STRENGTH => 82,
             stat::INTELLIGENCE => 84,
             stat::SPIRIT => 85,
@@ -91,19 +102,23 @@ impl ItemStats {
         })
     }
 
-    /// 578FFE 只移除命中同一分类的行。复合药剂中的其他能力仍使用原到期时间。
-    pub fn replace_categories(&mut self, incoming: &Self) {
-        let category = self.category;
-        self.changes.retain(|old| {
-            let slot = Self::change_category(category, old.kind);
-            slot == 0
-                || !incoming
-                    .changes
-                    .iter()
-                    .any(|new| Self::change_category(incoming.category, new.kind) == slot)
-        });
-        self.resistances
-            .retain(|(index, _)| !incoming.resistances.iter().any(|(other, _)| other == index));
+    /// 578FA4 在 +50 的上限参数为 -1 时取 FD63D8。仅列物品工厂和 47D120 使用的分类。
+    pub fn category_limit(category: i32) -> usize {
+        match category {
+            0 => 0,
+            96..=106 => 5,
+            _ => 1,
+        }
+    }
+
+    /// 4770B0 → 592350 按创建顺序挂接能力和对应的类别。
+    fn from_changes(duration_ms: i32, rows: &[(i32, bool, f32, i32)]) -> Self {
+        let mut stats = Self { duration_ms, ..Default::default() };
+        for &(kind, percent, value, category) in rows {
+            stats.changes.push(ChangeStatus { kind, percent, value });
+            stats.categories.push((kind, category));
+        }
+        stats
     }
 
     /// 8D97E5 逐组三列读到段尾，8D989D 在能力表未命中时改查异常抗性表。
@@ -222,6 +237,9 @@ impl FortuneCoin {
 #[derive(Debug, Default, Serialize)]
 pub struct Consumable {
     pub coin: Option<FortuneCoin>,
+    /// 593F30 的三个零参数表示自身全部状态以及允许解除的附加对象。
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub dispel_all: bool,
     /// CNHolyBlessing 的有效期。原说明的 20 分钟与 STK 的冷却时长相同，生效和消耗分别计时。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub holy_blessing_ms: Option<i32>,
@@ -419,13 +437,58 @@ impl Stackable {
                         data: [60_000, (id - 1017) as i32, 93],
                     })
             }
-            // 595EEB → 592260 → 5AAEA0，使用瞬间生成原地冲击波。
-            1025 => {
+            // 595EEB、595F0D → 592260 → 5AAEA0，使用瞬间生成原地冲击波。
+            1025 | 6506 => {
                 self.projectile = Some(Box::new(ThrowItem {
                     style: 0,
                     values: [48001, 2, 0, 0, 0, 0],
                     particle: String::new(),
                 }))
+            }
+            // 59E156 → 58B240 仅有普通 +C0 → 47F700。仍走 47 扣件和组冷却，不能从名字补造属性。
+            6507..=6510 => {
+                self.consumable.get_or_insert_with(Default::default);
+            }
+            // 595D09、595E19、5963F3、59649E 等走相同的 592350 工厂，效果按各自的类别叠加。
+            6502 | 6503 | 6518 | 6519 => {
+                let (duration, value) = if id < 6518 { (1_800_000, 10.) } else { (300_000, 5.) };
+                let rows = if matches!(id, 6502 | 6518) {
+                    [(stat::MOVE_SPEED, true, value, 103), (stat::ATTACK_SPEED, true, value, 104)]
+                } else {
+                    [(stat::PHYSICAL_ATTACK, true, value, 105), (stat::PHYSICAL_DEFENSE, true, value, 106)]
+                };
+                self.consumable.get_or_insert_with(Default::default).stats =
+                    Some(ItemStats::from_changes(duration, &rows));
+            }
+            // 5956A0 的其他多对象药剂与塔中掉落的药剂共用属性和计时入口。
+            6504 | 6505 | 6511 | 6513 | 6514 => {
+                let stats = match id {
+                    6504 => ItemStats::from_changes(600_000, &[(stat::STUCK_RESISTANCE, false, 7., 100)]),
+                    6505 => ItemStats::from_changes(1_800_000, &[
+                        (stat::FIRE_RESISTANCE, false, 15., 96),
+                        (stat::WATER_RESISTANCE, false, 15., 97),
+                        (stat::DARK_RESISTANCE, false, 15., 98),
+                        (stat::LIGHT_RESISTANCE, false, 15., 99),
+                    ]),
+                    6511 => ItemStats::from_changes(60_000, &[(stat::PHYSICAL_CRITICAL, false, 50., 92)]),
+                    6513 => ItemStats::from_changes(30_000, &[
+                        (stat::STRENGTH, false, 150., 82),
+                        (stat::INTELLIGENCE, false, 150., 84),
+                        (stat::VITALITY, true, -100., 83),
+                        (stat::PHYSICAL_DEFENSE, true, -100., 86),
+                        (stat::CANCEL_ELEMENT_RESISTANCE, true, -100., 79),
+                    ]),
+                    _ => ItemStats::from_changes(1_800_000, &[
+                        (stat::MAGICAL_ATTACK, true, 10., 102),
+                        (stat::MAGICAL_DEFENSE, true, 10., 101),
+                    ]),
+                };
+                self.consumable.get_or_insert_with(Default::default).stats = Some(stats);
+            }
+            // 596113 → 593F30 → 5AAFE0，使用者本人解除异常，再处理可解除附加。
+            6512 => {
+                self.use_wav = Some("USE_DEBUFF".into());
+                self.consumable.get_or_insert_with(Default::default).dispel_all = true;
             }
             // 595AE4..595B9D 暗属性攻击与暗抗是两个独立效果。
             1082 => {
@@ -515,9 +578,12 @@ impl Stackable {
     }
 
     /// 4C743E…4C74A8 及 InventoryHandlers.cs 的塔外限制，24 仍须通过 STK 的使用检查。
-    pub fn usable_in_room(&self,id:u32,level:i32,unix_seconds:i64,tower:Option<bool>)->bool {
-        let temporary=is_tower_temporary_item(id);
-        if (tower.is_none() && temporary) || (tower==Some(true) && !temporary && id!=24) {
+    pub fn usable_in_room(&self, id: u32, level: i32, unix_seconds: i64, tower: Option<bool>) -> bool {
+        if !meets_tower_item_limit(id, tower) || (tower.is_none() && is_tower_temporary_item(id)) {
+            return false;
+        }
+        // 47D840 的 +19C 非空时仅模块 3 允许召唤 APC，和图标资格是两次独立检查。
+        if tower.is_some() && self.consumable.as_ref().and_then(|c| c.summon).is_some_and(|s| s.apc) {
             return false;
         }
         if self

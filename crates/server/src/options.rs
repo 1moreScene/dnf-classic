@@ -10,7 +10,7 @@ impl Store {
         let record = self
             .database
             .query_row(
-                "SELECT settings,keys FROM game_options WHERE account_id=?1",
+                "SELECT settings,`keys` FROM game_options WHERE account_id=?1",
                 [account],
                 |row| {
                     Ok((
@@ -52,11 +52,11 @@ impl Store {
         let statement = if game {
             GameSettings::decode(bytes)?;
             "INSERT INTO game_options(account_id,settings) VALUES(?1,?2)
-             ON CONFLICT(account_id) DO UPDATE SET settings=excluded.settings"
+             ON DUPLICATE KEY UPDATE settings=VALUES(settings)"
         } else {
             KeyMap::decode(bytes)?;
-            "INSERT INTO game_options(account_id,keys) VALUES(?1,?2)
-             ON CONFLICT(account_id) DO UPDATE SET keys=excluded.keys"
+            "INSERT INTO game_options(account_id,`keys`) VALUES(?1,?2)
+             ON DUPLICATE KEY UPDATE `keys`=VALUES(`keys`)"
         };
         self.database.execute(statement, params![account, bytes])?;
         Ok(())

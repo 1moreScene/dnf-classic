@@ -80,7 +80,7 @@ fn gunner_ammo_shot_before_exit() -> Result<()> {
         let mut mirror = elemental_shooter(pvf, point, false, 2, job, 4)?;
         p.update(1000, &Default::default(), Some(&room.collision))?;
         let mut wire = vec![];
-        p.apply_before_collisions(Some(&mut wire))?;
+        p.apply_notifications(Some(&mut wire))?;
         p.objects.publish_creations(0, &mut wire)?;
         wire.retain(|m| matches!(m.opcode, CREATE_PASSIVE_OBJECT | SET_STATE));
         assert_eq!(wire.iter().map(|m| m.opcode).collect::<Vec<_>>(),
@@ -110,7 +110,7 @@ fn gunner_ammo_wall_at_muzzle() -> Result<()> {
         }
         p.update(180, &Default::default(), Some(&room.collision))?;
         let mut wire = vec![];
-        p.apply_before_collisions(Some(&mut wire))?;
+        p.apply_notifications(Some(&mut wire))?;
         p.objects.publish_creations(0, &mut wire)?;
         wire.extend(p.objects.take_messages());
         p.objects.publish_removals(&mut wire)?;

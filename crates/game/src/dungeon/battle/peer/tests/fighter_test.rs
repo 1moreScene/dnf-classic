@@ -289,6 +289,8 @@ fn fighter_nen_flower_real_projectiles() -> Result<()> {
 /// 真实快捷栏二次发动。未充能时不得提前起爆，13 的光属性接触后只保留有能量的花。
 #[test]
 fn fighter_nen_flower_shortcuts() -> Result<()> {
+    use crate::action::Command;
+    let mut disappearances = std::collections::BTreeSet::new();
     let (a, room, mut battle, _) = fixture()?;
     let map = &room.collision;
     battle.monsters.clear();
@@ -310,6 +312,18 @@ fn fighter_nen_flower_shortcuts() -> Result<()> {
         p.apply_local_notifications()?;
         battle.update(&mut p, map, now, &[])?;
         battle.resolve_nen_flowers(&a, map, &mut p, now)?;
+        // 7D6C1F 的独立图形在本体死亡后继续播放。第 16 帧停留多次，每个实例只发声一次。
+        for m in &mut battle.monsters {
+            for (id, position, right, _) in m.objects.outputs.extract_if(.., |v| {
+                matches!(&v.3, Command::MotionSound(-1, Some(tag)) if tag == "NENWHA_DISAPPEAR")
+            }) {
+                let effect = m.objects.effects.iter().find(|e| e.registration as u32 == id).unwrap();
+                assert!(effect.path.ends_with("/disappear2.ani"));
+                assert_eq!(effect.animation.frame, Some(16));
+                assert_eq!((position, right), (effect.position, effect.right));
+                assert!(disappearances.insert(id));
+            }
+        }
         if now == 3260 {
             assert_eq!(battle.monsters.len(), 5);
             assert!(battle.monsters.iter().all(|m| m.hp > 0
@@ -374,6 +388,7 @@ fn fighter_nen_flower_shortcuts() -> Result<()> {
             .any(|o| o.definition.index == 21021 && !o.dead);
     }
     assert!(blast);
+    assert_eq!(disappearances.len(), 5);
     assert!(battle.monsters.is_empty());
     assert!(p.objects.instances.is_empty());
     Ok(())

@@ -99,27 +99,6 @@ impl Battle {
         Ok(true)
     }
 
-    /// 怪物可能先被世界表移除再消费音频；保留注销时捕获的原身份和位置，避免循环声泄漏。
-    pub fn take_object_audio(&mut self) -> Vec<([u16; 2], i32, i32, Option<&str>)> {
-        let mut output: Vec<([u16; 2], i32, i32, Option<&str>)> = std::mem::take(&mut self.retired_audio);
-        for monster in &mut self.monsters {
-            let identity = monster.identity();
-            let x = monster.position()[0];
-            output.extend(
-                monster
-                    .object_audio()
-                    .map(|(group, sound)| (identity, x, group, sound)),
-            );
-            if let Some(sound) = monster.data.reaction.damage_sound.as_deref() {
-                output.extend(std::iter::repeat_n(
-                    (identity, x, -1, Some(sound)),
-                    std::mem::take(&mut monster.reaction.pending_sounds),
-                ));
-            }
-            output.extend(monster.ai_sound.drain(monster.data.ai_sound.as_deref()).map(|(group, tag)| (identity, x, group, Some(tag))));
-        }
-        output
-    }
 }
 
 #[derive(Default)]
@@ -192,6 +171,9 @@ impl Monster {
                     self.resurrection_protected = false;
                 } else if command == 9 {
                     self.change_native_ai_mode(13, now)?;
+                } else if command == 13 && self.zepplin.is_some() {
+                    // 8371F0 收到自身的延时通知后恢复整张攻击表。
+                    for timer in &mut self.attack_timers { timer.set_enabled(true); }
                 } else if self.ordinary_goblin_bomb() {
                     self.goblin_notification(command, now)?;
                 } else if self.ivan_level().is_some() {
@@ -321,7 +303,8 @@ impl Monster {
         {
             self.notification_events.schedule(now, 400, 14);
         }
-        if self.data.ador.is_none() {
+        // 82BC2D→82BA60→82BABA。吞灵者的原槽 0、1 也沿 +305C 读取准备声。
+        if self.data.ador.is_none() && !native_rtti::soul_eter(self.info.monster_index) {
             return;
         }
         self.enter_ador_decoy();

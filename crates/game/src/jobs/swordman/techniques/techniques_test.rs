@@ -300,6 +300,38 @@ fn swordman_gore() -> Result<()> {
     Ok(())
 }
 
+/// 643E59 的落地按 ANI 第 1 帧计时，643EBA 的斩击从收包后的首次有效更新起算。
+#[test]
+fn swordman_hundred_clock() -> Result<()> {
+    let a = crate::test_archive()?;
+    let mut p = player(&a, LightSword, 7)?;
+    p.runtime.network_identity = Some([0x111, 23]);
+    p.install_skills(&a, &[[86, 1]])?;
+    enter(&mut p, Action::for_job(State::HundredSwordReady), &[1])?;
+    p.runtime.resources.motions.seek_frame(18, 360)?;
+    p.update(360, &BTreeSet::new(), None)?;
+    for now in [459, 460, 509, 510] {
+        p.objects.advance(now, p.runtime.position(), true)?;
+        let field = &p.objects.instances[0];
+        assert_eq!(field.attack_enabled, now < 510, "落地 t={now}");
+        if now < 510 {
+            assert_eq!(field.attack_boxes().len(), if now < 460 { 0 } else { 3 });
+        }
+    }
+    for now in [600, 700] {
+        p.runtime.resources.now_ms = now;
+        enter(&mut p, Action::for_job(State::HundredSwordMove), &[])?;
+        assert_eq!(p.objects.instances[0].attack_enabled, now == 700);
+    }
+    // 状态与对象更新相隔超过 50 毫秒，收包本身不能耗掉斩击。
+    for now in [800, 849, 850] {
+        p.objects.advance(now, p.runtime.position(), true)?;
+        let field = &p.objects.instances[0];
+        assert_eq!(field.attack_enabled, now < 850, "连斩 t={now}");
+    }
+    Ok(())
+}
+
 /// 7911C3 对单个长期存在的剑阵执行 24 次取剑、收尾和中途退出。
 #[test]
 fn swordman_hundred() -> Result<()> {
@@ -905,6 +937,8 @@ fn mastery_actions_alternate() -> Result<()> {
                 assert_eq!(request.state, Action::NormalAttack);
                 assert_eq!(request.arguments, expected, "{kind:?} {first_skill} {stages:?}");
                 p.apply_local_notifications()?;
+                p.advance_particles(&a)?;
+                assert!(p.effects.body.cancel_frame(now).is_none(), "{kind:?} {stages:?}");
                 peer.receive_state(&request)?;
                 if std::env::var_os("DNF_MASTERY_COMPARE").is_some() {
                     println!("alternate {:?}", [
@@ -951,6 +985,38 @@ fn mastery_actions_alternate() -> Result<()> {
             }
         }
     }
+    Ok(())
+}
+
+/// 77DAE9 即使不在状态八也会撤下先前的取消帧。下一次强制沿用 +2F90 的绘制起点。
+#[test]
+fn mastery_actions_cancel_reentry() -> Result<()> {
+    use crate::character::skill_use::SkillUseNotification;
+    let archive = crate::test_archive()?;
+    let mut p = player(&archive, LightSword, 7)?;
+    let receive = |p: &mut PlayerCharacter, skill: i32| -> Result<()> {
+        p.receive_skill_use(&SkillUseNotification {
+            skill: skill as u8,
+            level: 1,
+            remaining_mp: p.usage.mp.value,
+            run_skill_hooks: false,
+        })?;
+        p.advance_particles(&archive)
+    };
+    p.update(10, &BTreeSet::new(), None)?;
+    enter(&mut p, Action::NormalAttack, &[0])?;
+    receive(&mut p, UPPER_SLASH)?;
+    assert_eq!(p.effects.body.cancel_frame(10).unwrap().alpha, 255);
+    enter(&mut p, Action::Standing, &[])?;
+    p.update(50, &BTreeSet::new(), None)?;
+    receive(&mut p, skill_id::WEAPON_COMBO)?;
+    assert!(p.effects.body.cancel_frame(50).is_none());
+    enter(&mut p, Action::NormalAttack, &[0, skill_id::WEAPON_COMBO])?;
+    p.update(160, &BTreeSet::new(), None)?;
+    let motion = p.runtime.resources.current_motion().unwrap().0;
+    receive(&mut p, UPPER_SLASH)?;
+    let frame = p.effects.body.cancel_frame(160).unwrap();
+    assert_eq!((frame.motion, frame.alpha), (motion, 170));
     Ok(())
 }
 
@@ -1386,6 +1452,19 @@ fn mastery_actions_objects() -> Result<()> {
         assert!(!peer.receive_mastery_object(body, 0, 3)?);
         assert!(peer.receive_mastery_object(body, 1, 3)?);
         assert!(!peer.receive_mastery_object(body, 1, 3)?);
+        if kind == LightSword {
+            // 5ECCF8 → 4AAE9F，只有剑气的首次更新发声，状态通知和重复的 15 都不补播。
+            for actor in [&mut p, &mut peer] {
+                actor.objects.collect_outputs();
+                check_sound(actor, "THRUST_BEAMS", 0);
+                actor.objects.advance(3, [0; 3], true)?;
+                check_sound(actor, "THRUST_BEAMS", 1);
+                actor.objects.outputs.clear();
+                actor.objects.advance(3, [0; 3], true)?;
+                actor.objects.advance(20, [0; 3], true)?;
+                check_sound(actor, "THRUST_BEAMS", 0);
+            }
+        }
         for actor in [&p, &peer] {
             let o = &actor.objects.instances[0];
             assert_eq!(o.definition.index, index);
@@ -1407,7 +1486,10 @@ fn mastery_actions_objects() -> Result<()> {
     }
     let mut p = player(&a, LightSword, 2)?;
     enter(&mut p, Action::for_job(State::DashAttackMultiHit), &[])?;
+    p.objects.advance(20, [0; 3], true)?;
     assert!(p.objects.instances.is_empty());
+    check_sound(&p, "THRUST_BEAMS", 0);
+    check_sound(&p, "BEAMSWDB", 1);
     Ok(())
 }
 
@@ -2048,6 +2130,7 @@ fn swordman_thrust_input() -> Result<()> {
     for (kind, growth, locked, shortcut, remap) in [
         (ShortSword, 0, false, false, false),
         (LightSword, 1, false, false, true),
+        (Katana, 1, false, false, false),
         (Katana, 1, true, false, false),
         (Blunt, 1, true, true, false),
         (GreatSword, 1, false, true, false),
@@ -2109,6 +2192,8 @@ fn swordman_thrust_input() -> Result<()> {
             }
             if now == 50 {
                 assert_eq!(state, Action::DashAttack);
+                check_sound(&p, "SM_THRUST", 1);
+                check_sound(&p, &p.runtime.resources.weapon_sound(1), 1);
             }
             if press {
                 checked = true;
@@ -2127,6 +2212,13 @@ fn swordman_thrust_input() -> Result<()> {
                     assert!(skill.isInCoolTime(now));
                     assert!(!skill.enabled_for_state);
                 }
+                // 前冲攻击和连突刺分别取武器槽 1。空挥只安装槽 3，不发出命中音。
+                let res = &p.runtime.resources;
+                let continued = !locked || shortcut;
+                check_sound(&p, &res.weapon_sound(1), 1 + usize::from(continued));
+                assert_eq!(res.motions.attack.hit_wav, res.weapon_sound(3));
+                check_sound(&p, &res.weapon_sound(3), 0);
+                check_sound(&p, "THRUST_BEAMS", 0);
                 break;
             }
             if now >= 50 {

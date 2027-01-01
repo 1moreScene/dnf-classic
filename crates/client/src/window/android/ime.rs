@@ -166,7 +166,7 @@ impl App {
                 }
                 Input::Key(name) => {
                     if let Some(c) = &mut self.controller
-                        && c.key(&name, &mut self.scene, &mut self.font)?
+                        && c.key(&name, &mut self.scene, &mut self.font, &mut self.assets)?
                     {
                         continue;
                     }

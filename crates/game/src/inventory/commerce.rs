@@ -17,7 +17,25 @@ pub struct TradeQuote {
     pub item: Item,
     pub gold: u32,
     pub points: u32,
+    pub guild_points: u32,
     pub material: Option<(u32, u32)>,
+}
+
+impl TradeQuote {
+    /// 9A8198、9A8488 的公会战点与个人胜点分开结算。经验书的权限、等级和道具编号来自 STK 与 guild.etc。
+    pub fn can_buy(
+        &self,
+        rules: &dnf_pvf::guild::GuildRules,
+        guild: Option<&dnf_protocol::guild::GuildInfo>,
+    ) -> bool {
+        self.guild_points == 0
+            || (matches!(self.trade, Trade::Buy { count: 1, .. })
+                && rules.book_experience(self.item.id).is_some()
+                && guild.is_some_and(|g| {
+                    g.master && u32::from(g.level) >= rules.book_level
+                        && g.points >= self.guild_points
+                }))
+    }
 }
 
 /// 21 与 24 共用定价。客户端用于确认，频道从持有的库存独立读取原实例。
@@ -68,6 +86,7 @@ pub fn price(
         item,
         gold: 0,
         points: 0,
+        guild_points: 0,
         material: None,
     };
     match trade {
@@ -75,7 +94,6 @@ pub fn price(
             for key in [
                 "[cash]",
                 "[finish point price]",
-                "[guild power war point]",
                 "[user power war point]",
             ] {
                 ensure!(
@@ -83,6 +101,9 @@ pub fn price(
                     "unsupported currency"
                 );
             }
+            // 9A7D80、9A8198 按每个条目累加战点。当前商店的战点购买入口仅提交单件。
+            q.guild_points = f.number("[guild power war point]").unwrap_or_default().try_into()?;
+            ensure!(q.guild_points == 0 || count == 1, "invalid guild point order");
             q.gold = product(f.number("[price]").unwrap_or_default().try_into()?)?;
             q.points = product(f.number("[medal]").unwrap_or_default().try_into()?)?;
             if f.field("[need material]").is_some() {
@@ -94,7 +115,7 @@ pub fn price(
                 q.material = Some((id, n));
             }
             ensure!(
-                f.number("[price]").is_some() || q.points > 0 || q.material.is_some(),
+                f.number("[price]").is_some() || q.points > 0 || q.guild_points > 0 || q.material.is_some(),
                 "missing price"
             );
         }

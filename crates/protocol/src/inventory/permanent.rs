@@ -27,6 +27,7 @@ pub enum IncreaseEffect {
     MoveSpeed = 8,
     AllResistance = 9,
     SkillReset = 10,
+    /// 41628D 的原用途是公会分数。参考服城镇疲劳药也复用该值，按来源区分后续通知。
     Fatigue = 11,
     EventCoin = 13,
     RevivalCoin = 21,
@@ -61,6 +62,14 @@ impl TryFrom<u8> for IncreaseEffect {
 }
 
 impl IncreaseEffect {
+    /// 416295 的 3034 号词条显示增加的公会分数，随后由 70 校正累计值。
+    pub const GUILD_POINTS: Self = Self::Fatigue;
+
+    /// 489129 的两种面值回复只补充主背包槽 1，不改变永久属性。
+    pub fn is_revival_coin(self) -> bool {
+        matches!(self, Self::EventCoin | Self::RevivalCoin)
+    }
+
     /// 416330..41655E 的字段顺序与 USERINFO1 一致。先校验整组，再写回四个属性抗性。
     pub fn add_to_stats(
         self,
@@ -225,14 +234,23 @@ impl crate::Client {
         Ok(())
     }
 
-    /// 类型 23 先请求 47，频道已结算疲劳并保留原槽，随后与类型 11 共用命令 32。
+    /// 调用方已按 486370 或 489129 选好槽，发送前核实实例仍在。类型 23 还须先请求 47。
     pub fn increase_status(&mut self, source: Cell, town_potion_mask: Option<u16>) -> Result<()> {
+        self.increase_status_for(source, town_potion_mask, false)
+    }
+
+    /// 公会经验书走与永久道具相同的命令 32，效果 11 的后续包为公会资料。
+    pub fn increase_guild_experience(&mut self, source: Cell) -> Result<()> {
+        self.increase_status_for(source, None, true)
+    }
+
+    /// 等待目标状态所属的通知，避免公会经验书和疲劳药碰巧共享效果编号时消费错包。
+    fn increase_status_for(&mut self, source: Cell, town_potion_mask: Option<u16>, guild: bool) -> Result<()> {
         if self
             .player_data
             .inventory
-            .first_stack(source.id)
-            .map(|i| i.slot)
-            != Some(source.slot)
+            .item(0, source.slot)
+            .is_none_or(|item| item.id != source.id || item.additional == 0)
         {
             return Ok(());
         }
@@ -265,6 +283,9 @@ impl crate::Client {
             IncreaseEffect::Experience => {
                 self.wait(0, PROGRESS)?;
                 self.wait(0, crate::quest::ACCEPTABLE_QUEST_LIST)?;
+            }
+            IncreaseEffect::GUILD_POINTS if guild => {
+                self.wait(0, crate::guild::GUILD_INFO)?;
             }
             IncreaseEffect::Fatigue if town_potion_mask.is_none() => {
                 self.wait(0, crate::town::FATIGUE)?;

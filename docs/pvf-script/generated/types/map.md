@@ -21,7 +21,7 @@
 | [/dungeon] | 1712 | 1712 | map/sunderlandpoison/b801.map:19 | 词法识别；语义待验证 |
 | [/event monster position] | 1359 | 1359 | map/sunderlandpoison/b801.map:500 | 词法识别；语义待验证 |
 | [/extended tile] | 414 | 414 | map/whiteland/hell_whiteland.map:48 | 词法识别；语义待验证 |
-| [/guild agit entrance info] | 8 | 8 | map/alfhlyra/gate_alfh.map:142 | 词法识别；语义待验证 |
+| [/guild agit entrance info] | 8 | 8 | map/alfhlyra/gate_alfh.map:142 | 结束公会基地出入口表。 |
 | [/item] | 2 | 2 | map/floatingcastle/sample.map:69 | 词法识别；语义待验证 |
 | [/monster AI specific] | 1 | 1 | sample/mapsample.map:101 | 词法识别；语义待验证 |
 | [/monster condition] | 32 | 32 | map/darkelfcemetary/e5401.map:251 | 结束条件怪物摆放表。 |
@@ -32,7 +32,7 @@
 | [/sound] | 1754 | 1754 | map/hendonmyre/hendon_auction.map:46 | 词法识别；语义待验证 |
 | [/special passive object] | 1081 | 1081 | map/sunderlandpoison/b801.map:486 | 结束 special passive object 表 |
 | [/tile] | 1908 | 1908 | map/hendonmyre/hendon_auction.map:29 | 词法识别；语义待验证 |
-| [/town movable area] | 53 | 53 | map/hendonmyre/hendon_auction.map:72 | 词法识别；语义待验证 |
+| [/town movable area] | 53 | 53 | map/hendonmyre/hendon_auction.map:72 | 结束城镇通路表。 |
 | [/virtual movable area] | 53 | 53 | map/hendonmyre/hendon_auction.map:90 | 词法识别；语义待验证 |
 | [Enchant-Dark] | 1 | 1 | sample/mapsample.map:250 | 词法识别；语义待验证 |
 | [Enchant-Light] | 1 | 1 | sample/mapsample.map:249 | 词法识别；语义待验证 |
@@ -71,13 +71,13 @@
 | [extended tile] | 414 | 414 | map/whiteland/hell_whiteland.map:26 | 词法识别；语义待验证 |
 | [far sight scroll] | 1624 | 1624 | map/hendonmyre/hendon_auction.map:30 | [distantback] 远景横向滚动百分比，缺省 100。 |
 | [greed] | 1773 | 1773 | map/sunderlandpoison/b801.map:22 | 词法识别；语义待验证 |
-| [guild agit entrance info] | 8 | 8 | map/alfhlyra/gate_alfh.map:135 | 词法识别；语义待验证 |
+| [guild agit entrance info] | 8 | 8 | map/alfhlyra/gate_alfh.map:135 | 公会基地出入口。每组为矩形左上坐标、宽高和两个目标值。4902D0 找不到反向通路时，取该表首组矩形中心。见[公会基地](../../power.md#公会通知和换区)。 |
 | [item] | 2 | 2 | map/floatingcastle/sample.map:68 | 词法识别；语义待验证 |
 | [map loading image path] | 24 | 24 | map/deadtower/028f.map:131 | 词法识别；语义待验证 |
 | [map name] | 1907 | 1907 | map/hendonmyre/hendon_auction.map:250 | 词法识别；语义待验证 |
 | [middle sight scroll] | 1506 | 1506 | map/hendonmyre/hendon_auction.map:32 | [middleback] 中景横向滚动百分比，缺省 100。 |
 | [monster condition] | 32 | 32 | map/darkelfcemetary/e5401.map:210 | 条件怪物摆放表。记录布局与普通怪物相同，行号在普通表之后。 |
-| [monster spawn pos] | 20 | 20 | map/deadtower/035f.map:142 | 战场通知 91 按位置序号取 XYZ。塔内 4951CB 以随机 APC 摆放行减 64 后对点数取余，49524B 只取 X、Y，高度为 0。 |
+| [monster spawn pos] | 20 | 20 | map/deadtower/035f.map:142 | 先读数量，再读每项三整数。战场通知 91 按位置序号取前两项，B28C53 从对象 +210 取初始高度。塔内 4951CB 以随机 APC 摆放行减 64 后对点数取余，49524B 只取 X、Y，高度为 0。 |
 | [monster specific AI] | 1413 | 1413 | map/sunderlandpoison/b801.map:452 | 8EED27 按怪物行读取。8EED85 的 [zone defence] 保存类型 1 和两个坐标，495806 经 +5E0 将其安装到实例。失去目标按模式 27 返回指定点。见[斯顿雪域](../../charnak.md)。 |
 | [monster team] | 5 | 5 | map/coldboy/b5802.map:226 | 词法识别；语义待验证 |
 | [monster] | 1768 | 1767 | map/sunderlandpoison/b801.map:360 | 普通怪物摆放表。每行依次为编号、自动等级、等级、X、Y、Z、随机掉落、指定掉落、复制类型与怪物类型。精英和超级精英的类型后跟属性数和属性字符串，空表按房间种子抽取。见[精英属性](../../../resources/monster-health.md#精英属性)。CNAIMonster 的入场标记见[地图怪物入场](../../mob.md#地图怪物入场)。 |
@@ -91,13 +91,13 @@
 | [onAttack-stun] | 1 | 1 | sample/mapsample.map:258 | 词法识别；语义待验证 |
 | [passive object] | 1738 | 1738 | map/sunderlandpoison/b801.map:110 | 词法识别；语义待验证 |
 | [pathgate pos] | 1856 | 1856 | map/sunderlandpoison/b801.map:50 | 8EEA76 读取左、右、上、下四对 XY。494A45 至 494D12 按通道方向选择 DGN 中的普通、领主或墙壁物件。见[神殿外围](../../temple-map.md)。 |
-| [player number] | 1907 | 1907 | map/hendonmyre/hendon_auction.map:1 | 词法识别；语义待验证 |
-| [pvp practice start area] | 24 | 24 | map/hendonmyre/west_ura.map:17 | 练习时的两组出生区域，读取两个四整数矩形。练习对手的选点顺序待验证。 |
-| [pvp start area] | 1907 | 1907 | map/hendonmyre/hendon_auction.map:4 | 个人战、红队、蓝队出生区域，按此顺序读取三个四整数矩形，结合角色足迹选择落点。 |
+| [player number] | 1907 | 1907 | map/hendonmyre/hendon_auction.map:1 | 参战人数下限和上限。三张 Grenselos 战场为 2 至 8 人，单人可先入场待机。 |
+| [pvp practice start area] | 24 | 24 | map/hendonmyre/west_ura.map:17 | 练习时的两组出生区域。按红、蓝顺序读取两个 x、y、宽、高矩形，玩家取第一组，练习 APC 取第二组。缺少标签时 8EFABD 从 [pvp start area] 的后两组复制。 |
+| [pvp start area] | 1907 | 1907 | map/hendonmyre/hendon_auction.map:4 | 个人战、红队、蓝队出生区域，按此顺序读取三个四整数矩形，结合角色足迹选择落点。战场 B29127 用角色编号与席位之积在第一组采样。 |
 | [shadow type] | 6 | 5 | map/hendonmyre/hendon_pub_pvp v2.map:26 | 地图阴影类型，未指定为普通黑影。[mirror] 在高档绘制倒影，[more darker] 使用全黑投影。见[角色投影](../../../resources/options.md#角色阴影和地面倒影)及[脚步选音](../../../resources/audio.md#城镇地下城和决斗场的脚步声)。 |
 | [sound] | 1754 | 1754 | map/hendonmyre/hendon_auction.map:44 | 词法识别；语义待验证 |
 | [special passive object] | 1081 | 1081 | map/sunderlandpoison/b801.map:463 | 依次读取 OBJ 编号、XYZ、内容数和各内容类型与五个参数。monster 用全表行号，item 只对含 item 的行计数，trap 按声明顺序选首个成功项。封印门的 hell party 内容按组号、权重、波次三列读取。 |
 | [tile] | 1908 | 1908 | map/hendonmyre/hendon_auction.map:19 | 词法识别；语义待验证 |
-| [town movable area] | 53 | 53 | map/hendonmyre/hendon_auction.map:47 | 词法识别；语义待验证 |
-| [type] | 1907 | 1907 | map/hendonmyre/hendon_auction.map:17 | 词法识别；语义待验证 |
+| [town movable area] | 53 | 53 | map/hendonmyre/hendon_auction.map:47 | 城镇通路。每组为矩形左上坐标、宽高、目标城镇和区域。48FDA0 取包含角色原点的首个矩形，目标城镇为 -2 时走公会基地入口，-1 时进入地下城选图。见[公会基地](../../power.md#公会通知和换区)。 |
+| [type] | 1907 | 1907 | map/hendonmyre/hendon_auction.map:17 | MAP 的用途。地下城按所属编号、通路图形和用途选房。[normal] 为普通房，[boss] 为最终领主房，8EE439 将 [dummy] 读为 2。假领主摆放保留领主类型，跳过通关校验。见[迷乱之村](../../hameln.md)。 |
 | [virtual movable area] | 53 | 53 | map/hendonmyre/hendon_auction.map:73 | 词法识别；语义待验证 |

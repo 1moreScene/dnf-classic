@@ -17,11 +17,15 @@ pub struct CNRDItemInventoryWindow {
     pub page: usize,
     pub storage_scroll: usize,
     #[serde(skip)]
+    pub(super) storage_contents: super::guild_storage::Contents,
+    #[serde(skip)]
     pub(super) storage_action: Option<crate::cursor::CursorAction>,
     #[serde(skip)]
     pub(super) stack_number: Option<super::stack_number::CNRDStackNumberSet>,
     pub creature_page: usize,
     pub creature_scroll: [usize; 3],
+    #[serde(skip)]
+    pub(super) creature_action: Option<super::creature_inventory::Pending>,
     pub avatar_page: usize,
     pub avatar_scroll: [usize; 2],
     #[serde(skip)]
@@ -251,7 +255,7 @@ pub(super) fn currencies(
         ),
         (
             "0",
-            data.inventory.currency(0).map(currency_number),
+            data.inventory.currency(0).map(|value| currency_number(value.saturating_sub(scene.items.reserved_gold))),
             [x + 138, y + 346],
             0x5269,
             102,
@@ -285,10 +289,13 @@ pub fn item_icon(
     position: [i32; 2],
 ) -> Result<()> {
     let catalog = assets.equipment()?;
+    let icon = catalog.icon(item)?;
     if assets.missing_item_icons.contains(&item) {
+        if let Some((path, frame)) = assets.missing_icon_frame(&icon.path, icon.frame)? {
+            layout::image(scene, assets, name, &path, frame, position)?;
+        }
         return Ok(());
     }
-    let icon = catalog.icon(item)?;
     layout::image(scene, assets, name, &icon.path, icon.frame, position)?;
     Ok(())
 }

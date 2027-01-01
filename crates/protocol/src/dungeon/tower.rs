@@ -30,7 +30,7 @@ impl TowerRecord {
     fn read(r: &mut Reader<'_>) -> Result<Self> {
         let mut v = Self::default();
         for m in &mut v.members {
-            *m = (r.string(30)?, r.u8()?, r.u8()?);
+            *m = (r.gbk_string(30)?, r.u8()?, r.u8()?);
         }
         v.floor = r.u16()?;
         v.milliseconds = r.u32()?;

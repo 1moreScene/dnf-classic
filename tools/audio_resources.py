@@ -19,7 +19,7 @@ from reference_pvf import Archive
 # EXE 调用点见 audio-exe.json；动作标签取自现有公共动作输出和六职业登记。
 INTERFACE = """CLICK_BUTTON2 CLICK_BUTTON3 CLICK_BUTTON4 TAB_SELECT SCROLL_ARROW WINDOW_CLOSE
 WINDOW_SHOW MAP_APPEAR MAP_DISAPPEAR MOUSE_OVER MAP_MOUSEOVER SELECT_CHARACTER CHARACTER_CREATED
-CHARACTER_DELETED M_CHARACTER_SELECT WRITE_CHAR_LOOP LETTER_FADE_IN_01"""
+CHARACTER_DELETED M_CHARACTER_SELECT WRITE_CHAR_LOOP LETTER_FADE_IN_01 M_TOWN_GHOST"""
 ACTION = """SM_DIE PR_DIE WZ_DIE R_FT_DIE R_GN_DIE R_FG_DIE SM_UPPER_SLASH JUMP_START JUMP_END
 PR_4ATK0 G_WALK_FLOOR_LOOP R_WALK_SNOW_LOOP WALK_STONE_LOOP WALK_SOIL_LOOP
 G_RUN_FLOOR_LOOP R_RUN_SNOW_LOOP RUN_STONE_LOOP RUN_SOIL_LOOP RUN_GRASS_LOOP"""
@@ -225,9 +225,16 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, share
     elif equipment_weapon is not None:
         roots, prefix, manifest = set(equipment_weapon), 'equipment_weapon_', 'equipment-weapon-audio.json'
     elif finale:
-        # 4C3F 领主最后一击走独立的随机音效组。
-        roots = {"R_STAGE_FINALE", "RESULT_CHARACTER", "RESULT_SCORE_UP_LOOP", "RESULT_RANK1",
-                 "RESULT_RANK2", "REWARD_BOX_GLITTER", "REWARD_DIVIDE"}
+        # 430449 收到通知 50 时播放 ICON_KEY。4C3F 领主最后一击走独立的随机音效组。
+        # AA0B5D 评分闪光，AA745F 精英头像入箱。
+        roots = {"ICON_KEY", "R_STAGE_FINALE", "RESULT_CHARACTER", "RESULT_FLASH", "RESULT_SCORE_UP_LOOP",
+                 "RESULT_RANK1", "RESULT_RANK2", "REWARD_ICON_OFF", "REWARD_BOX_GLITTER", "REWARD_DIVIDE"}
+        # ACACB0、ACB070、ACC513、ACD192。两塔的记录、翻牌和经验音效共用原随机组。
+        roots.update(("M_RESULT", "EVILTOWER_UI_NEW", "R_EVILTOWER_UI_OPEN", "EVILTOWER_UI_FLASH"))
+        # AA729F、AA7AC3 的两个 SET 标签未在本版 XML 登记，保留原名并沿用查表失败时的静音。
+        requested = {"REWARD_BOX_SET", "REWARD_DIVIDE_SET"}
+        missing_roots = requested - registered_tags(xml).keys()
+        roots.update(requested - missing_roots)
         prefix, manifest = "finale_", "dungeon-finale-audio.json"
     elif monster_hits or passive_hits or item_drag:
         if monster_hits:
@@ -307,8 +314,8 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, share
         roots = {'CLICK_MOVE'}
         prefix, manifest = 'town_move_', 'town-move-audio.json'
     elif channel:
-        # B0C080 的刷新、频道格和确认按钮。
-        roots = {'CLICK_BUTTON1', 'BUTTON_02', 'BUTTON_04'}
+        # B0C080 的刷新、频道格和确认按钮，A5D511 收到悄悄话。
+        roots = {'CLICK_BUTTON1', 'BUTTON_02', 'BUTTON_04', 'CHAT_MESSAGE'}
         prefix, manifest = 'channel_', 'channel-audio.json'
     elif party:
         # A73170、A743B9、A6E48B、426535、426732、4268DC。两个名册标签引用同一 WAV。
@@ -363,7 +370,7 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, share
         files.difference_update(name for p in base['packages'] for name in p['entries'])
     # 刷新增量清单时只允许扩充原有目录。旧包必须能从同版来源逐字节重建。
     old_packages = {}
-    if refresh_manifest and (breakables is not None or monster_hits) and (output / manifest).is_file():
+    if refresh_manifest and (breakables is not None or monster_hits or finale) and (output / manifest).is_file():
         old_packages = {p['path']: p for p in json.loads((output / manifest).read_bytes())['packages']}
     packages = []
     pick = npk.normalize(tags['ITEM_PICK'].attrib['FILE']) if item_drag else None
@@ -387,6 +394,11 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, share
             raise ValueError(f'whole source pack selected: {path}')
         target = 'SoundPacks/' + prefix + path.name
         parts = [(target, selected)]
+        if channel:
+            # 保留已经发布的频道按钮包。悄悄话单独重打包，旧目录和新目录得到相同清单。
+            chat = {npk.normalize(tags['CHAT_MESSAGE'].attrib['FILE'])}
+            if chat < selected:
+                parts = [(target, selected - chat), ('SoundPacks/chatting_' + path.name, chat)]
         # 旧开发目录的拖动包不可覆盖。只有逐字节匹配原素材重建结果时才另建增量包。
         if seal_files and seal_files < selected and (output / target).is_file():
             drag = selected - seal_files
@@ -470,6 +482,12 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, share
     if split:
         old = dict(result, roots=sorted(drag_tags), tags=sorted(drag_tags),
                    packages=[p for p in packages if p['path'].startswith('SoundPacks/quickslot_')])
+        previous = (json.dumps(old, indent=2) + '\n').encode()
+    if channel:
+        # 只允许从完整匹配的频道原清单升级。
+        old_tags = sorted(roots - {'CHAT_MESSAGE'})
+        old = dict(result, roots=old_tags, tags=old_tags,
+                   packages=[p for p in packages if p['path'].startswith('SoundPacks/channel_')])
         previous = (json.dumps(old, indent=2) + '\n').encode()
     install(manifest, (json.dumps(result, indent=2) + '\n').encode(), previous=previous)
     return result

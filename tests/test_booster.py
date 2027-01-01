@@ -114,7 +114,8 @@ class BoosterSession(unittest.TestCase):
         with (ROOT/'docs/pvf-script/items/boosters.tsv').open(encoding='utf8') as stream:
             rows = list(csv.DictReader(stream, delimiter='\t'))
         available = {int(r['编号']) for r in rows if r['状态'] == '开放'}
-        self.assertEqual((len(rows), len(available)), (137, 124))
+        self.assertEqual((len(rows), len(available)), (137, 131))
+        self.assertTrue({160, 760, 792, 7339, 7523, 7528, 100000003} <= available)
         self.assertTrue(set(range(7280, 7285)) | set(range(7385, 7390)) <= available)
         self.assertEqual(available.intersection(range(100000017, 100000046)),
                          set(range(100000017, 100000046)) - {100000033})
@@ -152,32 +153,41 @@ class BoosterSession(unittest.TestCase):
                         prev = c['cumulative']
                     options.extend([choices] * group['draws'])
                 self.assertEqual(body[:9], struct.pack('<BHIH', 1, slot, 0, len(options)), source)
-                for reward, allowed in zip(struct.iter_unpack('<II', body[9:]), options, strict=True):
+                rewards = list(struct.iter_unpack('<II', body[9:]))
+                for reward, allowed in zip(rewards, options, strict=True):
                     self.assertIn(reward, allowed, source)
                 if any((110, 1) in choices for choices in options):
                     self.assertEqual(peer.receive(), (0, 66, struct.pack('<HH', 7, 40)), source)
                     kind, code, body = peer.receive()
                     self.assertEqual((kind, code, body[:3]), (0, 14, struct.pack('<BH', 1, 4)), source)
+                coupons = sum(qty for item, qty in rewards if item in (137, 193))
+                service_notices = []
                 while True:
                     kind, code, body = peer.receive()
                     if (kind, code) == (0, 66):
                         subtype, service, seconds = struct.unpack('<HBI', body)
                         self.assertEqual(subtype, 2)
-                        self.assertIn(service, (22, 27, 33))
+                        self.assertIn(service, (22, 27, 29, 33))
                         self.assertGreater(seconds, 0)
+                        if service == 29:
+                            service_notices.append(seconds)
                         continue
                     self.assertEqual((kind, code), (0, 14), source)
                     if body[0] == 0:
                         break
+                # 760 中的优惠券是固定奖，其他随机礼包按实际抽出的道具核查通知。
+                self.assertEqual(bool(service_notices), bool(coupons), source)
+                if source == '760':
+                    self.assertEqual((coupons, service_notices), (1, [30*86400]))
             peer.send(7)
             self.assertEqual(peer.receive(), (1, 7, b'\1\0'))
 
     def test_open(self):
         """兑换资料不二次扣料，第二次合入已有奖励堆。错误类型、未支持的任一奖励均整包拒绝。"""
-        p = self.enter([(41, 100000000, 2), (42, 100000033, 1), (43, 160, 1), (44, 760, 1),
-                        (45, 74, 1), (46, 63, 1), (47, 8050, 1), (48, 7528, 1)])
+        p = self.enter([(41, 100000000, 2), (42, 100000033, 1), (43, 160, 1), (44, 8, 1),
+                        (45, 74, 1), (46, 63, 1), (47, 8050, 1), (48, 10014791, 1)])
         for body in [b'', b'\1', b')\0'+bytes(15), b')\0'+bytes(13)+b'\1',
-                     *(struct.pack('<H', i) for i in range(42, 50))]:
+                     *(struct.pack('<H', i) for i in range(42, 50) if i != 43)]:
             p.send(170, body)
             self.assertEqual(p.receive(), (1, 170, b'\0\x11'))
         for left in [1, 0]:
@@ -189,6 +199,19 @@ class BoosterSession(unittest.TestCase):
         with closing(mysql_database.Session(self.path)) as db:
             self.assertEqual(db.execute('SELECT slot FROM character_items WHERE item_id=100000000').fetchall(), [])
             self.assertEqual(db.execute('SELECT count(*) FROM character_items WHERE slot between 42 and 48').fetchone(), (7,))
+        # 随机扭蛋只发一枚蛋。未孵化时没有 UID，来源物品的扣除通知最后到达。
+        p.send(170, struct.pack('<H', 43))
+        kind, code, body = p.receive()
+        self.assertEqual((kind, code), (1, 170))
+        ok, slot, left, groups, egg, qty = struct.unpack('<BHIHII', body)
+        self.assertEqual((ok, slot, left, groups, qty), (1, 43, 0, 1, 1))
+        self.assertIn(egg, [63006, 63007, 63013, 63014, 63015, 63016, 63017, 63018, 63022, 63024, 63028, 63031])
+        for space in (7, 0):
+            kind, code, body = p.receive()
+            self.assertEqual((kind, code, body[0]), (0, 14, space))
+        with closing(mysql_database.Session(self.path)) as db:
+            self.assertEqual(db.execute('SELECT slot,item_id,additional,creature_uid FROM character_items '
+                                        'WHERE space=7').fetchall(), [(0, egg, 1, 0)])
 
     def test_avatar_periods(self):
         """限时装扮、未写使用期限的 51546 和唯一属性的 [etc] 组都进入装扮栏。"""

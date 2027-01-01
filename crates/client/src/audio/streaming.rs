@@ -66,6 +66,7 @@ impl Sample {
         let end = frames.min(onset.saturating_add(guard));
         let head = match pcm {
             Pcm::Unsigned8(b) => Pcm::Unsigned8(Bytes::copy_from_slice(&b[..end])),
+            Pcm::Stereo8(b) => Pcm::Stereo8(Bytes::copy_from_slice(&b[..end * 2])),
             Pcm::Stereo16(b) => Pcm::Stereo16(b),
             Pcm::Signed16(b) => Pcm::Signed16(Bytes::copy_from_slice(&b[..end * 2])),
             Pcm::Unsigned8HalfRate(b) => {

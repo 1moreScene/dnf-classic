@@ -129,7 +129,7 @@ pub trait Controller {
         None
     }
     /// 页面可消费公共命名键；未消费的键继续交给编辑与控件焦点处理。
-    fn key(&mut self, _key: &str, _scene: &mut Scene, _font: &mut Font) -> Result<bool> {
+    fn key(&mut self, _key: &str, _scene: &mut Scene, _font: &mut Font, _assets: &mut Assets) -> Result<bool> {
         Ok(false)
     }
     /// 游戏控制器消费完整按下/松开事件；页面控件仍使用既有命名键接口。
@@ -1103,7 +1103,7 @@ impl ApplicationHandler for App {
                         && controller.game_keyboard()
                     {
                         let key = format!("{code:?}");
-                        if controller.key(&key, &mut self.scene, &mut self.font)? {
+                        if controller.key(&key, &mut self.scene, &mut self.font, &mut self.assets)? {
                             window.request_redraw();
                             return Ok(());
                         }
@@ -1118,7 +1118,7 @@ impl ApplicationHandler for App {
                     #[cfg(target_os = "ios")]
                     if self.scene.is_editing() && matches!(event.text.as_deref(), Some("\n" | "\r")) {
                         if let Some(controller) = &mut self.controller
-                            && controller.key("Enter", &mut self.scene, &mut self.font)?
+                            && controller.key("Enter", &mut self.scene, &mut self.font, &mut self.assets)?
                         {
                             window.request_redraw();
                             return Ok(());
@@ -1133,7 +1133,7 @@ impl ApplicationHandler for App {
                         && !self.scene.is_editing()
                         && let Key::Character(text) = &event.logical_key
                         && let Some(controller) = &mut self.controller
-                        && controller.key(text.as_str(), &mut self.scene, &mut self.font)?
+                        && controller.key(text.as_str(), &mut self.scene, &mut self.font, &mut self.assets)?
                     {
                         window.request_redraw();
                         return Ok(());
@@ -1146,7 +1146,7 @@ impl ApplicationHandler for App {
                         if let Key::Named(key) = event.logical_key {
                             let key = format!("{key:?}");
                             let handled = if let Some(controller) = &mut self.controller {
-                                controller.key(&key, &mut self.scene, &mut self.font)?
+                                controller.key(&key, &mut self.scene, &mut self.font, &mut self.assets)?
                             } else {
                                 false
                             };

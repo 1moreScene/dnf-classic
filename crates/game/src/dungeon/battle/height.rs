@@ -250,7 +250,7 @@ impl Monster {
         state.elapsed = 0;
         state.awake = true;
         let stage=state.stage;
-        self.set_knight_fire_stage(stage);
+        self.set_knight_fire_stage(stage, code);
         true
     }
 

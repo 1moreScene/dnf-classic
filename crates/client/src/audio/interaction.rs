@@ -65,7 +65,7 @@ impl SceneAudio {
         if self.map != old.map {
             // 重建发生在设备提交之前，不让旧地图最后一帧的脚步、物件循环在新图重新启动。
             old.commands.retain(|command| !matches!(command, Command::MusicRate(_))
-                && !matches!(command, Command::Play { group, .. } if !group.is_interface()));
+                && !matches!(command, Command::Play { group, .. } | Command::PlayDelayed { group, .. } if !group.is_interface()));
         } else {
             self.room_loops = std::mem::take(&mut old.room_loops);
             self.spirit_count = old.spirit_count;
@@ -150,6 +150,11 @@ impl SceneAudio {
         self.room_loops.clear();
         self.spirit_count = 0;
         self.commands.push(Command::StopObjects);
+    }
+
+    /// 道场和战场在同一地图内移除怪物，旧对象的延迟、循环与首见声不能留到下一批。
+    pub(crate) fn stop_monster(&mut self, identity: [u16; 2]) {
+        self.commands.push(Command::StopMonster(identity));
     }
 
     /// 退席时停止移动、螺旋彗星落等角色声组，未到期的延迟播放也属于原对象。
@@ -248,6 +253,15 @@ impl SceneAudio {
         self.object_sound_group(identity,x,16,sound);
     }
 
+    /// 4498C0 让领主初见声不随横坐标衰减。死亡或注销时只停止该实例的初见声和待播项。
+    pub(crate) fn boss_appear(&mut self, identity: [u16; 2], tag: Option<&str>) {
+        let group = Group::BossAppear(identity);
+        self.commands.push(match tag {
+            Some(tag) => Command::Play { tag: tag.into(), group, x: None },
+            None => Command::Stop(group),
+        });
+    }
+
     /// +118/+158 的对象声音组使用完整世界身份；怪物、载具与角色消费相同的设备命令。
     pub(crate) fn object_sound_group(&mut self,identity:[u16;2],x:i32,number:i32,sound:Option<&str>){
         let group=Group::Object((u32::from(identity[0])<<16)|u32::from(identity[1]),number);
@@ -257,9 +271,22 @@ impl SceneAudio {
         });
     }
 
-    /// 639220 的水声必须随同一 MAP 行的停止命令结束，不能进入界面音效组。
-    pub(crate) fn map_object(&mut self, object: u32, x: i32, command: dnf_game::action::Command) {
-        let group = Group::Object(object, 0x1e83);
+    /// 4BDD19 保存发声者当前坐标和原组号，死亡时可用同一身份取消未到期的声音。
+    pub(crate) fn delayed_object_sound(&mut self, identity: [u16; 2], x: i32, number: i32, tag: &str, delay_ms: i32) {
+        self.commands.push(Command::PlayDelayed {
+            tag: tag.into(),
+            group: Group::Object(Self::apc_owner(identity), number),
+            x: Some(x),
+            delay_ms,
+        });
+    }
+
+    /// 639220 的水声按 MAP 行停止，怪物生成的子物件还须保留来源的完整双字身份。
+    pub(crate) fn map_object(&mut self, owner: Option<[u16; 2]>, object: u32, x: i32, command: dnf_game::action::Command) {
+        let group = match owner {
+            Some(id) => Group::Passive(Self::apc_owner(id), object, 0x1e83),
+            None => Group::Object(object, 0x1e83),
+        };
         match command {
             dnf_game::action::Command::Sound(tag) => self.commands.push(Command::Play {
                 tag,

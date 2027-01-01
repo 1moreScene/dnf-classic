@@ -292,7 +292,7 @@ struct Connection {
     checked_ms: u32,
     // 调试队列属于实际连接。换席、换地址或重新选角时随可靠序号一起释放。
     #[cfg(debug_assertions)]
-    delayed: VecDeque<(u32, Vec<u8>)>,
+    delayed: crate::nudp::IncomingDelay<Vec<u8>>,
 }
 /// 正式会话的套接字所有者，退出角色清理成员，退出频道释放 UDP 和中继。
 pub struct PeerNetwork {
@@ -312,6 +312,7 @@ pub struct PeerNetwork {
     actor_id: Option<u16>,
     party_id: Option<u16>,
     pvp_room: Option<u16>,
+    war: crate::warroom::Directory,
     #[cfg(debug_assertions)]
     pvp_started: bool,
     #[cfg(debug_assertions)]
@@ -354,6 +355,7 @@ impl PeerNetwork {
             actor_id: None,
             party_id: None,
             pvp_room: None,
+            war: Default::default(),
             #[cfg(debug_assertions)]
             pvp_started: false,
             #[cfg(debug_assertions)]
@@ -381,6 +383,7 @@ impl PeerNetwork {
             self.pvp_started = false;
         }
         self.pvp_room = None;
+        self.war = Default::default();
         self.party_id = None;
         self.members = [None; 8];
         self.addresses.clear();
@@ -405,6 +408,22 @@ impl PeerNetwork {
                 return Ok(());
             }
             PARTY_IPINFO => self.addresses = PeerAddress::parse(body)?,
+            // 57B244 以实际战场席号启动 NUDP，不能把八席压成城镇四人队。
+            87 | 89 if self.actor_id.is_some() => {
+                let actor = self.actor_id.unwrap();
+                let joined = self.war.find(actor).is_some();
+                self.war.apply(crate::warroom::Notification::parse(&crate::Frame {
+                    kind: 0, opcode, body: body.to_vec(),
+                })?)?;
+                if let Some(room) = self.war.find(actor) {
+                    self.members = room.members();
+                } else if joined {
+                    self.addresses.clear();
+                    self.members = [None;8];
+                } else {
+                    return Ok(());
+                }
+            }
             crate::pvp::PVP_ROOMS if self.actor_id.is_some() => {
                 let rooms = crate::pvp::PvpRoomInfo::parse_list(body)?;
                 let local = self.actor_id.unwrap();
@@ -438,7 +457,7 @@ impl PeerNetwork {
                 }
                 self.members=slots;
             }
-            crate::party::PARTY_INFO if self.pvp_room.is_none() => {
+            crate::party::PARTY_INFO if self.pvp_room.is_none() && !self.in_war_room() => {
                 for row in crate::party::Update::parse(body)? {
                     if let Some((seats, _)) = row.seats
                         && self.actor_id.is_some()
@@ -523,7 +542,7 @@ impl PeerNetwork {
                             ready: false,
                             checked_ms: 0,
                             #[cfg(debug_assertions)]
-                            delayed: VecDeque::new(),
+                            delayed: Default::default(),
                         },
                     );
                 }
@@ -547,6 +566,10 @@ impl PeerNetwork {
     /// 当前拓扑由 41、43 的八席表提供。决斗场没有地下城击杀归属的频道登记。
     pub fn in_pvp_room(&self) -> bool {
         self.pvp_room.is_some()
+    }
+    /// 战场控制席由 89 的在场名单给出，清退本人时立即撤销。
+    pub fn in_war_room(&self) -> bool {
+        self.actor_id.is_some_and(|a|self.war.find(a).is_some())
     }
     /// 每个已占用的异地座位都必须已经通过原路由检查。
     pub fn party_ready(&self) -> bool {
@@ -771,17 +794,13 @@ impl PeerNetwork {
         }
         for (slot, blocks) in incoming.drain(..) {
             if let Some(peer) = self.connections.get_mut(&slot) {
-                peer.delayed.push_back((now_ms, blocks));
+                peer.delayed.push(now_ms, blocks);
             }
         }
         for (&slot, peer) in &mut self.connections {
-            while let Some((at, _)) = peer.delayed.front() {
-                if peer.ready && now_ms.wrapping_sub(*at) < ms {
-                    break;
-                }
-                if let Some((_, blocks)) = peer.delayed.pop_front() {
-                    incoming.push((slot, blocks));
-                }
+            let delay = if peer.ready { ms } else { 0 };
+            while let Some(blocks) = peer.delayed.pop_due(now_ms, delay) {
+                incoming.push((slot, blocks));
             }
         }
     }

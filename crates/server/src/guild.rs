@@ -1,39 +1,14 @@
 //! ServerSession.Guild、CharacterStore.Guild 与 SocialAndGuildRules 的登记、升级和公会技能。
-use dnf_game::jobs::constants::common::EXPERIENCE_UP;
+use crate::town_presence::{Outbox, notification};
 use crate::{Session, Store};
+use dnf_game::jobs::constants::common::EXPERIENCE_UP;
+use roster::Roster;
+mod roster;
+mod social;
+pub(crate) mod storage;
+use crate::db::{Connection, OptionalExtension, params};
 use anyhow::{Context, Result};
 use dnf_protocol::{Frame, Reader, guild::*, inventory::Item};
-use crate::db::{Connection, OptionalExtension, params};
-
-/// 公会技能不复制进个人技能表。角色离会后不再由成员关系查出。
-pub(super) fn schema(db: &Connection) -> Result<()> {
-    db.execute_batch("CREATE TABLE IF NOT EXISTS guilds(
-        guild_id INTEGER PRIMARY KEY,name TEXT UNIQUE NOT NULL,address TEXT UNIQUE NOT NULL);
-        CREATE TABLE IF NOT EXISTS guild_state(
-        guild_id INTEGER PRIMARY KEY REFERENCES guilds ON DELETE CASCADE,
-        master INTEGER NOT NULL REFERENCES characters(character_id),
-        level INTEGER NOT NULL DEFAULT 0,experience INTEGER NOT NULL DEFAULT 0,skill_points INTEGER NOT NULL DEFAULT 0);
-        CREATE TABLE IF NOT EXISTS guild_power(
-        guild_id INTEGER PRIMARY KEY REFERENCES guilds ON DELETE CASCADE,
-        power INTEGER NOT NULL DEFAULT 0 CHECK(power BETWEEN 0 AND 4),
-        points INTEGER NOT NULL DEFAULT 0 CHECK(points>=0),
-        seceded_at INTEGER);
-        CREATE TABLE IF NOT EXISTS guild_agit(
-        guild_id INTEGER PRIMARY KEY REFERENCES guilds ON DELETE CASCADE,
-        stage INTEGER NOT NULL CHECK(stage>0));
-        CREATE TABLE IF NOT EXISTS guild_members(
-        character_id INTEGER PRIMARY KEY REFERENCES characters ON DELETE CASCADE,
-        guild_id INTEGER NOT NULL REFERENCES guilds ON DELETE CASCADE,grade INTEGER NOT NULL);
-        CREATE INDEX IF NOT EXISTS guild_roster ON guild_members(guild_id);
-        CREATE TABLE IF NOT EXISTS guild_messages(guild_id INTEGER PRIMARY KEY REFERENCES guilds ON DELETE CASCADE,message TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS guild_skills(
-        guild_id INTEGER NOT NULL REFERENCES guilds ON DELETE CASCADE,skill_id INTEGER NOT NULL,skill_level INTEGER NOT NULL,
-        PRIMARY KEY(guild_id,skill_id));
-        CREATE TABLE IF NOT EXISTS character_guild_run(
-        character_id INTEGER PRIMARY KEY REFERENCES characters ON DELETE CASCADE,
-        guild_id INTEGER NOT NULL REFERENCES guilds ON DELETE CASCADE,experience INTEGER NOT NULL);")?;
-    Ok(())
-}
 
 /// GuildSkillEffects.cs 在角色职业的技能表取 201。频道加载时缓存不可变的单列百分比。
 pub(super) struct ExperienceRates(Vec<Vec<u32>>);
@@ -71,17 +46,24 @@ impl ExperienceRates {
 
 /// WorldAndPvpPackets 在角色详情和技能栏末尾附加同一份公会技能。
 pub(super) fn skills(db: &Connection, id: i64) -> Result<Vec<[u8; 2]>> {
+    member_skills(db, id, true)
+}
+
+/// CharacterStore.Records 排除见习会员的个人被动，公会资料 70 仍展示全部技能。
+fn member_skills(db: &Connection, id: i64, personal: bool) -> Result<Vec<[u8; 2]>> {
     Ok(db
         .prepare(
             "SELECT skill_id,skill_level FROM guild_members JOIN guild_skills USING(guild_id)
-    WHERE character_id=?1 ORDER BY skill_id",
+    WHERE character_id=?1 AND (grade<>0 OR ?2=0) ORDER BY skill_id",
         )?
-        .query_map([id], |r| Ok([r.get(0)?, r.get(1)?]))?
+        .query_map(params![id, u8::from(personal)], |r| {
+            Ok([r.get(0)?, r.get(1)?])
+        })?
         .collect::<crate::db::Result<_>>()?)
 }
 
-/// 只给公会成员构造通知，公会等级为服务器内部从零开始的值。
-pub(super) fn notice(db: &Connection, id: i64) -> Result<Option<Frame>> {
+/// 从同一会员关系取会长、经验、技能和公告，公会等级为从零开始的值。
+pub(super) fn read_guild(db: &Connection, id: i64) -> Result<Option<GuildInfo>> {
     let Some(mut info)=db.query_row("SELECT name,master,level,experience,skill_points,
         (SELECT count(*) FROM guild_members WHERE guild_id=m.guild_id),
         COALESCE((SELECT power FROM guild_power WHERE guild_id=m.guild_id),0),
@@ -91,12 +73,24 @@ pub(super) fn notice(db: &Connection, id: i64) -> Result<Option<Frame>> {
         [id],|r| Ok(GuildInfo{name:r.get(0)?,master:r.get::<_,i64>(1)?==id,level:r.get(2)?,
         experience:r.get(3)?,skill_points:r.get(4)?,members:r.get(5)?,power:r.get(6)?,agit:r.get(7)?,points:r.get(8)?,..Default::default()})).optional()? else{return Ok(None);};
     info.message=db.query_row("SELECT message FROM guild_members JOIN guild_messages USING(guild_id) WHERE character_id=?1",[id],|r|r.get(0)).optional()?.unwrap_or_default();
-    info.skills = skills(db, id)?;
-    Ok(Some(Frame {
-        kind: 0,
-        opcode: GUILD_INFO,
-        body: info.body()?,
-    }))
+    info.skills = member_skills(db, id, false)?;
+    Ok(Some(info))
+}
+
+/// 只有公会成员才收通知 70，单独变更公告或人数时沿用专门的通知和名册。
+pub(super) fn notice(db: &Connection, id: i64) -> Result<Option<Frame>> {
+    read_guild(db, id)?
+        .map(|info| Ok(notification(GUILD_INFO, info.body()?)))
+        .transpose()
+}
+
+/// RecordGuildFatigueLocked 在每次入场时丢弃上次挑战的暂存，免疲劳地图也要执行。
+pub(super) fn reset_run(db: &Connection, id: i64) -> Result<()> {
+    db.execute(
+        "DELETE FROM character_guild_run WHERE character_id=?1",
+        [id],
+    )?;
+    Ok(())
 }
 
 /// 疲劳消耗与公会经验暂存使用同一事务，重进副本先废弃上一次未结算的记录。
@@ -107,10 +101,7 @@ pub(super) fn charge(
     entry: bool,
 ) -> Result<()> {
     if entry {
-        db.execute(
-            "DELETE FROM character_guild_run WHERE character_id=?1",
-            [id],
-        )?;
+        reset_run(db, id)?;
     }
     let Some((hero,guild,level))=db.query_row("SELECT c.level,m.guild_id,s.level FROM characters c JOIN guild_members m USING(character_id)
         JOIN guild_state s USING(guild_id) WHERE character_id=?1",[id],|r|Ok((r.get::<_,u32>(0)?,r.get::<_,i64>(1)?,r.get::<_,usize>(2)?))).optional()? else{return Ok(());};
@@ -123,29 +114,27 @@ pub(super) fn charge(
         .find(|&&[lo, hi, _]| (lo..=hi).contains(&hero))
     {
         db.execute("INSERT INTO character_guild_run(character_id,guild_id,experience) VALUES(?1,?2,?3)
-            ON CONFLICT(character_id) DO UPDATE SET experience=CASE WHEN guild_id=excluded.guild_id THEN min(2147483647,experience+excluded.experience)
-            ELSE excluded.experience END,guild_id=excluded.guild_id",
+            ON DUPLICATE KEY UPDATE experience=CASE WHEN guild_id=VALUES(guild_id) THEN LEAST(2147483647,experience+VALUES(experience))
+            ELSE VALUES(experience) END,guild_id=VALUES(guild_id)",
             params![id,guild,weight/100])?;
     }
     Ok(())
 }
 
 /// CompleteGuildExperience 先用人数档的单精度权重，再向零截断并限制到下一级。
+/// 只返回是否产生增量，所有同队成员结算后才读取最终的公会快照。
 pub(super) fn settle(
     db: &Connection,
     rules: &dnf_pvf::guild::GuildRules,
     id: i64,
     eligible: bool,
-) -> Result<Option<Frame>> {
+) -> Result<bool> {
     let run=db.query_row("SELECT r.guild_id,r.experience,s.level,(SELECT count(*) FROM guild_members WHERE guild_id=r.guild_id)
         FROM character_guild_run r JOIN guild_members USING(character_id,guild_id) JOIN guild_state s USING(guild_id)
         WHERE character_id=?1",[id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,u32>(1)?,r.get::<_,usize>(2)?,r.get::<_,u32>(3)?))).optional()?;
-    db.execute(
-        "DELETE FROM character_guild_run WHERE character_id=?1",
-        [id],
-    )?;
+    reset_run(db, id)?;
     let Some((guild, pending, level, count)) = run.filter(|_| eligible) else {
-        return Ok(None);
+        return Ok(false);
     };
     const WEIGHTS: &[(u32, f32)] = &[
         (5, 1.99),
@@ -172,15 +161,31 @@ pub(super) fn settle(
         .unwrap_or(&WEIGHTS[0])
         .1;
     let gain = (f64::from(pending) * f64::from(w)) as u32;
-    let cap = rules.levels.get(level).context("invalid guild level")?[1];
-    if gain>0 && db.execute("UPDATE guild_state SET experience=min(?1,experience+?2) WHERE guild_id=?3 AND experience<?1",params![cap,gain,guild])?!=0 {
-        return notice(db,id);
+    add_experience(db, rules, guild, level, gain)
+}
+
+/// 公会累计值只增长到当前升级门槛。使用经验书时也不隐式升级或发 GSP。
+pub(super) fn add_experience(
+    db: &Connection,
+    rules: &dnf_pvf::guild::GuildRules,
+    guild: i64,
+    level: usize,
+    gain: u32,
+) -> Result<bool> {
+    if level + 1 >= rules.levels.len() {
+        return Ok(false);
     }
-    Ok(None)
+    let cap = rules.levels.get(level).context("invalid guild level")?[1];
+    Ok(gain > 0
+        && db.execute(
+            "UPDATE guild_state SET experience=LEAST(?1,experience+?2)
+         WHERE guild_id=?3 AND experience<?1 AND level=?4",
+            params![cap, gain, guild, level],
+        )? != 0)
 }
 
 impl Session {
-    /// 9E74E3、9E7577 只缓存当前角色刚验证的名称和地址，建会事务再次检查唯一性。
+    /// 9E74E3 只缓存当前角色刚验证的名称，建会事务再次检查唯一性。
     pub(super) fn guild_command(
         &mut self,
         store: &mut Store,
@@ -191,45 +196,40 @@ impl Session {
             return Ok(Some(vec![0, 3]));
         };
         if f.opcode == OPEN_GUILD_CREATE_WINDOW {
-            self.guild_registration = Default::default();
+            if f.body.is_empty() {
+                self.guild_registration = Default::default();
+            }
             return Ok(None);
         }
-        if matches!(
-            f.opcode,
-            CHECK_GUILD_NAME_DOUBLE | CHECK_GUILD_ADDRESS_DOUBLE
-        ) {
-            let address = f.opcode == CHECK_GUILD_ADDRESS_DOUBLE;
-            let key = &mut self.guild_registration[usize::from(address)];
-            *key = None;
-            let invalid = Some(vec![0, if address { 110 } else { 106 }]);
+        if f.opcode == CHECK_GUILD_NAME_DOUBLE {
+            self.guild_registration = None;
+            let invalid = Some(vec![0, 106]);
             let mut r = Reader::new(&f.body);
-            let Ok(text) = r.string(if address { 12 } else { 22 }) else {
+            let Ok(length @ 1..=22) = r.u32() else {
                 return Ok(invalid);
             };
-            if r.padding().is_err() || text.is_empty() {
+            let Ok(raw) = r.take(length as usize) else {
+                return Ok(invalid);
+            };
+            if r.padding().is_err() {
                 return Ok(invalid);
             }
-            if address
-                && (text.starts_with('_')
-                    || !text.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_'))
-            {
-                return Ok(invalid);
-            }
-            if !address
-                && (text.chars().any(|c| c.is_control() || c == ' ')
-                    || dnf_protocol::name_bytes(&text).is_err())
+            let Ok(text) = dnf_protocol::decode_gbk(raw) else {
+                return Ok(Some(vec![0, 108]));
+            };
+            if text.chars().any(|c| c.is_control() || c == ' ')
+                || dnf_protocol::name_bytes(&text).is_err()
             {
                 return Ok(Some(vec![0, 108]));
             }
-            let sql = if address {
-                "SELECT 1 FROM guilds WHERE address=?1"
-            } else {
-                "SELECT 1 FROM guilds WHERE name=?1"
-            };
-            if store.database.prepare(sql)?.exists([&text])? {
-                return Ok(Some(vec![0, if address { 111 } else { 107 }]));
+            if store
+                .database
+                .prepare("SELECT 1 FROM guilds WHERE name=?1")?
+                .exists([&text])?
+            {
+                return Ok(Some(vec![0, 107]));
             }
-            *key = Some((id, text));
+            self.guild_registration = Some((id, text));
             return Ok(Some(vec![1]));
         }
         Ok(Some(self.guild_purchase(store, f, id, updates)?))
@@ -256,43 +256,39 @@ impl Session {
         let member=tx.query_row("SELECT guild_id,master,level,experience,skill_points,grade FROM guild_members JOIN guild_state USING(guild_id)
             WHERE character_id=?1",[id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,u8>(2)?,r.get::<_,u32>(3)?,r.get::<_,u16>(4)?,r.get::<_,u8>(5)?))).optional()?;
         if f.opcode == CALL_GUILD_CREATE_RIGHT {
-            let [name, address] = &self.guild_registration;
-            let Some((_, name)) = name.as_ref().filter(|v| v.0 == id) else {
+            let Some((_, name)) = self.guild_registration.as_ref().filter(|v| v.0 == id) else {
                 return Ok(vec![0, 109]);
-            };
-            let Some((_, address)) = address.as_ref().filter(|v| v.0 == id) else {
-                return Ok(vec![0, 113]);
             };
             if member.is_some() {
                 return Ok(vec![0, 32]);
             }
-            if tx.execute(
-                "INSERT OR IGNORE INTO guilds(name,address) VALUES(?1,?2)",
-                params![name, address],
-            )? != 1
-            {
+            if !tx.prepare("SELECT 1 FROM character_progress WHERE character_id=?1 AND gold BETWEEN ?2 AND 2147483647")?
+                .exists(params![id, store.guild_rules.create])? {
+                return Ok(vec![0,31]);
+            }
+            if tx.insert_if_absent("INSERT INTO guilds(name) VALUES(?1)", [name])? != 1 {
                 return Ok(vec![0, 33]);
             }
-            let guild = u32::try_from(tx.last_insert_rowid())?;
+            let guild = u32::try_from(tx.last_insert_id())?;
             tx.execute(
                 "INSERT INTO guild_state(guild_id,master) VALUES(?1,?2)",
                 params![guild, id],
             )?;
             tx.execute(
-                "INSERT INTO guild_members(character_id,guild_id,grade) VALUES(?1,?2,1)",
+                "INSERT INTO guild_members(character_id,guild_id,grade,joined_at) VALUES(?1,?2,1,UNIX_TIMESTAMP())",
                 params![id, guild],
             )?;
             let mut body = guild.to_le_bytes().to_vec();
             dnf_protocol::put_string(&mut body, &dnf_protocol::name_bytes(name)?);
             frames.push(Frame {
                 kind: 0,
-                opcode: CALL_GUILD_CREATE_RIGHT,
+                opcode: GUILD_CREATED,
                 body,
             });
             (master, cost, low) = (id, store.guild_rules.create, 31);
         } else {
             let Some((guild, owner, level, experience, gsp, grade)) = member else {
-                return Ok(vec![0, if learning { 0x15 } else { 3 }]);
+                return Ok(vec![0, if learning { 0x15 } else { 34 }]);
             };
             if !matches!(grade, 1 | 2) {
                 return Ok(vec![0, if learning { 0x15 } else { 36 }]);
@@ -326,34 +322,61 @@ impl Session {
                 else {
                     return Ok(vec![0, 0x15]);
                 };
-                let Some((required, points, gold)) =
-                    dnf_game::skill::learning::guild_price(&data, ch, old)
-                else {
-                    return Ok(vec![0, 0x15]);
+                let purchase = match dnf_game::skill::learning::prepare_guild_skill(&data, ch, old)
+                {
+                    Ok(plan) => plan,
+                    Err(code) => return Ok(vec![0, code]),
                 };
-                if i64::from(level) + 1 < required {
+                if u16::from(level) + 1 < purchase.required_level {
                     return Ok(vec![0, 0x5c]);
                 }
-                if points > gsp {
+                if purchase.points > gsp
+                    || tx.execute(
+                        "UPDATE guild_state SET skill_points=skill_points-?1
+                     WHERE guild_id=?2 AND skill_points>=?1 AND master=?3 AND level=?4",
+                        params![purchase.points, guild, master, level],
+                    )? != 1
+                {
                     return Ok(vec![0, 0x16]);
                 }
-                tx.execute(
-                    "UPDATE guild_state SET skill_points=skill_points-?1 WHERE guild_id=?2",
-                    params![points, guild],
-                )?;
-                tx.execute("INSERT INTO guild_skills VALUES(?1,?2,?3) ON CONFLICT(guild_id,skill_id) DO UPDATE SET skill_level=excluded.skill_level",params![guild,skill,old+1])?;
+                // LearnGuildSkill 在写入时复核旧等级，冲突回滚同一事务内的 GSP。
+                let changed = if old == 0 {
+                    tx.insert_if_absent(
+                        "INSERT INTO guild_skills(guild_id,skill_id,skill_level) VALUES(?1,?2,1)",
+                        params![guild, skill],
+                    )?
+                } else {
+                    tx.execute(
+                        "UPDATE guild_skills SET skill_level=skill_level+1
+                         WHERE guild_id=?1 AND skill_id=?2 AND skill_level=?3",
+                        params![guild, skill, old],
+                    )?
+                };
+                if changed != 1 {
+                    return Ok(vec![0, 0x15]);
+                }
                 result.extend(info.sp.to_le_bytes());
                 result.extend([u8::MAX, skill, old + 1]);
-                (cost, low) = (gold, 0x5b);
+                (cost, low) = (purchase.gold, 0x5b);
             } else {
                 if usize::from(level) + 1 >= store.guild_rules.levels.len() {
                     return Ok(vec![0, 37]);
                 }
                 let [_, needed, price] = store.guild_rules.levels[usize::from(level)];
+                if !tx.prepare("SELECT 1 FROM character_progress WHERE character_id=?1 AND gold BETWEEN ?2 AND 2147483647")?
+                    .exists(params![master, price])? {
+                    return Ok(vec![0,35]);
+                }
                 if experience < needed {
                     return Ok(vec![0, 84]);
                 }
-                tx.execute("UPDATE guild_state SET level=level+1,skill_points=skill_points+1 WHERE guild_id=?1",[guild])?;
+                if tx.execute(
+                    "UPDATE guild_state SET level=level+1,skill_points=skill_points+1
+                     WHERE guild_id=?1 AND level=?2 AND experience>=?3 AND skill_points<65535 AND master=?4",
+                    params![guild,level,needed,master],
+                )? != 1 {
+                    return Ok(vec![0,3]);
+                }
                 (cost, low) = (price, 35);
             }
         }
@@ -378,15 +401,21 @@ impl Session {
                 }],
             )?);
         }
-        if f.opcode == CALL_GUILD_CREATE_RIGHT {
-            frames.push(grade_notice(&tx, id)?);
+        let public = crate::player_store::public_guild(&tx, id)?;
+        if !learning {
+            frames.extend(self.guild_identity(&public)?);
         }
+        frames.push(grade_notice(&tx, id)?);
         frames.extend(notice(&tx, id)?);
         tx.commit()?;
-        self.guild_registration = Default::default();
+        if f.opcode == CALL_GUILD_CREATE_RIGHT {
+            self.guild_registration = Default::default();
+        }
         self.install_updates(store, &frames)?;
         updates.extend(frames);
-        store.publish_guild(id, Some(id), master != id)?;
+        let roster = Roster::load(store, i64::from(public.id))?;
+        store.publish_guild_data(&roster, id, Some(id), master != id, None, learning)?;
+        roster.broadcast(None)?;
         Ok(result)
     }
 }
@@ -394,6 +423,8 @@ impl Session {
 pub(super) struct Invitation {
     pub(super) source: i64,
     pub(super) guild: i64,
+    sender: Outbox,
+    recipient: Outbox,
     expires: std::time::Instant,
 }
 
@@ -424,6 +455,9 @@ pub(super) fn membership(db: &Connection, id: i64) -> Result<Option<(i64, u8)>> 
 }
 /// 邀请与接受分两次检查权限和人数，不能复用过期的资格。
 fn invite_error(db: &Connection, guild: i64, source: i64, target: i64) -> Result<u8> {
+    if source == target {
+        return Ok(3);
+    }
     let Some((current, grade)) = membership(db, source)? else {
         return Ok(34);
     };
@@ -443,6 +477,12 @@ fn invite_error(db: &Connection, guild: i64, source: i64, target: i64) -> Result
     }
     if membership(db, target)?.is_some() {
         return Ok(39);
+    }
+    if db.prepare(
+        "SELECT 1 FROM account_blacklist b JOIN characters c ON c.account_id=b.account_id
+         WHERE (c.character_id=?1 AND b.target_character=?2) OR (c.character_id=?2 AND b.target_character=?1)")?
+        .exists(params![source,target])? {
+        return Ok(77);
     }
     Ok(0)
 }
@@ -484,27 +524,47 @@ impl Store {
         except: Option<i64>,
         balance: bool,
     ) -> Result<()> {
-        self.publish_guild_event(id,except,balance,None)
+        self.publish_guild_event(id, except, balance, None)
     }
 
-    /// 203 和 204 仅推送给同一公会的在线成员，随后仍发送各成员自己的等级和公会快照。
+    /// 203、204、205 仅推送给同一公会的在线成员，随后仍发送各成员自己的等级和公会快照。
     pub(super) fn publish_guild_event(
-        &mut self, id:i64, except:Option<i64>, balance:bool, event:Option<&Frame>,
+        &mut self,
+        id: i64,
+        except: Option<i64>,
+        balance: bool,
+        event: Option<&Frame>,
     ) -> Result<()> {
         let Some((guild, _)) = membership(&self.database, id)? else {
             return Ok(());
         };
-        let ids = self
-            .database
-            .prepare("SELECT character_id,grade FROM guild_members WHERE guild_id=?1")?
-            .query_map([guild], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, u8>(1)?)))?
-            .collect::<crate::db::Result<Vec<_>>>()?;
-        for (member, grade) in ids {
-            if Some(member) == except || self.world.recipient(member).is_none() {
+        let roster = Roster::load(self, guild)?;
+        self.publish_guild_data(&roster, id, except, balance, event, false)
+    }
+
+    /// 同一轮只读一次公会快照。个人余额、技能槽和会长位仍按接收人构造。
+    fn publish_guild_data(
+        &mut self,
+        roster: &Roster,
+        id: i64,
+        except: Option<i64>,
+        balance: bool,
+        event: Option<&Frame>,
+        learned: bool,
+    ) -> Result<()> {
+        let Some(mut info) = read_guild(&self.database, id)? else {
+            return Ok(());
+        };
+        let public = crate::player_store::public_guild(&self.database, id)?;
+        for (member, grade, out) in roster.online() {
+            if Some(member) == except {
                 continue;
             }
             let mut frames = vec![];
-            if let Some(event) = event && grade != 0 {
+            if let Some(event) = event
+                // 70 只携带基地存在标志。见习也需保留 205 的阶段，转正后由过门逻辑复核资格。
+                && (grade != 0 || event.opcode == GUILD_AGIT_INFO)
+            {
                 frames.push(event.clone());
             }
             if balance && grade == 1 {
@@ -521,322 +581,15 @@ impl Store {
                     }],
                 )?);
             }
-            frames.push(grade_notice(&self.database, member)?);
-            frames.extend(notice(&self.database, member)?);
-            self.publish_character(member, frames)?;
+            if learned && grade != 0 {
+                frames.push(self.guild_skill_frame(member)?);
+            }
+            frames.push(notification(GUILD_MEMBER_GRADE, vec![grade]));
+            info.master = grade == 1;
+            frames.push(notification(GUILD_INFO, info.body()?));
+            out.patch_guild(frames, Some(public.clone()));
         }
         Ok(())
-    }
-
-    /// ServerSession.syncGuildMembers 依成员等级与角色编号排序，续页不重复表头。
-    fn guild_pages(&self, guild: i64, all: bool) -> Result<Vec<Frame>> {
-        let name =
-            self.database
-                .query_row("SELECT name FROM guilds WHERE guild_id=?1", [guild], |r| {
-                    r.get::<_, String>(0)
-                })?;
-        let rows=self.database.prepare("SELECT c.character_id,name,level,job,grow_type,grade FROM guild_members m JOIN characters c USING(character_id) WHERE guild_id=?1 ORDER BY grade,c.character_id")?
-            .query_map([guild],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,u16>(2)?,r.get::<_,u8>(3)?,r.get::<_,u8>(4)?,r.get::<_,u8>(5)?)))?.collect::<crate::db::Result<Vec<_>>>()?;
-        let total = u16::try_from(rows.len())?;
-        let rows = rows
-            .into_iter()
-            .filter_map(|(id, n, l, j, g, t)| {
-                let channel = self.world.recipient(id).map(|v| v.1);
-                (all || channel.is_some()).then_some((n, l, j, g, channel.unwrap_or(255), t))
-            })
-            .collect::<Vec<_>>();
-        let mut frames = Vec::new();
-        for (page, part) in rows.chunks(96).enumerate() {
-            let mut b = vec![1];
-            b.extend(u32::try_from(guild)?.to_le_bytes());
-            if page == 0 {
-                wire_name(&mut b, &name)?;
-                b.extend(0u32.to_le_bytes());
-                b.extend(total.to_le_bytes());
-            }
-            b.push(part.len().try_into()?);
-            for (n, l, j, g, c, t) in part {
-                wire_name(&mut b, n)?;
-                dnf_protocol::put_string(&mut b, &[]);
-                b.extend(l.to_le_bytes());
-                b.extend([*j, *g, *c, 0, 0, *t]);
-                b.extend([0; 4]);
-            }
-            let opcode = match (page == 0, all) {
-                (true, false) => CALL_GUILD_MEMBERS,
-                (true, true) => CALL_GUILD_ALL_MEMBERS,
-                (false, false) => CALL_GUILD_MEMBERS_NEXT,
-                (false, true) => CALL_GUILD_ALL_MEMBERS_NEXT,
-            };
-            frames.push(Frame {
-                kind: 1,
-                opcode,
-                body: b,
-            });
-        }
-        Ok(frames)
-    }
-}
-
-impl Session {
-    /// GuildRegistry 绑定邀请双方的在线租约。拒绝时只通知邀请者，接受时重新校验后入会。
-    pub(super) fn guild_social(
-        &mut self,
-        store: &mut Store,
-        f: &Frame,
-        updates: &mut Vec<Frame>,
-    ) -> Result<Option<Vec<u8>>> {
-        let fail = |code| Ok(Some(vec![0, code]));
-        let Some(id) = self.item_owner(store) else {
-            return fail(3);
-        };
-        let db = &store.database;
-        let mut r = Reader::new(&f.body);
-        let now = std::time::Instant::now();
-        store.world.invites.lock().unwrap().retain(|_, v| now < v.expires);
-        let name = &self
-            .selected
-            .as_ref()
-            .context("missing guild actor")?
-            .character
-            .name;
-        if f.opcode == REPLY_GUILD_INVITE {
-            let Ok(yes @ 0..=1) = r.u8() else {
-                return fail(3);
-            };
-            if r.padding().is_err() {
-                return fail(3);
-            }
-            let Some(inv) = store.world.invites.lock().unwrap().remove(&id) else {
-                return fail(103);
-            };
-            // 取出后再锁定受邀公会。邀请目录不参与 SQL 等待。
-            let key=store.world.guilds.key(inv.guild);
-            let _guard=key.lock().map_err(|_|anyhow::anyhow!("guild poisoned"))?;
-            let Some((_,_,recipient)) = store.world.recipient(inv.source) else {
-                return fail(103);
-            };
-            let mut b = vec![yes];
-            if yes == 1 {
-                let tx = db.unchecked_transaction()?;
-                let e = invite_error(&tx, inv.guild, inv.source, id)?;
-                if e != 0 {
-                    recipient.queue(
-                        &crate::town_presence::notification(GUILD_INVITATION_RESULT, vec![e]),
-                    );
-                    return fail(e);
-                }
-                tx.execute(
-                    "INSERT INTO guild_members VALUES(?1,?2,0)",
-                    params![id, inv.guild],
-                )?;
-                tx.commit()?;
-            }
-            wire_name(&mut b, name)?;
-            recipient.queue(
-                &crate::town_presence::notification(GUILD_INVITATION_RESULT, b),
-            );
-            if yes == 0 {
-                return Ok(None);
-            }
-            updates.push(grade_notice(db, id)?);
-            updates.extend(notice(db, id)?);
-            self.install_updates(store, updates)?;
-            store.publish_guild(id, Some(id), false)?;
-            return Ok(Some(vec![1]));
-        }
-        let Some((guild, grade)) = membership(db, id)? else {
-            return fail(3);
-        };
-        if matches!(f.opcode, CALL_GUILD_MEMBERS | CALL_GUILD_ALL_MEMBERS) {
-            if r.padding().is_err() {
-                return fail(3);
-            }
-            updates.extend(store.guild_pages(guild, f.opcode == CALL_GUILD_ALL_MEMBERS)?);
-            return Ok(None);
-        }
-        if f.opcode == NOTIFY_MESSAGE_TO_GUILD {
-            if !matches!(grade, 1 | 2) {
-                return fail(36);
-            }
-            let Ok(message) = r.string(100) else {
-                return fail(108);
-            };
-            if message.chars().any(char::is_control) || r.padding().is_err() {
-                return fail(108);
-            }
-            db.execute("INSERT INTO guild_messages VALUES(?1,?2) ON CONFLICT(guild_id) DO UPDATE SET message=excluded.message",params![guild,message])?;
-            updates.extend(notice(db, id)?);
-            self.install_updates(store, updates)?;
-            store.publish_guild(id, Some(id), false)?;
-            return Ok(Some(vec![1]));
-        }
-        let Ok(n) = r.string(29) else { return fail(3) };
-        let next = if f.opcode == SET_SUB_GUILD_MASTER {
-            let Ok(g) = r.u8() else { return fail(3) };
-            g
-        } else {
-            1
-        };
-        if r.padding().is_err() {
-            return fail(3);
-        }
-        let leave = f.opcode == REQUEST_GUILD_SECEDE && n.is_empty();
-        let target_name = if leave { name } else { &n };
-        let Some(target) = db
-            .query_row(
-                "SELECT character_id FROM characters WHERE name=?1",
-                [target_name],
-                |r| r.get::<_, i64>(0),
-            )
-            .optional()?
-        else {
-            return fail(3);
-        };
-        let title = db.query_row("SELECT name FROM guilds WHERE guild_id=?1", [guild], |r| {
-            r.get::<_, String>(0)
-        })?;
-        if f.opcode == CALL_GUILD_INVITE {
-            let Some((_,_,recipient)) = store.world.recipient(target) else {
-                return fail(3);
-            };
-            if store.world.invites.lock().unwrap().contains_key(&target) {
-                return fail(35);
-            }
-            let error = invite_error(db, guild, id, target)?;
-            if error != 0 {
-                return fail(error);
-            }
-            let mut b = vec![];
-            wire_name(&mut b, &title)?;
-            wire_name(&mut b, name)?;
-            let mut invites=store.world.invites.lock().unwrap();
-            if invites.contains_key(&target){return fail(35);}
-            if !store.world.recipient(target).is_some_and(|(_,_,out)|out.same(&recipient)){return fail(3);}
-            invites.insert(
-                target,
-                Invitation {
-                    source: id,
-                    guild,
-                    expires: now + std::time::Duration::from_secs(60),
-                },
-            );
-            recipient.queue(
-                &crate::town_presence::notification(GUILD_INVITATION, b),
-            );
-            return Ok(Some(vec![1]));
-        }
-        if !leave && !matches!(grade, 1 | 2) {
-            return fail(36);
-        }
-        let tx = db.unchecked_transaction()?;
-        let Some((other, old)) = membership(&tx, target)? else {
-            return fail(3);
-        };
-        if other != guild {
-            return fail(3);
-        }
-        let mut b = vec![1];
-        let mut disband = false;
-        if old == 1 {
-            if !leave
-                || tx.query_row(
-                    "SELECT count(*) FROM guild_members WHERE guild_id=?1",
-                    [guild],
-                    |r| r.get::<_, usize>(0),
-                )? != 1
-            {
-                return fail(87);
-            }
-            disband = true;
-        } else if !leave && target == id {
-            return fail(85);
-        }
-        if f.opcode == REQUEST_GUILD_SECEDE {
-            if !leave && old == 2 && grade != 1 {
-                return fail(36);
-            }
-            b.push(if leave { 1 } else { 2 });
-            wire_name(&mut b, &title)?;
-            wire_name(&mut b, target_name)?;
-            if disband {
-                tx.execute("DELETE FROM guilds WHERE guild_id=?1", [guild])?;
-            } else {
-                tx.execute("DELETE FROM guild_members WHERE character_id=?1", [target])?;
-            }
-            tx.execute(
-                "DELETE FROM character_guild_run WHERE character_id=?1",
-                [target],
-            )?;
-        } else {
-            if f.opcode == GUILD_MASTER_DELEGATE {
-                if grade != 1 {
-                    return fail(36);
-                }
-                if old != 2 {
-                    return fail(86);
-                }
-                tx.execute(
-                    "UPDATE guild_state SET master=?1 WHERE guild_id=?2",
-                    params![target, guild],
-                )?;
-                tx.execute(
-                    "UPDATE guild_members SET grade=3 WHERE character_id=?1",
-                    [id],
-                )?;
-            } else {
-                if next > 4 || next == 1 {
-                    return fail(88);
-                }
-                if next == old {
-                    return fail(101);
-                }
-                if (next == 2 || old == 2) && grade != 1 {
-                    return fail(102);
-                }
-                if next == 2
-                    && tx.query_row(
-                        "SELECT count(*) FROM guild_members WHERE guild_id=?1 AND grade=2",
-                        [guild],
-                        |r| r.get::<_, usize>(0),
-                    )? >= 5
-                {
-                    return fail(89);
-                }
-                b.push(0);
-                wire_name(&mut b, target_name)?;
-                b.push(next);
-            }
-            tx.execute(
-                "UPDATE guild_members SET grade=?1 WHERE character_id=?2",
-                params![next, target],
-            )?;
-        }
-        tx.commit()?;
-        updates.push(grade_notice(db, id)?);
-        updates.extend(notice(db, id)?);
-        let removed = if f.opcode == REQUEST_GUILD_SECEDE && !leave {
-            Some(grade_notice(db, target)?)
-        } else {
-            None
-        };
-        self.install_updates(store, updates)?;
-        if let Some(f) = removed {
-            store.publish_character(target, vec![f])?;
-        }
-        if !disband {
-            let remaining = if leave {
-                store.database.query_row(
-                    "SELECT master FROM guild_state WHERE guild_id=?1",
-                    [guild],
-                    |r| r.get(0),
-                )?
-            } else {
-                id
-            };
-            store.publish_guild(remaining, Some(id), false)?;
-        }
-        Ok(Some(b))
     }
 }
 

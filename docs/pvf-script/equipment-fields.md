@@ -68,9 +68,9 @@
 
 ### 称号与武器层
 
-- `[custom animation]` 共 193 件，指向 120 个不同的 ANI。466400 释放旧动画，以装备目录为基准装载新列表。45E540、4C6E60 从部位 10 取首项。4E6CF4 分派显示方式，4B1BA0 取角色脚底与身高，4B4D9C、4B52D6 取首帧图像尺寸居中，地下城上移 34 和 26，城镇上移 12、首图高度和 17。段位显示时不叠加普通称号。
-- 原档 26032 的 limit_breakthrough.ani 引用原 ImagePacks2 未提供的 IMG。26495 的 welcome_of_seria.ani 头声明图像数为零，后续数据与该布局不符。这两项不替换素材，不阻断角色装载。其余动画引用的 114 个 IMG 由 `tools/equipment_visual_resources.py` 从本机来源重打包。相同脚本和图像共享缓存。
-- 逐帧比对原 sprite_item_title.NPK，26067 的 guild_300.img 共 15 帧，脚本还引用 15 至 19。26119 的 dnf_pride.img 共 75 帧，另引用 75。26149 的 hschool_baejae.img 共 20 帧，另引用 20。以上均从零计。项目只跳过这七处越界图像，保留帧延时与事件，未确认原版的异常处理方式。
+- 201 件称号中有 193 件声明 `[custom animation]`，指向 120 份 ANI。466400 清理并重建动作，45E540、4C6E60 从槽 10 取首项。4B4B70 按昵称模式分派。通常的等级模式下，城镇与战斗都按首图原画布宽度居中，从头顶上移 12、首图高度和 17。固定的 34 和 26 仅属于类型 0。段位模式不显示头顶称号。
+- 26032 通过原图别名恢复，26495 原 ANI 布局不符且缺图。26067、26119、26149 共七个越界图像号取原版 `Interface/Base.img` 91 帧。其余八件无主动画声明。见[逐件记录](evidence/title-resources.tsv)与[原版调用链](evidence/title-native.md)。
+- 另有 50 件使用称号气球，11 件通过聊天表情选择声音或动画。详见[称号、气球与聊天表情](titles.md)。
 - `[spectrum]` 共 267 件。46B484 复制颜色和寿命到 +820/+824。4B6A4F、4C9FA9 先画已保存的武器残影。4B8964、4CD1B1 进入 4C9D80，按 LAY 优先级和主体帧去重，保存该武器层图像、方向、世界坐标与角色时间。4C9B40 只保留经过时间不超过寿命的帧，4C9CA1 将透明度线性降到零，效果号为 2。旧帧随相机投影，不随人物移动。
 
 ### 整数表与装备工厂
@@ -135,13 +135,13 @@
 | 角色数值的后续用途 | `[anti evil]` 7,083 条，已有穿戴汇总和面板显示，未核实副本要求和惩罚。根段 `[inventory limit]` 1,166 条，已有属性和说明，负重超限的操作限制仍需单独验证。 |
 | 地面图像 | 普通装备 `[field image]` 11,495 条，现有地下城地面物品图像查询走 STK。 |
 | 已有战斗系统的部分路径 | 独立对象装备继承、召唤 AI、部分条件和模式限制。见[条件](equipment-conditions.md)、[光环与对象](equipment-effects.md)、[装备消费](equipment-consumption.md)。样例中的根标签 `[HP drain]`、`[MP drain]`、`[ignore defense]` 未出现在此次注册范围。 |
-| 宠物战斗与聊天 | `[creature physical attack]` 2 条、`[creature magical attack]` 4 条、`[creature skill charge time rate]` 2 条。`[special ability]`、`[chat emoticon index]` 各 11 条。保留原声明，未新增宠物或聊天系统。 |
+| 宠物战斗与聊天 | `[creature physical attack]` 2 条、`[creature magical attack]` 4 条、`[creature skill charge time rate]` 2 条。这些普通穿戴项与[宠物装备](creature-inventory.md)共用属性表。`[special ability]`、`[chat emoticon index]` 各 11 条。称号触发的[聊天表情](titles.md)已接入。 |
 | 物品分组与 NPC | `[item group name]` 11,495 条，共 53 个组名。`44E008 → 8B80A0` 载入 `Etc/ItemGroupName.tbl`，`8DE165..8DE1C0` 查表并将编号写到 +814。NPC `[prefer item group]`、`[unprefer item group]` 在 `8FB7DC/8FB9B8` 查同一表。审计工具核对名称和编号，未接入 NPC 喜好结算。 |
 | 兑换和物品事务 | `[need material]` 1,083 条，`[user power war point]` 2 条，`[medal]` 38 条。交易、修理、制作、期限与冷却仍需对应的服务端事务及同步。`[creation rate]` 2,799 条，尚未核实掉落权重的归一化。 |
 
 ## 复核
 
-若本地缺少装备资源增量，先由 `tools/equipment_visual_resources.py` 生成称号和声音清单，由 `tools/equipment_effect_resources.py` 生成战斗对象清单。使用项目虚拟环境和已配置的 Citris-60 源。
+如需从空目录重建，请按[资源重建](../resources/rebuild.md)恢复称号增量和表情。`tools/title_resources_audit.py --check` 可逐件核查。既有装备图包由 `tools/equipment_visual_resources.py` 生成称号和声音清单，由 `tools/equipment_effect_resources.py` 生成战斗对象清单。使用项目虚拟环境和已配置的 Citris-60 源。
 
 在仓库根目录执行以下命令。Python 夹具隔离执行原函数或指定区间，替代外部对象查询，不启动客户端窗口。离屏测试检查全部称号引用的帧、真实武器层残影和双端对象回放，不覆盖完整多人实机。
 

@@ -185,9 +185,9 @@ impl Monster {
         let pursuing = self.native_ai_mode.mode == 5;
         let v = &mut self.knight.as_mut().unwrap().visual;
         if pursuing != v.pursuing {
-            self.native
-                .sound_groups
-                .push((17, pursuing.then_some("R_EXPELLER_AMB_LOOP")));
+            if let (_, Some(tag)) = ai_sound::soldier_sounds(self.info.monster_index) {
+                self.native.sound_groups.push((17, pursuing.then_some(tag)));
+            }
             v.pursuing = pursuing;
         }
     }

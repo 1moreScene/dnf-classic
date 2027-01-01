@@ -1,6 +1,6 @@
 //! 954010 对应的常驻窗、弹窗与只读页面。没有业务数据时不构造玩家、频道、竞拍记录。
 use crate::global::window::SetEnableControl;
-use super::super::{IRDWindow, mail};
+use super::super::IRDWindow;
 use super::{GameUi, WindowKind, town_map::TownMap, window};
 use crate::{
     assets::Assets,
@@ -50,7 +50,6 @@ const WINDOWS: &[(WindowKind, &str)] = &[
     (Popup(151), "rapid"),
     (Popup(79), "pvp"),
     (Popup(86), "war"),
-    (Resident(18), "auction"),
     (Resident(21), "tutorial"),
     (Resident(22), "explain"),
     (Resident(16), "quests"),
@@ -74,6 +73,7 @@ impl Windows {
 impl GameUi {
     /// ESC 或另一常驻窗口占用同侧槽时，目录外的说明页不能继续引用旧的选择。
     pub(crate) fn sync_navigation_windows(&mut self) -> Result<()> {
+        self.sync_auction()?;
         self.sync_enchant_windows()?;
         if self.quest.tracked.is_empty() {
             if self.manager.find(Popup(0)).is_some() {
@@ -172,6 +172,24 @@ impl GameUi {
         Ok(())
     }
 
+    /// 仅在 16 号窗口显示好友页时准备同屏角色资料和当前滚动位置。
+    pub(in crate::game_ui) fn friend_start(&self) -> Option<usize> {
+        self.manager.find(Popup(16))?;
+        let page = self.navigation.pages.get(&Popup(16))?;
+        (page.tab == 0).then_some(page.start)
+    }
+
+    /// 城镇渲染前与公会名册共用同一份 USERINFO 和队伍状态。
+    pub(crate) fn friends_open(&self) -> bool {
+        self.friend_start().is_some()
+    }
+
+    /// 名册页显示本机角色与在线关系的头像，帮助页不必读取玩家穿戴。
+    pub(crate) fn mentor_open(&self) -> bool {
+        self.manager.find(Popup(16)).is_some()
+            && self.navigation.pages.get(&Popup(16)).is_some_and(|p| p.tab == 2 && p.selected.is_none())
+    }
+
     /// 已加入公会的角色通过原公会窗口请求成员，菜单与社区页签共用同一次刷新。
     fn open_navigation_guild(&mut self) -> Result<()> {
         self.close_navigation_window(Popup(16))?;
@@ -181,7 +199,7 @@ impl GameUi {
     }
 
     /// 954299、954306 的打开参数分别选择伙伴、社区的初始页。
-    pub(super) fn open_navigation_window(&mut self, name: &str, assets: &Assets) -> Result<()> {
+    pub(in crate::game_ui) fn open_navigation_window(&mut self, name: &str, assets: &Assets) -> Result<()> {
         let (kind, tab, point) = match name {
             "community:guild" if self.data.guild.is_some() => return self.open_navigation_guild(),
             "community:cafe" | "community:partner" => {
@@ -199,7 +217,6 @@ impl GameUi {
             "community:rapid" => (Popup(151), 0, [(640 - 13 * 12) / 2, (480 - 8 * 13) / 2]),
             "contents:pvp" => (Popup(79), 0, [32, 62]),
             "contents:war" => (Popup(86), 0, [334, 160]),
-            "contents:auction" => (Resident(18), 0, [30, 120]),
             "service:tutorial" => {
                 if self.navigation.book.is_empty() {
                     self.navigation.book =
@@ -238,6 +255,10 @@ impl GameUi {
             }
             _ => anyhow::bail!("unknown navigation action {name}"),
         };
+        if kind == Popup(16) && tab == 2 { self.mentor.open(); }
+        if kind == Popup(16) && tab == 3 {
+            self.blacklist.open();
+        }
         if let Some(h) = self.manager.find(kind) {
             if matches!(kind, Resident(_)) {
                 self.close_navigation_window(kind)?;
@@ -274,6 +295,9 @@ impl GameUi {
             self.manager.proc();
         }
         self.navigation.pages.remove(&kind);
+        if kind == Popup(16) {
+            self.friends.dismiss_menu();
+        }
         if self
             .navigation
             .pages
@@ -329,6 +353,43 @@ impl GameUi {
                 page.fields.insert(action.to_owned(), t.clone());
             }
             EventKind::Clicked => {
+                if kind == Popup(16) && page.tab == 0 {
+                    if let Some(row) = action.strip_prefix("row:") {
+                        self.friends.select(row.parse()?);
+                        return Ok(true);
+                    }
+                    if matches!(action, "action:0" | "action:1") {
+                        self.friends.begin(action == "action:1");
+                        return Ok(true);
+                    }
+                }
+                if kind == Popup(16) && page.tab == 2 {
+                    if page.selected.is_none() && let Some(name) = action.strip_prefix("member:") {
+                        if self.mentor.member(name).is_some() {
+                            self.friends.select_mentor(name);
+                        }
+                        return Ok(true);
+                    }
+                    if matches!(action, "action:0" | "action:1") {
+                        self.mentor.begin(action == "action:1");
+                        return Ok(true);
+                    }
+                }
+                if kind == Popup(16) && page.tab == 3 {
+                    if let Some(row) = action.strip_prefix("row:") {
+                        let i = row.parse::<usize>()?;
+                        self.blacklist.selected = self.blacklist.rows.get(i).map(|r| r.name.clone());
+                        if let Some(name) = &self.blacklist.selected {
+                            self.friends.select_blocked(name.clone());
+                        }
+                        return Ok(true);
+                    }
+                    if matches!(action, "action:0" | "action:1") {
+                        self.friends.dismiss_blocked_menu();
+                        self.blacklist.begin(action == "action:1");
+                        return Ok(true);
+                    }
+                }
                 if kind == Popup(0)
                     && let Some(id) = action.strip_prefix("remove:")
                 {
@@ -347,6 +408,8 @@ impl GameUi {
                     page.tab = tab.parse()?;
                     page.start = 0;
                     page.selected = None;
+                    if kind == Popup(16) && page.tab == 2 { self.mentor.open(); }
+                    if kind == Popup(16) && page.tab == 3 { self.blacklist.open(); }
                     if kind == Popup(16) && page.tab == 1 && self.data.guild.is_some() {
                         self.open_navigation_guild()?;
                     }
@@ -460,14 +523,19 @@ impl GameUi {
             Popup(0) => return self.draw_quest_guide(scene, assets, font, win),
             Popup(2) => ([19, 20], 0, key(21227, 50)?),
             Popup(16) => (
-                [20, if matches!(page.tab, 1 | 2) { 27 } else { 19 }],
+                [20, match page.tab { 1 => 25, 2 => 27, _ => 19 }],
                 0,
-                assets.strings.getStr(21230)?.into(),
+                match page.tab {
+                    0 => key(21246, 52)?,
+                    1 => key(21247, 53)?,
+                    2 => key(21248, 54)?,
+                    3 => key(21249, 55)?,
+                    _ => assets.strings.getStr(21230)?.into(),
+                },
             ),
             Popup(151) => ([13, 8], 0, key(19081, 56)?),
             Popup(79) => ([48, 27], 0, assets.strings.getStr(25034)?.into()),
             Popup(86) => ([19, 7], 0, key(21290, 57)?),
-            Resident(18) => ([48, 23], 13, key(21228, 58)?),
             Resident(21) => ([19, 20], 10, assets.strings.getStr(46022)?.into()),
             Resident(22) => {
                 let (title, text) = self
@@ -535,7 +603,7 @@ impl GameUi {
                     if page.tab == 0 { 9 } else { 5 },
                 )?;
             }
-            Popup(16) => view.community()?,
+            Popup(16) => view.community(self)?,
             Popup(151) => view.rapid()?,
             Popup(79) => {
                 view.button("all", 25022, 5, 20, 86, false)?;
@@ -560,7 +628,6 @@ impl GameUi {
                 view.empty_rows(18, 1)?;
                 view.button("join", 21293, (w - 70) / 2, h - 23, 86, false)?;
             }
-            Resident(18) => view.auction()?,
             Resident(17) => {
                 view.image("paper", handbook::IMG, 6, -1, 17)?;
                 view.paragraph(detail.as_deref().unwrap_or_default(), 24, 13)?;
@@ -753,29 +820,124 @@ impl View<'_> {
         }
         Ok(())
     }
-    /// 9DE160 四个页面，仅展示本地说明，不请求未支持的社交关系。
-    fn community(&mut self) -> Result<()> {
-        self.tabs(&[(21239, 29), (21240, 29), (21241, 29), (21242, 29)])?;
-        if self.page.tab == 2 && self.page.selected.is_some() {
-            let text = self.assets.strings.getStr(1525)?.to_owned();
-            self.paragraph(&text, 43, 19)?;
-            return self.button("back", 21243, (self.w - 56) / 2, self.h - 23, 12, true);
+    /// 9DFC10 和 9DF7A0 共用社区的八行底图、滚动条、悬停框与菜单入口。
+    fn community_rows(&mut self, ui: &GameUi) -> Result<()> {
+        use crate::game_ui::friends::COMMUNITY;
+        self.assets.mount("town-area-resources.json")?;
+        self.assets.mount("party-resources.json")?;
+        let guild = &ui.guild_window;
+        let friends = self.page.tab == 0;
+        let rows = if friends { ui.friends.sorted(guild) } else { Vec::new() };
+        let count = if friends { rows.len() } else { ui.blacklist.rows.len() };
+        self.image("background", COMMUNITY, 150, -1, 43)?;
+        let start = self.scroll(49, 19 * 8, count.saturating_sub(8))?;
+        let x = self.x + 3;
+        for i in 0..8 {
+            let top = self.y + 49 + 19 * i as i32;
+            self.image(&format!("icon:{i}"), COMMUNITY, 94, 3, top - self.y)?;
+            let index = start + i;
+            if index >= count { continue; }
+            // 控件键携带稳定角色号，避免状态通知重排后在另一行释放。
+            let key = if friends {
+                format!("{}:row:{}", self.name, rows[index].character_id)
+            } else {
+                format!("{}:row:{index}", self.name)
+            };
+            let hit = window::hover_hit(self.scene, self.assets, self.font, &key,
+                [x - 3, top - 1, 229, 18], COMMUNITY, 22)?;
+            self.scene.set_button_audio(hit, "COMMAND_SHOW", None)?;
+            let grey = 0xff777777u32.to_le_bytes();
+            if !friends {
+                // 9DF90C 的 EB53A0 为 %d/%d/%d，使用服务端写入的日期。
+                let entry = &ui.blacklist.rows[index];
+                let date = format!("{}/{}/{}", entry.year, entry.month, entry.day);
+                layout::text(self.scene, self.assets, self.font, &format!("{key}:name"),
+                    &entry.name, [x + 17, top + 3, 109, 14], grey)?;
+                layout::text(self.scene, self.assets, self.font, &format!("{key}:date"),
+                    &date, [x + 126, top + 3, 100, 14], grey)?;
+                continue;
+            }
+            let m = rows[index];
+            let online = m.online && !m.blocks_owner;
+            let nearby = online && guild.present.contains_key(&m.name);
+            let face = format!("{key}:face");
+            if nearby {
+                guild.community_face(self.scene, self.assets, &m.name, m.job, true, &face, [x, top, 16, 16])?;
+            } else {
+                layout::image(self.scene, self.assets, &face, COMMUNITY, 108, [x, top])?;
+            }
+            let color = if nearby { 0xffb4cbd9u32.to_le_bytes() } else { grey };
+            // D245E0 是 Lv.%d。保留职业的 +60h 起点，长名字先使用职业列的空白，避开 +D4h 的状态图。
+            let level = format!("Lv.{}", m.level);
+            let job = self.assets.growth_title(m.job, m.grow & 15, (m.grow >> 4) & 7)?;
+            let gap = self.font.width(" ")?;
+            let level_width = self.font.width(&level)?;
+            let left = x + 23 + level_width + gap;
+            let job_left = (left + self.font.width(&m.name)? + gap)
+                .min(x + 212 - self.font.width(&job)?)
+                .max(x + 96);
+            layout::text(self.scene, self.assets, self.font, &format!("{key}:level"),
+                &level, [x + 23, top + 3, level_width, 14], color)?;
+            layout::text(self.scene, self.assets, self.font, &format!("{key}:name"),
+                &m.name, [left, top + 3, job_left - left - gap, 14], color)?;
+            layout::text(self.scene, self.assets, self.font, &format!("{key}:job"),
+                &job, [job_left, top + 3, x + 212 - job_left, 14],
+                if nearby { 0xff85d6cau32.to_le_bytes() } else { 0xff686868u32.to_le_bytes() })?;
+            guild.community_status(self.scene, self.assets, &key, [x + 212, top + 1],
+                &m.name, nearby, if online { m.channel } else { u8::MAX })?;
         }
+        Ok(())
+    }
+
+    /// 9DE160 各页签重用同一个弹窗，正在处理的增删禁用本页按钮。
+    fn community(&mut self, ui: &GameUi) -> Result<()> {
+        super::community_tabs(self.scene, self.assets, self.font, &self.name, [self.x, self.y], self.page.tab)?;
+        let help = self.page.tab == 2 && self.page.selected.is_some();
         let actions: &[i32] = match self.page.tab {
             0 => &[21231, 21232],
-            1 => &[21244],
+            // 未入会时只显示空名册，与已入会的公会页一并取消网页入口。
+            1 => &[],
+            // 9DD296..9DD3B1 只切换帮助、返回和滚动控件，两个姓名入口继续可用。
+            2 if help => &[21234, 21235, 21243],
             2 => &[21234, 21235, 21236],
             _ => &[21237, 21238],
         };
-        self.empty_rows(42, (self.h - 65) / 24)?;
+        let visible = (self.h - 65) / 24;
+        if matches!(self.page.tab, 0 | 3) {
+            self.community_rows(ui)?;
+        } else if help {
+            // 9DD75D..9DD813 设置宽 220、可见 19 行和原色，过滤外部本地化表里不应展示的说明。
+            let text = self.assets.strings.getStr(1525)?.lines()
+                .filter(|line| !line.to_ascii_uppercase().contains("COF"))
+                .collect::<Vec<_>>().join("\n");
+            let lines = layout::lines(self.font, &text, 220)?;
+            let step = self.font.height + 1;
+            let start = self.scroll(73, step * 19, lines.len().saturating_sub(19))?;
+            for (i, line) in lines.iter().skip(start).take(19).enumerate() {
+                layout::text(self.scene, self.assets, self.font, &format!("{}:line:{i}", self.name),
+                    line, [self.x + 7, self.y + 73 + i as i32 * step, 220, step], 0xffabe3ffu32.to_le_bytes())?;
+            }
+        } else if self.page.tab == 2 {
+            ui.mentor_roster(self.scene, self.assets, self.font, self.name, [self.x, self.y])?;
+        } else {
+            self.empty_rows(42, visible)?;
+        }
         let left = (self.w - 70 * actions.len() as i32) / 2;
         for (i, &id) in actions.iter().enumerate() {
             let key = if id == 21236 {
                 "help".to_string()
+            } else if id == 21243 {
+                "back".to_string()
             } else {
                 format!("action:{i}")
             };
-            self.button(&key, id, left + 70 * i as i32, self.h - 23, 86, id == 21236)?;
+            let enabled = match self.page.tab {
+                0 => !ui.friends.pending,
+                2 => matches!(id, 21236 | 21243) || !ui.mentor.pending(),
+                3 => !ui.blacklist.pending,
+                _ => id == 21236,
+            };
+            self.button(&key, id, left + 70 * i as i32, self.h - 23, 86, enabled)?;
         }
         Ok(())
     }
@@ -796,92 +958,6 @@ impl View<'_> {
             c.position[1] += self.y;
             let id = self.scene.add_control(c, self.assets)?;
             SetEnableControl(self.scene, id, !(disabled))?;
-        }
-        Ok(())
-    }
-    /// 原拍卖行的搜索、个人记录和列头。条件可编辑，所有涉及服务器的按钮禁用。
-    fn auction(&mut self) -> Result<()> {
-        const IMG: &str = "interface/auctionwindow.img";
-        self.tabs(&[(60061, 29), (60062, 29)])?;
-        let search = self.page.tab == 0;
-        self.image(
-            "body",
-            IMG,
-            if search { 0 } else { 1 },
-            -1,
-            if search { 62 } else { 39 },
-        )?;
-        if search {
-            for (key, x, w, limit) in [
-                ("name", 5, 157, 30),
-                ("min", 200, 30, 3),
-                ("max", 239, 30, 3),
-                ("reinforce", 316, 30, 2),
-            ] {
-                let text = self
-                    .page
-                    .fields
-                    .get(key)
-                    .map(String::as_str)
-                    .unwrap_or_default();
-                let name = format!("{}:{key}", self.name);
-                mail::editor(
-                    self.scene,
-                    self.assets,
-                    self.font,
-                    &name,
-                    text,
-                    [self.x + x, self.y + 43, w],
-                    limit,
-                )?;
-                let index = self.scene.find(&name)?.index();
-                if key != "name"
-                    && let Some(edit) = self.scene.states[index].editor.as_mut()
-                {
-                    edit.digits_only = true;
-                }
-            }
-            self.label("level", 60072, 177, 44)?;
-            self.label("upgrade", 60073, 282, 44)?;
-            self.button("search", 60065, 370, 39, 12, false)?;
-            self.button("reset", 60066, 437, 39, 124, true)?;
-            for (i, id) in [60069, 60070, 60071, 60063].into_iter().enumerate() {
-                self.label(&format!("filter:{i}"), id, 4, 68 + i as i32 * 32)?;
-            }
-        } else {
-            for (i, id) in (60074..=60081).enumerate() {
-                self.label(&format!("record:{i}"), id, 3, 49 + i as i32 * 20)?;
-            }
-        }
-        let mut left = 100;
-        for (i, first) in [3, 7, 11, 15, 19, 23].into_iter().enumerate() {
-            let key = format!("{}:column:{i}", self.name);
-            let id = self.scene.add_control(
-                dnf_pvf::ui::Control::new(
-                    &key,
-                    [self.x + left, self.y + 64],
-                    dnf_pvf::ui::Parameters::TextButton {
-                        button: dnf_pvf::ui::parameters::Button {
-                            path: IMG.into(),
-                            frames: [first, first + 1, first + 2, first + 3],
-                        },
-                        string_id: 60152 + i as i32,
-                    },
-                )?,
-                self.assets,
-            )?;
-            SetEnableControl(self.scene, id, false)?;
-            left += self.assets.sprite(IMG, first)?.canvas[0];
-        }
-        for (i, id) in (60056..=60058).enumerate() {
-            self.button(
-                &format!("action:{i}"),
-                id,
-                302 + i as i32 * 92,
-                274,
-                86,
-                false,
-            )?;
         }
         Ok(())
     }

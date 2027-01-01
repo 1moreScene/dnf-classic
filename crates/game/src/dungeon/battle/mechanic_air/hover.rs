@@ -1,6 +1,7 @@
 //! 7D0875 → 50F83C → 4CA263。普通待机和沿地面移动同属状态零，悬浮使用独立 Z 轴。
 use super::{Body, Monster, Phase, Result, State};
-use crate::physics::MotionAxis;
+use crate::dungeon::battle::peer::hover_motion;
+use crate::physics::{MotionAxis, control::advance_hover, round_coordinate};
 use dnf_protocol::peer::MotionPacket;
 
 impl Monster {
@@ -19,7 +20,7 @@ impl Monster {
         }
         let height = self.data.floating_height;
         // 4084A0 → 4A5D60 → 521AE0 → 449F70。+A0 按最近整数读 Z，受击框的截断坐标另算。
-        let distance = height - crate::physics::round_coordinate(self.position[2]);
+        let distance = height - round_coordinate(self.position[2]);
         let next = if standing && height > 0 && distance != 0 {
             Some(self.attack_physics().floating_axis(distance)?)
         } else {
@@ -51,16 +52,7 @@ impl Monster {
             *axis = None;
             return Ok(());
         }
-        if let Some(z) = axis {
-            z.advance(dt, None)?;
-            if z.acceleration_remaining_ms == 0 {
-                self.position[2] = self.data.floating_height as f32;
-                *axis = None;
-            } else {
-                self.position[2] = z.position;
-            }
-        }
-        Ok(())
+        advance_hover(axis, &mut self.position[2], self.data.floating_height, dt)
     }
 
     /// 04 只覆写悬浮中的 Z 轴。17 停止推进，18 直接用三轴冲刺位置。
@@ -86,12 +78,7 @@ impl Monster {
                 self.air_machine.as_mut().map(|m| &mut m.body)
             && rush.phase == Phase::Active
         {
-            *vertical = (p.acceleration[2] != 0 && p.remaining[2] > 0).then_some(MotionAxis {
-                position: p.position[2],
-                velocity: p.velocity[2],
-                acceleration: p.acceleration[2],
-                acceleration_remaining_ms: p.remaining[2],
-            });
+            *vertical = hover_motion(p);
         }
     }
 }

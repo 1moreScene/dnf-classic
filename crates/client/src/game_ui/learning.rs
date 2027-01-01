@@ -87,8 +87,12 @@ fn preview(
     if gold < fee {
         return Err((7003, fee));
     }
-    if i64::from(g.level) + 1 < need || points > g.skill_points {
+    // 98A85E..98A8D3 先记点数不足，等级不足时覆盖。98AA15 分别选 770、1250。
+    if i64::from(g.level) + 1 < need {
         return Err((1250, 0));
+    }
+    if points > g.skill_points {
+        return Err((770, 0));
     }
     Ok(Learned {
         sp: info.sp,
@@ -139,6 +143,10 @@ impl GameUi {
     /// 955AE4 的常驻项在管理器 +80h，技能列表只在当前窗口存活。
     pub(crate) fn learning_open(&self) -> bool {
         self.manager.find(WINDOW).is_some()
+    }
+    /// 只有 32 号窗持有本次学习预览，其他菜单或确认框的输入由各自所有者处理。
+    pub(crate) fn learning_confirming(&self) -> bool {
+        self.learning.pending.is_some() && self.manager.find(CONFIRM).is_some()
     }
     /// 收回学习确认，清除本 NPC 的候选技能。
     pub(super) fn close_learning(&mut self) -> Result<()> {
@@ -215,13 +223,10 @@ impl GameUi {
         self.learning.rows = rows;
         self.refresh_learning()?;
         if !self.learning.rows.is_empty() {
-            self.manager.open(WINDOW, [78, 106])?;
-            // 98ADD6..98ADDD 调用 953440(5,0)，已打开的技能栏保持原位置和选页。
             if self.manager.find(WindowKind::Resident(5)).is_none() {
                 self.command_mode = None;
-                self.manager
-                    .open(WindowKind::Resident(5), Self::SKILL_POSITION)?;
             }
+            self.manager.open(WINDOW, [78, 106])?;
         }
         Ok(())
     }
@@ -243,6 +248,7 @@ impl GameUi {
         for e in events {
             if let Some(old) = self.learning.pending {
                 if matches!(e.kind, EventKind::Clicked)
+                    && matches!(e.name.as_str(), "learn:accept" | "learn:cancel" | "learn:close")
                     && self
                         .manager
                         .find(CONFIRM)

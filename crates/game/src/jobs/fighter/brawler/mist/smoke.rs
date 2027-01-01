@@ -223,11 +223,15 @@ impl Smoke {
                 .iter()
                 .any(|f| f.start == start && f.origin == origin && f.spans == [1000, 60000, 1000])
             {
-                crate::global::effects::addFlashScreen(&mut fx.flashes, FlashScreen::from_act(
+                // 653CA0…653CBC 直接以层号 6 调用 601090，保留毒雾的覆盖层。
+                crate::global::effects::addFlashScreen(&mut fx.flashes, FlashScreen {
                     origin,
                     start,
-                    [1000, 60000, 1000, 40, 255, 0, 255],
-                ));
+                    spans: [1000, 60000, 1000],
+                    rgba: [255, 0, 255, 40],
+                    effect: 0,
+                    layer: dnf_pvf::town::Layer::Cover,
+                });
             }
         }
         for c in &mut self.clouds {

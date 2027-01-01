@@ -1,5 +1,6 @@
 //! 公共字体缓存与文字样式；原 GDI 字形与跨平台光栅化的差异见字体调研文档。
 mod border;
+pub(crate) mod picture;
 mod outline_cache;
 #[cfg(any(target_os = "ios", all(test, target_os = "macos")))]
 mod pingfang;
@@ -658,7 +659,17 @@ impl Font {
         if self.physical.as_ref().is_none_or(|(s,_)|*s!=scale) {
             let mut faces=self.faces.to_vec();
             for face in &mut faces {face.pixel_size=(face.pixel_size*scale).min(128.);}
-            self.physical=Some((scale,Box::new(Self::with_faces(faces.into(),false)?)));
+            let physical = Self::with_faces(faces.into(),false)?;
+            // 指定随包字面的控件在物理像素下也沿用相同字体。
+            #[cfg(target_os = "ios")]
+            let physical = {
+                let mut physical = physical;
+                if self.pingfang.is_none() {
+                    physical.pingfang = None;
+                }
+                physical
+            };
+            self.physical=Some((scale,Box::new(physical)));
         }
         let baseline=y+self.baseline;
         let border=i32::from(style.outline);

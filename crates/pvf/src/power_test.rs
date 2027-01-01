@@ -11,7 +11,13 @@ fn power_rules() -> Result<()> {
         (p.cost, p.guild_level, p.quest, p.level, p.age),
         (0, 1, 101, 40, 12)
     );
-    assert_eq!(p.values["[random buff info]"][5], -20);
+    assert_eq!(p.random_buffs.len(), 8);
+    assert!(p.random_buffs[0].percent);
+    assert_eq!(p.random_buffs[0].amounts, [-4., -8., -12., -20.]);
+    assert_eq!(p.random_buffs[7].amounts, [4., 8., 12., 20.]);
+    let text = String::from_utf8(a.read("etc/power.etc")?)?;
+    let decimal = PowerRules::parse(text.replacen("-20", "-20.5", 1).as_bytes())?;
+    assert_eq!(decimal.random_buffs[0].amounts[3], -20.5);
     assert_eq!(p.values["[power war dungeon info]"], [2, 7]);
     assert!(
         PowerRules::parse(b"[random buff info] 1 2 [/random buff info] [power parameter end]")

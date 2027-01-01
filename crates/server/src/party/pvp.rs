@@ -1,12 +1,15 @@
 //! 决斗场沿用频道角色租约、连接对应的身份及可靠发送队列。
-use super::{Pending, PARTY_IPINFO, PartyRegistry, PeerAddress, notification};
+use super::{InviteRoom, Pending, PARTY_IPINFO, PartyRegistry, PeerAddress, notification};
 use anyhow::{Context, Result};
 use dnf_protocol::{Frame, USERINFO, party, pvp::*};
 use dnf_pvf::pvp::Rules;
 use crate::db::Connection;
 mod settlement;
+mod assault;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
+#[cfg(test)]
+mod practice_test;
 
 #[derive(Clone)]
 enum Phase {
@@ -100,11 +103,12 @@ pub(super) struct Room {
     password: String,
     ready: [bool; 8],
     phase: Phase,
+    assault_deadline: Option<i64>,
 }
 impl Room {
     /// 固定八席，离开者的空位恢复为 FF。FE 的空位由房主关闭。
-    fn new(channel: u8, id: u16, title: u8, name: String, map: u16, password: String) -> Self {
-        let mode = 1;
+    fn new(channel: u8, id: u16, title: u8, name: String, map: u16, password: String, practice: bool) -> Self {
+        let mode = if practice { PRACTICE } else { 1 };
         let seats = PvpSeats {
             room: id,
             mode,
@@ -112,7 +116,8 @@ impl Room {
                 .map(|seat| PvpSeatInfo {
                     seat,
                     actor: EMPTY,
-                    team: OPEN,
+                    // 练习对手由本机 B1D5EE 创建，不占频道角色编号或可加入的座位。
+                    team: if practice && seat != 0 { CLOSED } else { OPEN },
                 })
                 .collect(),
         };
@@ -121,6 +126,7 @@ impl Room {
             password: password.clone(),
             ready: [false; 8],
             phase: Phase::Waiting,
+            assault_deadline: None,
             info: PvpRoomInfo {
                 title,
                 name: (title == 0).then_some(name),
@@ -166,7 +172,11 @@ impl Room {
     }
     /// 个人战使用 0，组队使用 1、2，旁观席分别为 4 和 3。
     fn teams(&self) -> bool {
-        matches!(self.info.state.mode, 1 | 2 | 4)
+        matches!(self.info.state.mode, 1 | 2 | 4 | PRACTICE)
+    }
+    /// 公开房间的加入、快速加入和邀请只对同频道的普通等待房开放。
+    fn joinable(&self, channel: u8) -> bool {
+        self.channel == channel && !self.info.practice() && matches!(self.phase, Phase::Waiting)
     }
     /// CheckWinner 与 Settle 共用分组。个人生存战按席号，团队生存战按队号。
     fn side(&self, seat: &PvpSeatInfo) -> u8 {
@@ -238,18 +248,33 @@ impl PartyRegistry {
         self.pvp_room(actor)
             .is_some_and(|id| self.rooms[&id].actors().any(|a| busy.contains(&a)))
     }
-    /// 只返回本频道的房间，快照不含密码和地址。
+    /// 只返回本频道的公开目录。练习房另发本人独占的 41 快照。
     pub(crate) fn pvp_list(&self, channel: u8) -> Result<Frame> {
         let rows = self
             .rooms
             .values()
-            .filter(|r| r.channel == channel)
+            .filter(|r| r.channel == channel && !r.info.practice() && r.assault_deadline.is_none())
             .map(|r| &r.info)
             .collect::<Vec<_>>();
         Ok(notification(
             PVP_ROOMS,
             PvpRoomInfo::list_body(rows.into_iter())?,
         ))
+    }
+    /// 41 会整体替换客户端房间表。其他房的变动不能清掉练习者自己的席位。
+    fn publish_pvp_list(&self, channel: u8) -> Result<()> {
+        let private: std::collections::BTreeSet<_> = self.rooms.values()
+            .filter(|r| r.channel == channel && r.info.practice())
+            .flat_map(Room::actors)
+            .collect();
+        let frame = self.pvp_list(channel)?;
+        super::Delivery::send(
+            self.by_channel.get(&channel).into_iter().flatten()
+                .filter(|id| !private.contains(*id))
+                .map(|id| &self.online[id]),
+            &frame,
+        );
+        Ok(())
     }
     /// 窗口 59 需要同频道未入座角色。仅交换 USERINFO 0，街道位置、装备详情和地址仍按原范围下发。
     pub(crate) fn pvp_identities(&mut self, actor: u16, frames: &mut Vec<Frame>) -> Result<()> {
@@ -275,11 +300,11 @@ impl PartyRegistry {
             return Ok(3);
         }
         let seat = room.info.seat(source).unwrap();
-        if !matches!(room.phase, Phase::Waiting) {
+        if !room.joinable(self.online[&target].channel) {
             return Ok(19);
         }
         if accept {
-            if self.invitations.get(&key).and_then(|p| p.room) != Some(id) {
+            if self.invitations.get(&key).and_then(|p| p.room) != Some(InviteRoom::Pvp(id)) {
                 return Ok(19);
             }
             let room = room.clone();
@@ -302,11 +327,11 @@ impl PartyRegistry {
         if self.invitations.contains_key(&key) {
             return Ok(18);
         }
-        let request = party::Invitation { source, pvp: true, coins: 0, fatigue: 0, stamina: 0 };
+        let request = party::Invitation { source, pvp: true, war: false, coins: 0, fatigue: 0, stamina: 0 };
         self.whisper(target, &self.online[&source].identity);
         self.whisper(target, &notification(party::REQUEST, request.body()));
         self.invitations.insert(key, Pending {
-            room: Some(id), expires: Instant::now() + party::INVITATION_DURATION,
+            room: Some(InviteRoom::Pvp(id)), expires: Instant::now() + party::INVITATION_DURATION,
             source: None, recipient: None,
         });
         Ok(0)
@@ -343,7 +368,12 @@ impl PartyRegistry {
     /// 发送完整公开名册和房间内对等地址，避免向大厅泄露地址。
     fn publish_room(&self, room: &Room) -> Result<()> {
         // 入频道时已双向发布名册，外观变更由 refresh 负责，不在每次房间变化时重复广播。
-        self.broadcast_channel(room.channel, &self.pvp_list(room.channel)?);
+        if room.info.practice() {
+            let body = PvpRoomInfo::list_body(std::iter::once(&room.info))?;
+            self.room_send(room, &notification(PVP_ROOMS, body));
+            return Ok(());
+        }
+        self.publish_pvp_list(room.channel)?;
         self.room_send(room, &notification(PVP_ROOM_STATE, room.info.state.body()));
         self.room_send(room, &notification(PVP_SEATS, room.info.seats.body()));
         // 酒馆和战场都需要其他参战角色的穿戴和移动属性。本机继续使用自己的最新详情。
@@ -363,6 +393,9 @@ impl PartyRegistry {
     }
     /// 延迟到达的 SET_IP 与入房共用实际成员的地址表，不重发房间和准备快照。
     pub(super) fn pvp_addresses(&self, room: &Room) -> Result<()> {
+        if room.info.practice() {
+            return Ok(());
+        }
         let mut peers = vec![];
         for id in room.actors() {
             let m = &self.online[&id];
@@ -379,6 +412,9 @@ impl PartyRegistry {
     }
     /// 正常离房、退选角、被踢及异常断线走同一清理路径。
     pub(crate) fn exit_pvp(&mut self, actor: u16) -> Result<()> {
+        if let Some(id)=self.pvp_room(actor) && self.rooms[&id].assault_deadline.is_some() {
+            return self.close_assault(id);
+        }
         let Some(id) = self.pvp_room(actor) else {
             return Ok(());
         };
@@ -388,8 +424,16 @@ impl PartyRegistry {
         room.leave(seat);
         let channel = room.channel;
         if room.actors().next().is_none() {
+            let practice = room.info.practice();
             self.rooms.remove(&id);
-            self.broadcast_channel(channel, &self.pvp_list(channel)?);
+            if practice {
+                // 断线也走此清理入口，已离线时无须恢复客户端目录。
+                if let Some(member) = self.online.get(&actor) {
+                    member.out.queue(&self.pvp_list(channel)?);
+                }
+            } else {
+                self.publish_pvp_list(channel)?;
+            }
         } else {
             self.publish_room(&self.rooms[&id])?;
         }
@@ -518,19 +562,21 @@ impl PartyRegistry {
                     password,
                     practice,
                 } => {
-                    if practice || usize::from(map) >= rules.order.len() {
+                    if usize::from(map) >= rules.order.len()
+                        || (practice && (title != 0 || map != 0 || !password.is_empty() || rules.practice.is_empty()))
+                    {
                         return fail();
                     }
-                    let id = (1..EMPTY)
+                    let id = Self::room_numbers()
                         .find(|i| !self.rooms.contains_key(i))
                         .context("PVP rooms full")?;
-                    Room::new(channel, id, title, name, map, password)
+                    Room::new(channel, id, title, name, map, password, practice)
                 }
                 Command::Join { room, password } => {
                     let Some(target) = self
                         .rooms
                         .get(&room)
-                        .filter(|r| r.channel == channel && matches!(r.phase, Phase::Waiting))
+                        .filter(|r| r.joinable(channel))
                     else {
                         return fail();
                     };
@@ -542,9 +588,8 @@ impl PartyRegistry {
                 }
                 Command::Quick(0) => {
                     let Some(target) = self.rooms.values().find(|r| {
-                        r.channel == channel
+                        r.joinable(channel)
                             && !r.info.password
-                            && matches!(r.phase, Phase::Waiting)
                             && r.info.seats.changes.iter().any(|s| s.team == OPEN)
                     }) else {
                         return Ok(vec![0, 17]);
@@ -560,6 +605,17 @@ impl PartyRegistry {
         };
         let mut room = self.rooms[&id].clone();
         let index = room.info.seat(actor).unwrap();
+        // 练习在客户端切换阶段、选人和换图，不走普通比赛的准备、死亡或战绩结算。
+        if room.info.practice() {
+            return match cmd {
+                Command::Seat(n, CLOSED) if usize::from(n) == index => {
+                    self.exit_pvp(actor)?;
+                    Ok(reply)
+                }
+                Command::HeartBeat => Ok(reply),
+                _ => fail(),
+            };
+        }
         let host = index == room.info.state.host as usize;
         let waiting = matches!(room.phase, Phase::Waiting);
         let playing = room.info.seats.changes[index].team <= 2;
@@ -788,7 +844,7 @@ impl PartyRegistry {
             self.publish_room(&self.rooms[&id])?;
         }
         if let Some(map) = launch {
-            self.invitations.retain(|_, p| p.room != Some(id));
+            self.invitations.retain(|_, p| p.room != Some(InviteRoom::Pvp(id)));
             self.start_pvp(&self.rooms[&id], map)?;
         }
         Ok(reply)
@@ -810,8 +866,7 @@ impl crate::Session {
             .channel(crate::SERVER_GROUP, self.channel)?
             .kind;
         let room = store.parties.pvp_room(actor).filter(|id| {
-            shared.pool.is_some()
-                && matches!(cmd, Command::Die(_) | Command::TimeOut(_))
+            matches!(cmd, Command::Die(_) | Command::TimeOut(_))
                 && matches!(store.parties.rooms[id].phase, Phase::Fighting(_))
         });
         let Some(id) = room else {
@@ -825,7 +880,7 @@ impl crate::Session {
             let reply = parties.pvp_command(actor, cmd, pvp, database, category, town)?;
             return Ok((store, reply));
         };
-        let mut worker = store.detached()?;
+        let mut worker = store.detached();
         let current = store.parties.rooms[&id].clone();
         let seats = current.actors().collect::<Vec<_>>();
         worker.parties.rooms.insert(id, current);

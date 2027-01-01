@@ -81,6 +81,18 @@ fn near(a: [u16; 2], b: [u16; 2]) -> bool {
 }
 
 impl Store {
+    /// 分解商店、个人商店共用等级金币上限表，各调用方保留自己的缺表处理规则。
+    pub(super) fn gold_limit(&self, level: u8) -> Result<Option<u32>> {
+        let limits = ItemFields::parse(&self.archive.read("etc/goldlimitbylevel.etc")?)?;
+        Ok(limits
+            .args("[gold limit from level]")
+            .chunks_exact(2)
+            .find(|v| v[0].parse::<u8>().ok() == Some(level))
+            .and_then(|v| v[1].parse::<u32>().ok())
+            .filter(|&v| v > 0))
+    }
+
+
     /// 参考服的移动收摊判定。首次接近仅宽限十秒，到位后任一轴超出二十四即收摊。
     pub(super) fn move_shop_owner(&mut self, actor: u16, position: [u16; 2]) {
         let Some(shop) = self.disjoint_shops.get_mut(&actor) else {
@@ -143,7 +155,12 @@ impl Session {
             return Ok(None);
         }
         if f.opcode == CREATE_DISJOINT_STORE {
-            let (Ok(title), Ok(fee), Ok(x), Ok(y)) = (r.string(256), r.u32(), r.u16(), r.u16())
+            // PrivateStores.BeforeCommand 在分解店请求前撤销现有个人商店和访客记录。
+            if store.private_stores.contains(self.actor_id) {
+                store.close_private_store(self.actor_id)?;
+                store.parties.sync_progress(self);
+            }
+            let (Ok(title), Ok(fee), Ok(x), Ok(y)) = (r.gbk_text(256), r.u32(), r.u16(), r.u16())
             else {
                 return fail(19);
             };
@@ -286,14 +303,7 @@ impl Session {
             return fail(10);
         };
         if seller != id {
-            let limits = ItemFields::parse(&store.archive.read("etc/goldlimitbylevel.etc")?)?;
-            let cap = limits
-                .args("[gold limit from level]")
-                .chunks_exact(2)
-                .find(|v| v[0].parse::<u8>().ok() == Some(row.character.level))
-                .and_then(|v| v[1].parse::<u32>().ok())
-                .filter(|&v| v > 0)
-                .unwrap_or(i32::MAX as u32);
+            let cap = store.gold_limit(row.character.level)?.unwrap_or(i32::MAX as u32);
             if income > cap {
                 drop(tx);
                 store

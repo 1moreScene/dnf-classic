@@ -77,7 +77,7 @@ fn declared_object_alpha() -> Result<()> {
     map.passive_objects.clear();
     let first = map.animations.len();
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::mobile()?;
+    let mut canvas = Canvas::desktop()?;
     let (barrel, _) = PassiveObjectDocument::load(&assets.pvf, 5000)?;
     let source = String::from_utf8(assets.pvf.read(&barrel)?)?.replace('\r', "");
     let pos = [669, 260, 0];
@@ -104,7 +104,7 @@ fn declared_object_alpha() -> Result<()> {
             let doc = PassiveObjectDocument::parse(script.as_bytes())?;
             assert!(doc.diagnostics.is_empty());
             assert_eq!(doc.transparent, tag);
-            MapObject::create(&mut assets, 5000, barrel.clone(), doc, row)?
+            MapObject::create(&mut assets, 5000, barrel.clone(), doc, row, Default::default())?
         };
         let mut world = MapScene::load(&mut assets, path.into(), map.clone(), vec![object], None)?;
         world.follow_world([pos[0], pos[1]]);
@@ -129,15 +129,50 @@ fn declared_object_alpha() -> Result<()> {
         scene.states[id.index()].animation_alpha = Some(255);
         scene.render(&mut assets, &mut font, &mut canvas)?;
         let opaque = canvas.pixels.clone();
+        // 8814 的 IMAGE RATE 为 1.2，双线性过滤后边缘有半透明像素。
+        // 从已混合的 255 帧反推源色会多舍入一次，直接取当前 ANI 对应的直通 RGBA。
+        let player = scene.players[id.index()].as_ref().unwrap();
+        let (mut frame, image) =
+            player.drawing_frame(scene.mirrored_animations.contains(&id.index()));
+        let (path, number) = image.context("物件主体缺少图像")?;
+        let sprite = assets.sprite(path, *number)?;
+        frame.rgba[3] = 255;
+        let raster =
+            crate::canvas::HitRaster::prepare(&sprite, frame.position, frame.sprite_style(255, 0))
+                .context("物件主体无法生成原色采样")?;
+        let [x, y] = scene.state(id)?.position;
+        let ([left, top, w, h], pixels) = raster
+            .sampled_rgba([x + canvas.ime_origin_x(), y])
+            .context("物件主体未使用普通透明混合")?;
         scene.set_visible(id, false)?;
         scene.render(&mut assets, &mut font, &mut canvas)?;
-        check_pixels(
-            &opaque,
-            &canvas.pixels,
-            &actual,
-            if enabled { 85 } else { 255 },
-            name,
+        assert!(opaque != canvas.pixels, "missing sprite {name}");
+        assert!(
+            left >= 0
+                && top >= 0
+                && left + w <= canvas.width as i32
+                && top + h <= canvas.height as i32
         );
+        assert_eq!(pixels.len(), (w * h) as usize);
+        for (output, opacity) in [(&opaque, 255u32), (&actual, if enabled { 85 } else { 255 })] {
+            let mut expected = canvas.pixels.clone();
+            for (i, pixel) in pixels.iter().enumerate() {
+                let x = left as usize + i % w as usize;
+                let y = top as usize + i / w as usize;
+                let j = y * canvas.width + x;
+                let alpha = (u32::from(pixel[3]) * opacity + 127) / 255;
+                let mut rgb = 0;
+                for (src, shift) in pixel[..3].iter().zip([16, 8, 0]) {
+                    let bg = (canvas.pixels[j] >> shift) & 255;
+                    rgb |= ((u32::from(*src) * alpha + bg * (255 - alpha) + 127) / 255) << shift;
+                }
+                expected[j] = rgb;
+            }
+            assert_eq!(output.len(), expected.len());
+            for (i, (out, sample)) in output.iter().zip(&expected).enumerate() {
+                assert_eq!(out, sample, "{name} opacity {opacity} pixel {i}");
+            }
+        }
     }
     Ok(())
 }

@@ -62,6 +62,7 @@ fn main() -> Result<()> {
                             Town::load(&assets.pvf, target.town)?.area(target.area)?,
                         )?;
                         let collision = dnf_game::world::CNRDMap {
+                            original_gate_cells: Default::default(),
                             tiles: vec![],
                             extended_tiles: vec![],
                             virtual_movable_area: reverse.virtual_movable_area,

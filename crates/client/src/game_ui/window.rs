@@ -340,6 +340,20 @@ pub(super) fn question(
     prefix: &str,
     buttons: &[(&str, i32)],
 ) -> Result<()> {
+    let rect = question_frame(scene, assets, font, message, prefix, 4)?;
+    popup_buttons(scene, assets, font, rect, buttons)?;
+    scene.register_window(scene.id(scene.modal_start)?, 0, rect, [0; 4], true)
+}
+
+/// 购买确认 9AFF47 额外保留一行，沿用相同的标题栏、文字换行和居中方式。
+pub(super) fn question_frame(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    message: &str,
+    prefix: &str,
+    rows: i32,
+) -> Result<[i32; 4]> {
     scene.begin_modal();
     let title = assets.strings.getStr(21080)?.to_owned();
     let lines = layout::lines(font, message, 144)?;
@@ -348,7 +362,7 @@ pub(super) fn question(
         assets,
         font,
         &title,
-        [14, i32::try_from(lines.len())? + 4],
+        [14, i32::try_from(lines.len())? + rows],
         &format!("{prefix}:close"),
     )?;
     let [x, y, _, _] = rect;
@@ -363,8 +377,7 @@ pub(super) fn question(
             [255; 4],
         )?;
     }
-    popup_buttons(scene, assets, font, rect, buttons)?;
-    scene.register_window(scene.id(scene.modal_start)?, 0, rect, [0; 4], true)
+    Ok(rect)
 }
 
 /// 只替换来源标题模板中的一个字符串参数；未知格式明确失败，不改写官方词条。
@@ -448,9 +461,29 @@ impl CNRDInterfaceManager {
         ensure!(side < self.resident_sides.len(), "invalid resident side");
         let capacity = match kind {
             WindowKind::ItemClaim => 1,
-            WindowKind::Resident(_) => {
+            WindowKind::Resident(id) => {
+                // 95345F..953470 的打开请求不切换同一常驻窗，保留坐标、代际和焦点。
+                if let Some(handle) = self.resident_sides[side]
+                    && self.window(handle)?.kind == kind
+                {
+                    return Ok(handle);
+                }
+                // 95348B 先执行新窗 +38h。98ADDD、97A77E 嵌套开右栏，主窗最后挂接并取得焦点。
+                match id {
+                    4 => {
+                        self.open(WindowKind::Resident(5), super::GameUi::SKILL_POSITION)?;
+                    }
+                    7 => {
+                        self.open(WindowKind::Resident(0), [334, 40])?;
+                    }
+                    _ => {}
+                }
                 if let Some(handle) = self.resident_sides[side] {
-                    self.close_now(handle);
+                    self.close_resident(handle, Some(id))?;
+                }
+                // 9534A6..9534B8 仅在实际换窗后将这三类加入原延迟关闭队列。
+                for popup in [100, 101, 114] {
+                    self.close_popup_type(popup)?;
                 }
                 1
             }
@@ -527,12 +560,42 @@ impl CNRDInterfaceManager {
     /// 常驻窗口依 94DEE0 立即卸载；弹窗依 951000 延迟至 proc 回收。
     pub fn close(&mut self, handle: WindowHandle) -> Result<()> {
         match self.window(handle)?.kind {
-            WindowKind::Resident(_) => self.close_now(handle),
+            WindowKind::Resident(_) => self.close_resident(handle, None)?,
             WindowKind::Popup(_) | WindowKind::ItemClaim => {
                 if !self.pending_close.contains(&handle) {
                     self.pending_close.push(handle);
                 }
             }
+        }
+        Ok(())
+    }
+
+    /// 94DF11 在旧窗 +3Ch 回调前写入新侧槽。物品栏、装扮栏和宠物栏互换时商店继续显示。
+    fn close_resident(&mut self, handle: WindowHandle, next: Option<u8>) -> Result<()> {
+        use WindowKind::Resident;
+        let kind = self.window(handle)?.kind;
+        self.close_now(handle);
+        match kind {
+            // 98BBB0 关闭技能栏时收回学习栏，单独关闭学习栏仍保留技能栏。
+            Resident(5) => {
+                if let Some(learning) = self.find(Resident(4)) {
+                    self.close(learning)?;
+                }
+            }
+            // 974A00、9683C0、970040 的右侧物品栏卸载回调。
+            Resident(0..=2) if !matches!(next, Some(0..=2)) => {
+                if let Some(shop) = self.find(Resident(7)) {
+                    self.close(shop)?;
+                }
+            }
+            Resident(4) => self.close_popup_type(32)?, // 989F0F
+            Resident(7) => {
+                // 97AB4C..97AB65 购买、出售和修理确认继续走延迟关闭。
+                for popup in [34, 35, 37] {
+                    self.close_popup_type(popup)?;
+                }
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -555,7 +618,10 @@ impl CNRDInterfaceManager {
     pub fn close_all(&mut self) -> Result<()> {
         let handles: Vec<_> = self.visible().map(|window| window.handle).collect();
         for handle in handles {
-            self.close(handle)?;
+            // 前一个常驻窗的关闭回调可能已经卸载同组窗口。
+            if self.instances[handle.slot].visible {
+                self.close(handle)?;
+            }
         }
         Ok(())
     }

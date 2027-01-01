@@ -145,6 +145,7 @@ fn breakable_device_creation() -> Result<()> {
                     let body = MovementBody::passive(&host.instances[0]);
                     let obstacle = crate::world::PassiveObjectCollision::from_instance(&host.instances[0]).unwrap();
                     let map = crate::world::CNRDMap {
+                        original_gate_cells: Default::default(),
                         tiles: vec![vec![[0; 14]; 20]; 4],
                         extended_tiles: vec![],
                         virtual_movable_area: vec![],
@@ -169,6 +170,108 @@ fn breakable_device_creation() -> Result<()> {
             }
         }
         assert!(created, "inactive emitter {id}");
+    }
+    Ok(())
+}
+
+/// 62A580 发射的火弹由控制席投放。观察席在本轮运动前收到 15h，同一来源仅能创建一次地火。
+#[test]
+fn bunker_fire_missile() -> Result<()> {
+    use dnf_protocol::peer::{
+        CREATE_PASSIVE_OBJECT, DESTROY_OBJECT, DestroyObjectPacket, MAP_OBJECT_NETWORK,
+    };
+    let pvf = crate::test_archive()?;
+    for (index, level) in [(1015, 4), (8496, 60)] {
+        let def = Arc::new(ObjectDefinition::load(&pvf, index)?);
+        let mut map = ObjectWorld::default();
+        let mut guest_map = ObjectWorld::default();
+        let mut actor = ObjectWorld::default();
+        let mut observer = ObjectWorld::default();
+        for (world, player, remote) in [
+            (&mut map, &mut actor, false),
+            (&mut guest_map, &mut observer, true),
+        ] {
+            world.install_map_control(Arc::from([]), remote);
+            world.create_stationary(
+                def.clone(), [300, 180, 0], true, 1, 0, (MAP_OBJECT_NETWORK, Some(8)),
+            )?;
+            let mut target = world.instances[0].candidate();
+            player.install_scene([0x111, 11], remote, Arc::from([target]));
+            target.kind = Kind::Character(0);
+            target.key = Key::Character([0x111, 11]);
+            target.network = Some([0x111, 11]);
+            target.team = Some(0);
+            target.position = [360, 195, 0];
+            world.install_map_control(Arc::from([target]), remote);
+        }
+        // 三次原抽样分别得到 8、23、7，选择开门、单个目标和 FireMissile。
+        map.advance(3000, [0; 3], true)?;
+        map.instances[0].random.seed = 14;
+        map.update_devices(&pvf, 0, &mut actor, 3000)?;
+        assert!(map.instances[0].stage.device.active);
+        let start = map.instances[0].stage.device.reset;
+        map.advance(start, [0; 3], true)?;
+        map.update_devices(&pvf, 0, &mut actor, start)?;
+        let sent = actor.take_messages();
+        assert_eq!(sent.len(), 1);
+        let shot = Packet::decode_particle(&sent[0].body)?;
+        assert_eq!((shot.index, shot.parameter), (40001, level));
+        assert!(guest_map.receive_device_motion(&pvf, &shot, &mut observer, start)?);
+        for w in [&actor, &observer] {
+            let missile = &w.instances[0];
+            assert!(missile.target_controlled_field() && missile.attacks_field_target(0));
+            assert_eq!(missile.attack_boxes(), [[-8, -6, -8, 17, 12, 16]]);
+        }
+        let mut now = start;
+        let packets = loop {
+            now += 20;
+            assert!(now < start + shot.motion.life);
+            actor.advance(now, [0; 3], true)?;
+            let sent = actor.take_messages();
+            if !sent.is_empty() {
+                break sent;
+            }
+            observer.advance(now, [0; 3], true)?;
+            assert!(actor.instances[0].position()[2] > 0);
+        };
+        assert_eq!(
+            packets.iter().map(|p| p.opcode).collect::<Vec<_>>(),
+            [CREATE_PASSIVE_OBJECT, DESTROY_OBJECT]
+        );
+        let fire = StationaryObjectPacket::<0>::decode_body(&packets[0].body)?;
+        assert_eq!((fire.owner, fire.index, fire.parameter), (Some(shot.identity), 40003, level));
+        assert_eq!(fire.direction, shot.motion.right.into());
+        assert_eq!(fire.position[2], 0);
+        assert_eq!(DestroyObjectPacket::decode_body(&packets[1].body)?.0, shot.identity);
+        assert!(observer.instances[0].position()[2] > 0);
+        let mut wrong = fire.clone();
+        wrong.parameter += 1;
+        assert!(!observer.receive_child(&pvf, &wrong, now)?);
+        wrong = fire.clone();
+        wrong.position[0] += 1;
+        assert!(!observer.receive_child(&pvf, &wrong, now)?);
+        assert!(observer.receive_child(&pvf, &fire, now)?);
+        wrong = fire.clone();
+        wrong.identity[1] += 1;
+        assert!(!observer.receive_child(&pvf, &wrong, now)?);
+        observer.receive_destroy(shot.identity)?;
+        for world in [&mut actor, &mut observer] {
+            world.advance(now, [0; 3], true)?;
+            assert_eq!(world.instances.len(), 1);
+            let o = &world.instances[0];
+            assert_eq!(o.local_identity(), fire.identity);
+            assert!(o.map_source_level.is_some() && o.target_controlled_field());
+            assert!(o.attacks_field_target(0) && !o.attack_boxes().is_empty());
+            assert!(o.attack.as_ref().unwrap().damage > 0.);
+        }
+        actor.advance(now + 5000, [0; 3], true)?;
+        let sent = actor.take_messages();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(DestroyObjectPacket::decode_body(&sent[0].body)?.0, fire.identity);
+        observer.receive_destroy(fire.identity)?;
+        observer.advance(now + 5000, [0; 3], true)?;
+        assert!(actor.instances.is_empty() && observer.instances.is_empty());
+        assert!(observer.take_messages().is_empty());
     }
     Ok(())
 }

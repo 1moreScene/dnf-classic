@@ -150,6 +150,7 @@ class Opening(unittest.TestCase):
                     self.assertEqual(body[:2], b'\1\1')
                 seen.append(op)
             self.assertIn(24, seen)
+            self.assertEqual(p.friend_list, b'\0')
             with closing(mysql_database.Session(self.root / 'characters.json')) as db:
                 self.assertEqual(db.execute('SELECT tutorial_completed,used_fatigue,cumulative_fatigue,stamina FROM characters JOIN character_progress USING(character_id) WHERE name=?', (name,)).fetchone(), (1, 0, 0, 100))
                 self.assertEqual(db.execute('SELECT module FROM characters JOIN character_tutorial_modules USING(character_id) WHERE name=? ORDER BY module', (name,)).fetchall(), [(30,), (31,)])

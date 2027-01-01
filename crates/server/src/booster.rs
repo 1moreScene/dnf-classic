@@ -87,7 +87,8 @@ impl Session {
         let mut attrs = CharacterAttributes::from_session(doc, c, details, data.stats_outdated)?;
         store
             .equipment_rules
-            .collect(&store.archive, catalog, c.job, &details.equipment)?
+            .collect_with_creature(&store.archive, catalog, c.job, &details.equipment,
+                data.active_creature().is_some_and(|record| record.alive()))?
             .apply(&mut attrs)?;
         ensure!(
             InventoryWeight::calculate(catalog, data, &attrs)?.can_open(),

@@ -36,13 +36,43 @@ impl CashSelection {
 }
 
 impl Purchase {
+    /// A891D7..A89251 只选一件倒计时复活币，不带收件人和购物车附选表。
+    pub fn countdown_coin(goods: u32) -> Self {
+        Self {
+            recipient: None,
+            selections: vec![CashSelection {
+                period: 0,
+                ..CashSelection::normal(goods)
+            }],
+        }
+    }
+
+    /// 直接买币只允许本人、单件、默认支付、无选项和零期限。实际货号由频道核对目录。
+    pub fn countdown_goods(&self) -> Option<u32> {
+        let [row] = self.selections.as_slice() else {
+            return None;
+        };
+        (self.recipient.is_none()
+            && row.payment == 0 && row.option == u8::MAX && row.period == 0
+            && row.item_options.is_empty() && row.choices.is_empty())
+            .then_some(row.goods)
+    }
+
     /// CashShopRules.ReadCashPurchases 和 ReadCashGiftPurchases 共用每件商品的八字节头和附选表。
     pub fn parse(body: &[u8]) -> Result<Self> {
         let mut r = Reader::new(body);
+        // CitrisCompat.AdaptCitrisCashPurchaseCommand 的原版单件布局没有内部 payment 字节。
+        if body.starts_with(&[0, 1, u8::MAX, 0]) {
+            r.take(4)?;
+            let goods = r.u32()?;
+            ensure!(goods != 0, "invalid countdown product");
+            r.padding()?;
+            return Ok(Self::countdown_coin(goods));
+        }
         let mode = r.u8()?;
         ensure!(mode <= 1, "unknown purchase mode");
         let recipient = if mode == 1 {
-            let name = r.string(30)?;
+            let name = r.gbk_string(30)?;
             ensure!(
                 !name.is_empty() && !name.contains('\0'),
                 "missing recipient"
@@ -99,6 +129,12 @@ impl Purchase {
     }
     /// A82AC4 先写模式与购物车数量，赠送模式额外写收件人名称。
     pub fn body(&self) -> Result<Vec<u8>> {
+        if let Some(goods) = self.countdown_goods() {
+            ensure!(goods != 0, "invalid countdown product");
+            let mut b = vec![0, 1, u8::MAX, 0];
+            b.extend(goods.to_le_bytes());
+            return Ok(b);
+        }
         let mut b = vec![self.recipient.is_some() as u8];
         if let Some(name) = &self.recipient {
             put_string(&mut b, &name_bytes(name)?);
@@ -156,6 +192,11 @@ impl PurchaseReply {
                 b.extend(id.to_le_bytes());
                 b.extend(count.to_le_bytes());
             }
+            // 419244..41928F 对最后一行再读赠品号与数量，未发赠品时以 -1、0 结束。
+            if self.ordinal == self.total {
+                b.extend(u32::MAX.to_le_bytes());
+                b.extend(0u32.to_le_bytes());
+            }
         }
         Ok(b)
     }
@@ -175,6 +216,9 @@ impl PurchaseReply {
         if success == 1 {
             for _ in 0..r.u16()? {
                 rewards.push((r.u32()?, r.u32()?));
+            }
+            if ordinal == total && r.finish().is_err() {
+                ensure!(r.u32()? == u32::MAX && r.u32()? == 0, "unexpected purchase bonus");
             }
         }
         r.finish()?;

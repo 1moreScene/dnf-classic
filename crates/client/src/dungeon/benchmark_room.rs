@@ -34,9 +34,8 @@ pub(super) fn setup_weapon(
     setup_level(assets,draw,count,(gate,dungeon_index),weapon,50)
 }
 
-/// 测试角色选择副本、安装角色资料和读取等级属性时使用同一等级。
-pub(super) fn setup_level(assets:&mut Assets,draw:u32,count:u16,(gate,dungeon_index):(i32,u16),weapon:u32,level:i8)
-    -> Result<(DungeonScene, ActiveCharacter)> {
+/// 普通房间与塔层的离屏测试共同挂载角色、场地及界面清单。
+pub(crate) fn mount_battle_assets(assets: &mut Assets) -> Result<()> {
     for manifest in [
         "character",
         "appearance",
@@ -52,6 +51,13 @@ pub(super) fn setup_level(assets:&mut Assets,draw:u32,count:u16,(gate,dungeon_in
     ] {
         assets.mount(&format!("{manifest}-resources.json"))?;
     }
+    Ok(())
+}
+
+/// 测试角色选择副本、安装角色资料和读取等级属性时使用同一等级。
+pub(super) fn setup_level(assets:&mut Assets,draw:u32,count:u16,(gate,dungeon_index):(i32,u16),weapon:u32,level:i8)
+    -> Result<(DungeonScene, ActiveCharacter)> {
+    mount_battle_assets(assets)?;
     let maps = MapCatalog::load(&assets.pvf)?;
     let world = WorldMap::load(&assets.pvf, gate)?;
     let mut entry = DungeonEntry::select(
@@ -142,7 +148,7 @@ pub(super) fn setup_level(assets:&mut Assets,draw:u32,count:u16,(gate,dungeon_in
 }
 
 /// 使用同一套太刀装备与角色属性构造副本内的本机和对端鬼剑士。
-pub(super) fn swordman_details(
+pub(crate) fn swordman_details(
     assets: &Assets,
     actor_id: u16,
     level: i8,

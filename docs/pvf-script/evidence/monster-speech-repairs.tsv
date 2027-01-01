@@ -1,0 +1,233 @@
+ID	地址	下标	台词组	声音标签	处理	代码	验证
+5	84BBFC	2	24 [on etc]	GOBLIN_COMMAND	已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#accept_kinol	kinol_speech
+5	84BBFC	3	24 [on etc]	GOBLIN_COMMAND	已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#accept_kinol	kinol_speech
+5	84BBFC	4	24 [on etc]	GOBLIN_COMMAND	已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#accept_kinol	kinol_speech
+5	84C2A4	8	24 [on etc]		已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#finish_kinol_charge	kinol_speech
+5	84C615	5	24 [on etc]		已接入	crates/game/src/dungeon/battle/targeting/revenge.rs#kinol_death_alert	death_callbacks
+5	84C615	6	24 [on etc]		已接入	crates/game/src/dungeon/battle/targeting/revenge.rs#kinol_death_alert	death_callbacks
+5	84C5AA	7	24 [on etc]		已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#finish_kinol_charge	kinol_speech
+7	84D916	2	24 [on etc]	AURA_FURY	已接入	crates/game/src/dungeon/battle/condition.rs#apply_condition	kinol_speech
+7	84D916	3	24 [on etc]	AURA_FURY	已接入	crates/game/src/dungeon/battle/condition.rs#apply_condition	kinol_speech
+9	8523EC	2	24 [on etc]	GOBLIN_COMMAND	已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#accept_kinol	kinol_speech
+9	8523EC	3	24 [on etc]	GOBLIN_COMMAND	已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#accept_kinol	kinol_speech
+9	8523EC	4	24 [on etc]	GOBLIN_COMMAND	已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#accept_kinol	kinol_speech
+14	841ADC	0	24 [on etc]	TAU_ROAR	已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+14	841ADC	1	24 [on etc]	TAU_ROAR	已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+14	841B78	2	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+17	843A2B	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/vilmark.rs#enter_vilmark	contact_and_lifetime
+17	8447EF	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/vilmark.rs#advance_cow	静态复核
+21	83A321	2	24 [on etc]	SHIELD_ICE,WINDSHIELD_LOOP	已接入	crates/game/src/dungeon/battle/zealot/aura.rs#zealot_condition	spell_callbacks
+21	83A5A2	3	24 [on etc]		已接入	crates/game/src/dungeon/battle/sorceress.rs#leave_sorceress_speech	spell_callbacks
+21	83A589	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/sorceress.rs#leave_sorceress_speech	spell_callbacks
+21	83A589	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/sorceress.rs#leave_sorceress_speech	spell_callbacks
+22	83CC02	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/sorceress.rs#vinoshu_cast_speech	spell_callbacks
+22	83CC02	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/sorceress.rs#vinoshu_cast_speech	spell_callbacks
+22	83C905	2	24 [on etc]	AURA_FURY	已接入	crates/game/src/dungeon/battle/sorceress.rs#enter_sorceress	spell_callbacks
+22	83C834	3	24 [on etc]		已接入	crates/game/src/dungeon/battle/sorceress.rs#leave_sorceress_speech	spell_callbacks
+31	8048D6	0	24 [on etc]		待核实	crates/game/src/dungeon/battle/golem.rs#consume_golem_speech	待核实+3008置位者
+32	804B95	0	24 [on etc]		待核实	crates/game/src/dungeon/battle/golem.rs#consume_golem_speech	待核实+3008置位者
+35	804C00	0	24 [on etc]		待核实	crates/game/src/dungeon/battle/golem.rs#consume_golem_speech	待核实+3008置位者
+53	802C53	0	24 [on etc]	FLYDRAGON_MAD	已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+407	7E6909	2	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#native_target_speech	contact_and_lifetime
+407	7E5F7F	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech.rs#state_speech	state_callbacks
+407	7E5F7F	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech.rs#state_speech	state_callbacks
+408	7E6909	2	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#native_target_speech	contact_and_lifetime
+408	7E5F7F	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech.rs#state_speech	state_callbacks
+408	7E5F7F	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech.rs#state_speech	state_callbacks
+711	812DAF	0	24 [on etc]	R_HAMMER_KING	已接入	crates/game/src/dungeon/battle/knights.rs#advance_knight	静态复核
+711	80DB14	2	24 [on etc]	HAMMER_KING_01	已接入	crates/game/src/dungeon/battle/knights.rs#enter_knight_attack	state_callbacks
+711	80DB14	3	24 [on etc]	HAMMER_KING_02	已接入	crates/game/src/dungeon/battle/knights.rs#enter_knight_attack	state_callbacks
+711	80DB14	4	24 [on etc]	HAMMER_KING_03	已接入	crates/game/src/dungeon/battle/knights.rs#enter_knight_attack	state_callbacks
+760	7DC599	2	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+760	7DC5ED	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+760	7DC5ED	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+761	7DDD69	2	24 [on etc]		已接入	crates/game/src/dungeon/battle/magma.rs#advance_magma	静态复核
+761	7DDEF9	2	24 [on etc]		已接入	crates/game/src/dungeon/battle/magma.rs#advance_magma	静态复核
+761	7DC49F	3	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+761	7DC4D2	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+761	7DC4D2	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+762	7DE6EB	5	24 [on etc]		已接入	crates/game/src/dungeon/battle/magma.rs#magma_frames	静态复核
+762	7DC6DD	3	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+762	7DC706	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+762	7DC706	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+762	7DE4C3	4	24 [on etc]		已接入	crates/game/src/dungeon/battle/magma.rs#advance_magma	静态复核
+770	7EA1E4	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+771	7EA1E4	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+907	84BBFC	2	24 [on etc]	GOBLIN_COMMAND	已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#accept_kinol	kinol_speech
+907	84BBFC	3	24 [on etc]	GOBLIN_COMMAND	已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#accept_kinol	kinol_speech
+907	84BBFC	4	24 [on etc]	GOBLIN_COMMAND	已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#accept_kinol	kinol_speech
+907	84C2A4	8	24 [on etc]		已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#finish_kinol_charge	kinol_speech
+907	84C615	5	24 [on etc]		已接入	crates/game/src/dungeon/battle/targeting/revenge.rs#kinol_death_alert	death_callbacks
+907	84C615	6	24 [on etc]		已接入	crates/game/src/dungeon/battle/targeting/revenge.rs#kinol_death_alert	death_callbacks
+907	84C5AA	7	24 [on etc]		已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#finish_kinol_charge	kinol_speech
+1014	86552F	6	24 [on etc]		已接入	crates/game/src/dungeon/battle/ridge/looger.rs#on_tiger_cast	state_callbacks
+1017	86D361	2	24 [on etc]		已接入	crates/game/src/dungeon/battle/attack_motion/ice_tiger.rs#enter_ice_tiger	death_callbacks
+1050	871AA6	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#cosmofiend_line	state_callbacks
+1050	871A55	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#cosmofiend_line	state_callbacks
+1050	871A29	2	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#cosmofiend_line	state_callbacks
+1051	871BAE	2	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#cosmofiend_line	state_callbacks
+1051	871BC3	3	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#cosmofiend_line	state_callbacks
+1052	871021	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#cosmofiend_line	state_callbacks
+1052	87103D	2	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#cosmofiend_line	state_callbacks
+1052	8710A8	3	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#cosmofiend_line	state_callbacks
+1072	87D101	3	24 [on etc]	R_THIEF_THROW	已接入	crates/game/src/dungeon/battle/speech/native.rs#myojin_attack_feedback	state_callbacks
+1072	87D147	5	24 [on etc]	MYOJIN_WHISTLE	已接入	crates/game/src/dungeon/battle/speech/native.rs#myojin_attack_feedback	state_callbacks
+1072	87D39C	6	24 [on etc]	MYOJIN_ORDER	已接入	crates/game/src/dungeon/battle/speech/native.rs#advance_native_speech	myojin_threshold
+1077	878012	0	24 [on etc]	R_PIPE_ATK	已接入	crates/game/src/dungeon/battle/piper.rs#piper_enter	state_callbacks
+1078	8788E1	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/piper.rs#piper_enter	state_callbacks
+1081	7E96AF	5	24 [on etc]		已接入	crates/game/src/dungeon/battle/underfoot.rs#advance_rider	静态复核
+1081	7E96EF	6	24 [on etc]		已接入	crates/game/src/dungeon/battle/underfoot.rs#advance_rider	静态复核
+1081	7E9C07	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+1081	7E9C07	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+1081	7E9C07	2	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+1081	7E9C07	3	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+1081	7E9B6B	4	24 [on etc]	B_HEADLESS_LANCE	已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+1081	7E9B1F	7	24 [on etc]	R_B_HEADLESS	已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+1087	7E02B1	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+1087	7E02B1	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+1095	7E12F5	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+1095	7E12F5	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+1096	8788E1	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/piper.rs#piper_enter	state_callbacks
+1098	7E12F5	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+1098	7E12F5	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+3001	804156	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/script_armor.rs#advance_script_armor	armor_transition
+3013	83CC02	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/sorceress.rs#vinoshu_cast_speech	spell_callbacks
+3013	83CC02	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/sorceress.rs#vinoshu_cast_speech	spell_callbacks
+3013	83C905	2	24 [on etc]	AURA_FURY	已接入	crates/game/src/dungeon/battle/sorceress.rs#enter_sorceress	spell_callbacks
+3013	83C834	3	24 [on etc]		已接入	crates/game/src/dungeon/battle/sorceress.rs#leave_sorceress_speech	spell_callbacks
+3014	83A321	2	24 [on etc]	SHIELD_ICE,WINDSHIELD_LOOP	已接入	crates/game/src/dungeon/battle/zealot/aura.rs#zealot_condition	spell_callbacks
+3014	83A5A2	3	24 [on etc]		已接入	crates/game/src/dungeon/battle/sorceress.rs#leave_sorceress_speech	spell_callbacks
+3014	83A589	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/sorceress.rs#leave_sorceress_speech	spell_callbacks
+3014	83A589	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/sorceress.rs#leave_sorceress_speech	spell_callbacks
+5006	848CA3	4	24 [on etc]		已接入	crates/game/src/dungeon/battle/vilmark.rs#ivan_hit	静态复核
+40002	84BBFC	2	24 [on etc]	GOBLIN_COMMAND	已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#accept_kinol	kinol_speech
+40002	84BBFC	3	24 [on etc]	GOBLIN_COMMAND	已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#accept_kinol	kinol_speech
+40002	84BBFC	4	24 [on etc]	GOBLIN_COMMAND	已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#accept_kinol	kinol_speech
+40002	84C2A4	8	24 [on etc]		已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#finish_kinol_charge	kinol_speech
+40002	84C615	5	24 [on etc]		已接入	crates/game/src/dungeon/battle/targeting/revenge.rs#kinol_death_alert	death_callbacks
+40002	84C615	6	24 [on etc]		已接入	crates/game/src/dungeon/battle/targeting/revenge.rs#kinol_death_alert	death_callbacks
+40002	84C5AA	7	24 [on etc]		已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#finish_kinol_charge	kinol_speech
+41002	84BBFC	2	24 [on etc]	GOBLIN_COMMAND	已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#accept_kinol	kinol_speech
+41002	84BBFC	3	24 [on etc]	GOBLIN_COMMAND	已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#accept_kinol	kinol_speech
+41002	84BBFC	4	24 [on etc]	GOBLIN_COMMAND	已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#accept_kinol	kinol_speech
+41002	84C2A4	8	24 [on etc]		已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#finish_kinol_charge	kinol_speech
+41002	84C615	5	24 [on etc]		已接入	crates/game/src/dungeon/battle/targeting/revenge.rs#kinol_death_alert	death_callbacks
+41002	84C615	6	24 [on etc]		已接入	crates/game/src/dungeon/battle/targeting/revenge.rs#kinol_death_alert	death_callbacks
+41002	84C5AA	7	24 [on etc]		已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#finish_kinol_charge	kinol_speech
+43001	8523EC	2	24 [on etc]	GOBLIN_COMMAND	已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#accept_kinol	kinol_speech
+43001	8523EC	3	24 [on etc]	GOBLIN_COMMAND	已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#accept_kinol	kinol_speech
+43001	8523EC	4	24 [on etc]	GOBLIN_COMMAND	已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#accept_kinol	kinol_speech
+50023	83CC02	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/sorceress.rs#vinoshu_cast_speech	spell_callbacks
+50023	83CC02	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/sorceress.rs#vinoshu_cast_speech	spell_callbacks
+50023	83C905	2	24 [on etc]	AURA_FURY	已接入	crates/game/src/dungeon/battle/sorceress.rs#enter_sorceress	spell_callbacks
+50023	83C834	3	24 [on etc]		已接入	crates/game/src/dungeon/battle/sorceress.rs#leave_sorceress_speech	spell_callbacks
+50024	83A321	2	24 [on etc]	SHIELD_ICE,WINDSHIELD_LOOP	已接入	crates/game/src/dungeon/battle/zealot/aura.rs#zealot_condition	spell_callbacks
+50024	83A5A2	3	24 [on etc]		已接入	crates/game/src/dungeon/battle/sorceress.rs#leave_sorceress_speech	spell_callbacks
+50024	83A589	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/sorceress.rs#leave_sorceress_speech	spell_callbacks
+50024	83A589	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/sorceress.rs#leave_sorceress_speech	spell_callbacks
+50030	7DC599	2	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+50030	7DC5ED	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+50030	7DC5ED	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+50031	7DDD69	2	24 [on etc]		已接入	crates/game/src/dungeon/battle/magma.rs#advance_magma	静态复核
+50031	7DDEF9	2	24 [on etc]		已接入	crates/game/src/dungeon/battle/magma.rs#advance_magma	静态复核
+50031	7DC49F	3	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+50031	7DC4D2	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+50031	7DC4D2	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+50032	7DE6EB	5	24 [on etc]		已接入	crates/game/src/dungeon/battle/magma.rs#magma_frames	静态复核
+50032	7DC6DD	3	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+50032	7DC706	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+50032	7DC706	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+50032	7DE4C3	4	24 [on etc]		已接入	crates/game/src/dungeon/battle/magma.rs#advance_magma	静态复核
+50033	838086	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/zombie.rs#hela_hp_speech	hela_callbacks
+50033	837E75	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/zombie.rs#zombie_mode	hela_callbacks
+50033	839607	2	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech.rs#state_speech	death_callbacks
+50034	7E5ED5	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/ghoul_goliath.rs#advance_ghoul_goliath_ai	静态复核
+50034	7E766C	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech.rs#state_speech	death_callbacks
+50064	80D0FB	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/knights/wake.rs#advance_knight_wake	knight_callbacks
+50064	80CD41	1	24 [on etc]	CONDITION_HASTE	已接入	crates/game/src/dungeon/battle/knights.rs#set_knight_fire_stage	knight_callbacks
+50064	80CDF0	2	24 [on etc]	FIRE_GUARD_LAUGH	已接入	crates/game/src/dungeon/battle/knights.rs#receive_knight_state	knight_callbacks
+50066	810823	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/knights.rs#receive_knight_state	knight_callbacks
+50066	810823	2	24 [on etc]		已接入	crates/game/src/dungeon/battle/knights.rs#receive_knight_state	knight_callbacks
+50068	80BBD9	2	24 [on etc]	LIGHT_GUARD_SHINE	已接入	crates/game/src/dungeon/battle/knights.rs#enter_knight_attack	state_callbacks
+50068	80BB61	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/knights.rs#receive_knight_state	knight_callbacks
+50069	824757	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#native_target_speech	contact_and_lifetime
+50069	828908	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/salvo.rs#resolve_disenchant	静态复核
+50069	8288D9	2	24 [on etc]		已接入	crates/game/src/dungeon/battle/salvo.rs#resolve_disenchant	静态复核
+50070	848CA3	4	24 [on etc]		已接入	crates/game/src/dungeon/battle/vilmark.rs#ivan_hit	静态复核
+50071	83F7BB	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/lower_spirit.rs#notify	contact_and_lifetime
+50071	83F81E	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/lower_spirit.rs#notify	contact_and_lifetime
+50073	7DB064	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+50076	7DB2AB	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+50086	86D361	2	24 [on etc]		已接入	crates/game/src/dungeon/battle/attack_motion/ice_tiger.rs#enter_ice_tiger	death_callbacks
+50090	7E296F	2	24 [on etc]	DINGO_ATK,DINGO_SWORD	已接入	crates/game/src/dungeon/battle/speech/native.rs#entrance_attack_speech	state_callbacks
+50090	7E297D	3	24 [on etc]	DINGO_ATK,DINGO_SWORD	已接入	crates/game/src/dungeon/battle/speech/native.rs#entrance_attack_speech	state_callbacks
+50090	7E28E5	4	24 [on etc]	DINGO_ATK_SHIELD	已接入	crates/game/src/dungeon/battle/speech/native.rs#entrance_attack_speech	state_callbacks
+50090	7E2849	0	24 [on etc]	DINGO_GUARD	已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+50090	7E297D	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+50091	7E1690	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#native_target_speech	contact_and_lifetime
+50091	7E169E	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#native_target_speech	contact_and_lifetime
+50091	7E2A30	2	24 [on etc]	R_HUMFRI_ATK,HUMFRI_IRONHAMMER	已接入	crates/game/src/dungeon/battle/speech/native.rs#entrance_attack_speech	state_callbacks
+50501	838086	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/zombie.rs#hela_hp_speech	hela_callbacks
+50501	837E75	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/zombie.rs#zombie_mode	hela_callbacks
+50501	839607	2	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech.rs#state_speech	death_callbacks
+50507	824757	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#native_target_speech	contact_and_lifetime
+50507	828908	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/salvo.rs#resolve_disenchant	静态复核
+50507	8288D9	2	24 [on etc]		已接入	crates/game/src/dungeon/battle/salvo.rs#resolve_disenchant	静态复核
+55012	87D101	3	24 [on etc]	R_THIEF_THROW	已接入	crates/game/src/dungeon/battle/speech/native.rs#myojin_attack_feedback	state_callbacks
+55012	87D147	5	24 [on etc]	MYOJIN_WHISTLE	已接入	crates/game/src/dungeon/battle/speech/native.rs#myojin_attack_feedback	state_callbacks
+55012	87D39C	6	24 [on etc]	MYOJIN_ORDER	已接入	crates/game/src/dungeon/battle/speech/native.rs#advance_native_speech	myojin_threshold
+55013	7E12F5	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+55013	7E12F5	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+55016	7E02B1	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+55016	7E02B1	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+55022	8523EC	2	24 [on etc]	GOBLIN_COMMAND	已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#accept_kinol	kinol_speech
+55022	8523EC	3	24 [on etc]	GOBLIN_COMMAND	已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#accept_kinol	kinol_speech
+55022	8523EC	4	24 [on etc]	GOBLIN_COMMAND	已接入	crates/game/src/dungeon/battle/targeting/kinol.rs#accept_kinol	kinol_speech
+55026	7E296F	2	24 [on etc]	DINGO_ATK,DINGO_SWORD	已接入	crates/game/src/dungeon/battle/speech/native.rs#entrance_attack_speech	state_callbacks
+55026	7E297D	3	24 [on etc]	DINGO_ATK,DINGO_SWORD	已接入	crates/game/src/dungeon/battle/speech/native.rs#entrance_attack_speech	state_callbacks
+55026	7E28E5	4	24 [on etc]	DINGO_ATK_SHIELD	已接入	crates/game/src/dungeon/battle/speech/native.rs#entrance_attack_speech	state_callbacks
+55026	7E2849	0	24 [on etc]	DINGO_GUARD	已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+55026	7E297D	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+60011	7C9990	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/vilmark.rs#advance_robot	静态复核
+60101	848CA3	4	24 [on etc]		已接入	crates/game/src/dungeon/battle/vilmark.rs#ivan_hit	静态复核
+60104	83A321	2	24 [on etc]	SHIELD_ICE,WINDSHIELD_LOOP	已接入	crates/game/src/dungeon/battle/zealot/aura.rs#zealot_condition	spell_callbacks
+60104	83A5A2	3	24 [on etc]		已接入	crates/game/src/dungeon/battle/sorceress.rs#leave_sorceress_speech	spell_callbacks
+60104	83A589	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/sorceress.rs#leave_sorceress_speech	spell_callbacks
+60104	83A589	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/sorceress.rs#leave_sorceress_speech	spell_callbacks
+60105	7DE6EB	5	24 [on etc]		已接入	crates/game/src/dungeon/battle/magma.rs#magma_frames	静态复核
+60105	7DC6DD	3	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+60105	7DC706	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+60105	7DC706	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+60105	7DE4C3	4	24 [on etc]		已接入	crates/game/src/dungeon/battle/magma.rs#advance_magma	静态复核
+60106	7DDD69	2	24 [on etc]		已接入	crates/game/src/dungeon/battle/magma.rs#advance_magma	静态复核
+60106	7DDEF9	2	24 [on etc]		已接入	crates/game/src/dungeon/battle/magma.rs#advance_magma	静态复核
+60106	7DC49F	3	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+60106	7DC4D2	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+60106	7DC4D2	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+60107	7DC599	2	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+60107	7DC5ED	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+60107	7DC5ED	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+60109	810823	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/knights.rs#receive_knight_state	knight_callbacks
+60109	810823	2	24 [on etc]		已接入	crates/game/src/dungeon/battle/knights.rs#receive_knight_state	knight_callbacks
+61425	871AA6	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#cosmofiend_line	state_callbacks
+61425	871A55	1	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#cosmofiend_line	state_callbacks
+61425	871A29	2	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#cosmofiend_line	state_callbacks
+61426	871BAE	2	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#cosmofiend_line	state_callbacks
+61426	871BC3	3	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#cosmofiend_line	state_callbacks
+61427	871021	0	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#cosmofiend_line	state_callbacks
+61427	87103D	2	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#cosmofiend_line	state_callbacks
+61427	8710A8	3	24 [on etc]		已接入	crates/game/src/dungeon/battle/speech/native.rs#cosmofiend_line	state_callbacks
+1050	8717FD	-1	25 [on appear]		已接入	crates/game/src/dungeon/battle/cosmofiend.rs#init_cosmofiend_feedback	contact_and_lifetime
+1050	86EFB5	-1	22 [on die]	HM_DIE	已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+1051	871F14	-1	25 [on appear]		已接入	crates/game/src/dungeon/battle/cosmofiend.rs#init_cosmofiend_feedback	contact_and_lifetime
+1051	86EFB5	-1	22 [on die]	HM_DIE	已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+1052	8718CD	-1	25 [on appear]		已接入	crates/game/src/dungeon/battle/cosmofiend.rs#init_cosmofiend_feedback	contact_and_lifetime
+1052	86EFB5	-1	22 [on die]	HM_DIE	已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+1090	7D830E	-1	0 [on attack]		已接入	crates/game/src/dungeon/battle/speech/native.rs#kane_hit_speech	contact_and_lifetime
+1090	7D8F09	-1	25 [on appear]		已接入	crates/game/src/dungeon/battle/speech/native.rs#advance_native_speech	contact_and_lifetime
+61425	8717FD	-1	25 [on appear]		已接入	crates/game/src/dungeon/battle/cosmofiend.rs#init_cosmofiend_feedback	contact_and_lifetime
+61425	86EFB5	-1	22 [on die]	HM_DIE	已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+61426	871F14	-1	25 [on appear]		已接入	crates/game/src/dungeon/battle/cosmofiend.rs#init_cosmofiend_feedback	contact_and_lifetime
+61426	86EFB5	-1	22 [on die]	HM_DIE	已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks
+61427	8718CD	-1	25 [on appear]		已接入	crates/game/src/dungeon/battle/cosmofiend.rs#init_cosmofiend_feedback	contact_and_lifetime
+61427	86EFB5	-1	22 [on die]	HM_DIE	已接入	crates/game/src/dungeon/battle/speech/native.rs#derived_state_speech	state_callbacks

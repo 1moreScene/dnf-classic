@@ -29,7 +29,7 @@ struct TemplateKey {
     skill_level: u8,
     owner_rate_bits: Option<u32>,
     owner_hp_bits: Option<u32>,
-    tower: Option<(i32, u16, bool)>,
+    registered: Option<(i32, u16, bool)>,
     skill_parameters: Option<[i32; 17]>,
 }
 
@@ -45,7 +45,7 @@ impl Template {
         if let Some(rate) = self.apc_hp_rate {
             value.base = crate::numeric::truncate_i32(f64::from(value.base) * f64::from(rate));
         }
-        if let Some(hp) = self.tower_hp {
+        if let Some(hp) = self.registered_hp {
             value.base = hp.apply(value.base);
         }
         value.integer()
@@ -77,6 +77,8 @@ pub(super) struct Registry {
     pub(super) map_behaviors: Vec<([u16; 2], crate::action::Command)>,
     pub(super) last_sources: BTreeMap<[u16; 2], last_action::Source>,
     pub(super) delivered_actions: BTreeSet<[u16; 2]>,
+    /// 同一物件的普通 ACT 可在不同位置和轮次发出多条 16h，只累计已成功创建的行。
+    pub(super) active_deliveries: BTreeMap<[u16; 2], usize>,
     /// 同一末动作可重复创建同模板。保留实际网络号，物件移除后仍能拒绝重放。
     pub(super) last_children: BTreeMap<([u16; 2], u16), BTreeSet<[u16; 2]>>,
     pub(super) last_creations: Vec<PeerMessage>,
@@ -558,13 +560,17 @@ impl Battle {
                         s.dead = true;
                         continue;
                     }
-                    let mode = if self.roster.groups.is_some() { 4 } else { room.skill_mode() };
+                    // 战场同样具有原八席分组，召唤 APC 仍取场景 6 的技能和天平。
+                    let pvp = self.roster.groups.is_some() && !self.monster_difficulty.war_room;
+                    let mode = if pvp { 4 } else { room.skill_mode() };
                     let mut a = Apc::from_summon_in_mode(pvf, catalog, rules, room, &s.document.path, packet, now, mode)?;
                     if let Some(table) = &self.tower {
-                        a.register_tower_level(table, self.tower_level(packet.source))?;
+                        a.register_tower_level(table, self.registered_level(packet.source))?;
+                    }
+                    if pvp {
+                        a.player.enter_pvp(pvf)?;
                     }
                     if self.roster.groups.is_some() {
-                        a.player.enter_pvp(pvf)?;
                         a.player.runtime.pvp_group = Some(a.team);
                     }
                     // 945336..9453AB 在两端按新角色的 +B8 检查地面，失败才回到直接来源。
@@ -749,7 +755,7 @@ impl Battle {
             player.runtime.network_identity == Some([0x111, local]),
             "wrong summon actor"
         );
-        self.register_tower_player(player);
+        self.register_player_level(player);
         let seat = self
             .roster
             .members
@@ -800,7 +806,8 @@ impl Battle {
         );
         player.objects.summon_ids.extend(ids.iter().map(|id| id[1]));
         if self.roster.members.iter().flatten().count() > 1 {
-            if action {
+            if action || self.summons.delivered_actions.contains(&origin)
+                || self.summons.active_deliveries.contains_key(&origin) {
                 self.summons.last_messages.push(msg);
             } else {
                 self.summons.created.push(msg);
@@ -832,7 +839,7 @@ impl Battle {
         {
             return Ok(false);
         }
-        self.register_tower_player(player);
+        self.register_player_level(player);
         // 5F5F60 普通人偶的 16h 由角色发出，依据尚未核销的 23017 实例核对来源、等级和参数。
         if packet.source==[0x111,sender] && packet.monsters.iter().any(|m|m.index==60010) {
             let Some(delivery)=player.objects.remote_doll_delivery(&packet) else{return Ok(false)};
@@ -989,6 +996,25 @@ impl Battle {
             if !last.accepts(sender, &p) {
                 return Ok(false);
             }
+        } else if let Some((current, last)) = self.active_summon_source(sender, seat, &p, now)? {
+            if !current.accepts(sender, &p) {
+                return Ok(false);
+            }
+            // 按实际 ACT 重建本行的来源。工厂和身份检查失败不能留下可绕过下次动作核验的授权。
+            let id = p.source;
+            self.summons.last_sources.insert(id, current);
+            let installed = self.install_summon_batch(pvf, map, seat, p, now, source, None);
+            self.summons.last_sources.remove(&id);
+            if installed? {
+                if last {
+                    self.summons.active_deliveries.remove(&id);
+                } else {
+                    self.summons.delivered_actions.remove(&id);
+                    *self.summons.active_deliveries.entry(id).or_default() += 1;
+                }
+                return Ok(true);
+            }
+            return Ok(false);
         } else if p.source[0] == MAP_OBJECT_NETWORK {
             let Some(o) = source.as_deref() else {
                 return Ok(false);
@@ -1069,13 +1095,13 @@ impl Battle {
             _ => p.source,
         };
         // 9457D6…945800 仅直接来源属于 0x11 时才写 +378。OBJ 可以传递登记等级，但不是主人。
-        let tower = self.tower.as_ref().map(|_| {
+        let registered = (self.tower.is_some() || self.summon_equalization.is_some()).then(|| {
             let registered = match action_source.and_then(last_action::Source::parent) {
                 Some(crate::action::Key::Character(id) | crate::action::Key::Monster(id)) => id,
                 _ => p.source,
             };
             let master = p.source[0] == 0x111 || self.monsters.iter().any(|m| m.identity() == p.source);
-            (self.tower_level(registered), p.team, master)
+            (self.registered_level(registered), p.team, master)
         });
         let owner = self.attack_owner(source_id);
         let apc = self.apcs.iter().find(|a| owner == Some(a.identity()[1]) || a.owns(source_id));
@@ -1111,7 +1137,7 @@ impl Battle {
                 skill_level: level,
                 owner_rate_bits: owner_rate.map(f32::to_bits),
                 owner_hp_bits: hp_rate.map(f32::to_bits),
-                tower,
+                registered,
                 skill_parameters,
             };
             if let std::collections::btree_map::Entry::Vacant(slot) = self.summons.templates.entry(key) {
@@ -1131,8 +1157,12 @@ impl Battle {
                     template.set_apc_summon_hp(hp_rate);
                     template.attacker.final_damage_multiplier = rate;
                 }
-                if let (Some(table), Some((level, team, master))) = (&self.tower, tower) {
-                    template.register_tower(table, level, team, master);
+                if let Some((level, team, master)) = registered {
+                    if let Some(table) = &self.tower {
+                        template.register_tower(table, level, team, master);
+                    } else if let Some((table, slave)) = &self.summon_equalization {
+                        template.register_war_summon(table, *slave, level);
+                    }
                 }
                 if let Some(parameters)=skill_parameters {
                     let (_,mob)=Doc::load(pvf,&self.monster_resources.paths,info.monster_index)?;
@@ -1198,6 +1228,9 @@ impl Battle {
             a.player.objects.delivered_doll_summon(&packet);
         }
         if let Some(source) = self.monsters.iter_mut().find(|m| m.identity() == p.source) {
+            if source.zepplin.is_some() {
+                source.finish_zepplin_delivery();
+            }
             if zealot::believer(source.info.monster_index) {
                 source.register_zealot_summon();
             }
@@ -1329,9 +1362,7 @@ impl Battle {
                 if matches!(index,602|603) && self.monsters[i].take_removal() {
                     lower_spirit::notify(&mut self.monsters,index,false);
                 }
-                let monster=&mut self.monsters[i];
-                let x=monster.position()[0];
-                self.retired_audio.extend(monster.object_audio().map(|(group,sound)|(id,x,group,sound)));
+                self.retired_audio.capture(&mut self.monsters[i]);
                 self.monsters.remove(i);
                 // 与接收端的注销记录同步保留本机号，换房后才允许 15 复用，避免迟到的 17 误删。
                 self.summons.retired.insert(id);
@@ -1599,7 +1630,7 @@ impl Monster {
             let data=if let Some(skill)=&self.data.summon_skill {skill.apply_shot(o,self.summon.as_ref().and_then(|s|s.attack),now)?} else {vec![]};
             if eye { self.native.sounds.push("ZOMBIE_EYEPULL"); }
             o.inherit_monster(&attack);
-            o.set_monster_creator(owner);
+            o.set_throw_creator(owner, self.control.target);
             if summon {
                 let uid = allocate(player, &BTreeSet::new())?;
                 let id = [passive_network(party.seat), uid];
@@ -1803,6 +1834,7 @@ impl Monster {
 
     /// 4FAB79 不以 HP 阻断已发生的回调；实例须尚未离场，派生类另查其声明和阶段。
     fn permits_monster_summon(&self, packet: &SummonPacket,basis:i32) -> bool {
+        if self.zepplin.is_some() {return self.permits_zepplin_unload(packet);}
         if self.huntress.is_some(){return self.permits_huntress(packet);}
         if self.nugol.is_some(){return self.permits_larva(packet);}
         if self.bones.is_some() {return self.permits_tiger(packet,basis);}
@@ -1842,6 +1874,7 @@ impl Monster {
         requests: &mut Vec<SummonPacket>,
     ) -> Result<()> {
         self.vehicle_removed(scene, now)?;
+        if self.zepplin.is_some() { self.remove_zepplin(scene, now); }
         if self.hall().is_some() {
             let count = self.city_hall_removed(scene, now)?;
             if self.master() == Some(local) {
@@ -1921,7 +1954,7 @@ impl Battle {
             m.take_attack_summon(player, local, &mut requests)?;
             if m.take_removal() {
                 removed_indices.push(m.info.monster_index);
-                if m.info.monster_index==1034 {m.remove_heart(scene,now);defeated_teams.insert(m.team());}
+                if cold_heart(m.info.monster_index) {m.remove_heart(scene,now);defeated_teams.insert(m.team());}
                 if matches!(m.info.monster_index,602|603) {removed_spirits.push(m.info.monster_index);}
                 if matches!(m.info.monster_index,50094|56109) {
                     removed_masters.push((m.info.monster_index,m.source()));

@@ -60,11 +60,11 @@ ATGunner.chr 的初始技能之外，转职表写入 184 级别 3，以及 173�
 - [自然恢复](../resources/character-regeneration.md)与技能使用共用角色的 `SkillUseState.mp`。`4EE9E0` 产生 19，`945BA6` 解包。身份校验后 `945C54` 调 `+4D4(skill,level)`。随后 `945C5C` 查 `4A8E70`，控制者经 `945C63` 跳至 `945C75`。只有非控制者走 `945C65…945C6F` 的 `+418(remaining_mp,1)`。19 的作用与 0D 不同。
 - [本机原程序分支采样](evidence/at_launcher_roster_mp.json)由 `tools/at_launcher_roster.py::original_mp_dispatch` 生成。固定客户端的相应字节范围带 SHA-256。分别从请求尾部、已完成身份解析的 0D 和 19 入口执行，提供一个已选中的角色、技能 75 六级、恢复与消费样本值 1541 和 1473。虚方法、控制权查询由探针提供，核对原分支对它们的调用顺序和参数。此采样不运行原版传输设备。
 - 修正前 [双端样本](evidence/at_launcher_roster_party_before.jsonl) 的 `session-0b4w96a7` 以 20 毫秒推进。75 启动的 400 毫秒，控制者导出的 19 剩余值为 1473，本机实际为 1541。460 毫秒观察席得到 1473，后续恢复通知又覆盖此值。对应 `MpState::request` 已写入恢复值，技能消耗已改写该值，旧的本地通知队列在帧尾又消费 0D。
-- `combat/peer.rs::apply_action_notifications` 保留 0D、19 的发包先后顺序。控制者不在帧尾重新执行旧 0D，非控制者仍按顺序通过 `receive_resource` 和 `receive_controlled` 消费。没有给 75 或 40 单设扣费。Rust `at_launcher_roster_mp_order` 用同一帧已发出的 MP 请求和真实 40、75 按键核对本地余额、对端 0D 恢复和 19 消费。双进程测试同时要求提交帧本机余额等于 19 向外报告的剩余值，且技能完成后确有净消耗。
+- `combat/peer.rs::apply_before_collisions` 保留 0D、19 的发包先后顺序。控制者不在帧尾重新执行旧 0D，非控制者仍按顺序通过 `receive_resource` 和 `receive_controlled` 消费。没有给 75 或 40 单设扣费。Rust `at_launcher_roster_mp_order` 用同一帧已发出的 MP 请求和真实 40、75 按键核对本地余额、对端 0D 恢复和 19 消费。双进程测试同时要求提交帧本机余额等于 19 向外报告的剩余值，且技能完成后确有净消耗。
 
 ## 同机双端回放
 
-`tests/test_at_launcher_party.py` 沿用 `test_party_combat.PartyCombat` 的建角、进图和输入流，用 `test_touch_party` 的独立配置目录做法隔开两个进程。每次只向临时 SQLite 写入新建的女枪手，职业 5、成长 18、等级 60，穿戴本版手炮 32232，携带 3037。32232 的女枪加级由角色装备结算，未向动作或物件注入任何数据。
+`tests/test_at_launcher_party.py` 沿用 `test_party_combat.PartyCombat` 的建角、进图和输入流，用 `test_touch_party` 的独立配置目录做法隔开两个进程。每次只向独立测试库写入新建的女枪手，职业 5、成长 18、等级 60，穿戴本版手炮 32232，携带 3037。32232 的女枪加级由角色装备结算，未向动作或物件注入任何数据。
 
 程序在同一房间通过 Q、W、E、R、T、Y 真实按键施放。队员轮为 97、75、39、36、40、73，队长轮为 40、97、75、39、36、73。第一格前以方向键朝向最近的存活怪物，免得向入口的墙壁开火。两端各自从 `DungeonScene::passive_object_states` 读取已公布的网络身份、物件号、状态和攻击开关。验证 22270 的 3、4、5、6 和开火，22260 与 22261 的独立身份和 S4 个数，激光 22017、火焰 22204、直射 22203 和满蓄 22238、22239。97 连按次数取 S2。双方实际网络号集合与注销数量还要一致，未命中时不要求出现反坦克炮爆炸。运行时用 `DNF_TEST_CLIENT` 和 `DNF_TEST_SERVER` 指向对应的正式二进制，旧客户端缺失身份快照时跳过。两端的 854×480 PNG、程序哈希及状态变化位于 `artifacts/at_launcher_roster/party/<临时会话>/`。该测试使用本机回环网络，不能代替外网、真机及原版视觉验收。
 
@@ -109,4 +109,4 @@ ATGunner.chr 的初始技能之外，转职表写入 184 级别 3，以及 173�
 
 所有列出的 97 HP 变化均发生在 22270 状态 4。两席逐个目标确认的扣血和死亡完全一致。每轮最后的 [529,10000]、[529,10001] 仍为 44 点 HP。[529,10002]、[529,10003] 均为 0 并已确认。观察席的累计物件命中数分别为 2、2、3。加测轮 97 在 3020 毫秒有一次计数变化没有可见的 HP 降低。不能把这次计数当作额外扣血。三轮都没有以存活怪物承受爆炸、75、39、36 或 73 的全部攻击，实测覆盖这些技能的发包、扣费、两端物件状态及清理。
 
-可设置 `DNF_TEST_CLIENT`、`DNF_TEST_SERVER` 为同一源码的本机客户端和启用调试断言的 SQLite 测试服务端。本轮服务端用优化等级 1 编译，保留原认证。命令为 `DNF_TEST_PEER_TIMEOUT=90 RUST_MIN_STACK=16777216 .venv/bin/python -u tests/test_at_launcher_party.py -v AtLauncherParty.test_awakening_and_gunnery AtLauncherParty.test_host_gunnery`。前一个环境变量只设置 Python 夹具建角登录连接的读取超时。`AtLauncherRoster.test_party_capture` 还独立复核三轮归档中的身份、两席 MP 写入、死亡与归属、直击后的判定关闭、爆炸个数及注销总数。本地原日志仍在时，重新计算所有摘要和画面指纹。
+复测时将 `DNF_TEST_CLIENT`、`DNF_TEST_SERVER` 设为同一源码的本机客户端和服务端，使用[独立 MySQL 测试库](../resources/mysql.md#回归与复测)。本轮服务端用优化等级 1 编译，保留原认证。命令为 `DNF_TEST_PEER_TIMEOUT=90 RUST_MIN_STACK=16777216 .venv/bin/python -u tests/test_at_launcher_party.py -v AtLauncherParty.test_awakening_and_gunnery AtLauncherParty.test_host_gunnery`。前一个环境变量只设置 Python 夹具建角登录连接的读取超时。`AtLauncherRoster.test_party_capture` 还独立复核三轮归档中的身份、两席 MP 写入、死亡与归属、直击后的判定关闭、爆炸个数及注销总数。本地原日志仍在时，重新计算所有摘要和画面指纹。

@@ -1,6 +1,8 @@
 //! WorldAndPvpPackets.BuildPvpSeatsBody 与 42E8BD…42EA55 的座位通知。
 use crate::{Frame, Reader, name_bytes, put_string};
 use anyhow::{Result, ensure};
+#[cfg(test)]
+mod practice_test;
 
 pub const PVP_ROOMS: u16 = 41;
 pub const PVP_ROOM_STATE: u16 = 42;
@@ -114,7 +116,7 @@ impl PvpRoomInfo {
         for _ in 0..r.u16()? {
             let room = r.u16()?;
             let title = r.u8()?;
-            let name = (title == 0).then(|| r.string(30)).transpose()?;
+            let name = (title == 0).then(|| r.gbk_string(30)).transpose()?;
             let mut state = PvpRoomState::fields(&mut r, room)?;
             let mut changes = Vec::with_capacity(8);
             for seat in 0..8 {
@@ -155,6 +157,8 @@ pub const HEART_BEAT: u16 = 120;
 pub const PVP_REQUEST_FIGHT: u16 = 122;
 pub const CHANNELS: u16 = 208;
 pub const START_REQUEST: u16 = 209;
+/// 42E249 → 56C02E 写入房间模式，A99AE3 以 5 选择练习界面。仅由命令 53 的末位开启。
+pub const PRACTICE: u8 = 5;
 // 4186DC…418719，命令 56 的三种失败原因。
 pub const INVALID_TEAM_SIZE: u8 = 14;
 pub const READY_UNCHANGED: u8 = 18;
@@ -173,7 +177,7 @@ fn flag(r: &mut Reader<'_>) -> Result<bool> {
 /// 口令上限按客户端编码字节计算。
 fn password(r: &mut Reader<'_>) -> Result<String> {
     if flag(r)? {
-        r.string(8)
+        r.gbk_string(8)
     } else {
         Ok(String::new())
     }
@@ -276,7 +280,7 @@ impl Command {
                 let title = r.u8()?;
                 ensure!(title <= 127, "invalid PVP title");
                 let name = if title == 0 {
-                    r.string(29)?
+                    r.gbk_string(29)?
                 } else {
                     String::new()
                 };
@@ -449,6 +453,11 @@ impl PvpSeats {
     }
 }
 impl PvpRoomInfo {
+    /// 练习房共用通知 41、42 的模式字段，不按自定义标题识别。
+    pub fn practice(&self) -> bool {
+        self.state.mode == PRACTICE
+    }
+
     /// 八席必须按位置完整输出；禁止压紧中间空位导致发送者编号漂移。
     pub fn list_body<'a>(rows: impl ExactSizeIterator<Item = &'a Self>) -> Result<Vec<u8>> {
         let mut out = u16::try_from(rows.len())?.to_le_bytes().to_vec();

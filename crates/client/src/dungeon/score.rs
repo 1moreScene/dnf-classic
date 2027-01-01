@@ -103,7 +103,8 @@ impl DungeonScene {
         if let Some((count, age)) = score.display(now) {
             draw_combo(scene, assets, font, count, age)?;
         }
-        if assets.options.game.0[12] == 0 {
+        // A4B5FD 仅在状态 3 打开评分条。两塔为状态 10，54EFD4 的连击仍独立显示。
+        if self.entry.tower_floor().is_some() || assets.options.game.0[12] == 0 {
             return Ok(());
         }
         let result = score.report(self.others.len() + 1);

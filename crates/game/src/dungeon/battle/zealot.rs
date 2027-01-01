@@ -120,6 +120,7 @@ pub(super) struct Instance {
     pub disenchant: Option<[i32; 3]>,
     pub(super) received_warning: u8,
     pub kinol_events: usize,
+    pub keraha_loop: bool,
     repairs: u8,
     last_repair: i32,
     pub repair: Option<([u16; 2], i32)>,

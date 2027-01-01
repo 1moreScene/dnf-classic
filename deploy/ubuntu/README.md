@@ -101,6 +101,8 @@ python3 -m venv .venv
 .venv/bin/python tools/migrate_mysql.py --admin "$HOME/mysql-admin.json" --database dnf_classic --empty
 ```
 
+已有版本 3 的 MySQL 角色库升级前请停服并做好备份。安装器会按缺项补建师徒表，手动维护的实例可执行安装包内的 `crates/server/mentor_upgrade.sql`。该脚本可重复执行，保留已登记的关系与亲密度。
+
 不要直接把 `mysql.sql` 导入空库，工具还会安装触发器并写入版本号。为游戏单独创建数据库账号，仅授予目标库的 SELECT、INSERT、UPDATE、DELETE。将连接信息写入私有的 `server.json`，将下例密码换成实际值。非回环连接还需设置 `ca` 为服务用户可读的数据库 CA 文件绝对路径，主机名须与证书匹配。
 
 ```json

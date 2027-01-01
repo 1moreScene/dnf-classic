@@ -499,7 +499,7 @@ fn get_up_base_parameters() -> Result<()> {
 #[test]
 fn get_up_war_room() -> Result<()> {
     use dnf_protocol::warroom::{Notification, Seat, Spawn, WarRoomInfo};
-    let (pvf, mut room, _, _) = placement_fixture(3423, 4, 34)?;
+    let pvf = crate::test_archive()?;
     let maps = MapCatalog::load(&pvf)?;
     let mut seats = [Seat {
         state: 255,
@@ -519,25 +519,17 @@ fn get_up_war_room() -> Result<()> {
             WarRoomInfo {
                 room: 17,
                 dungeon_kind: 0,
-                level_separation: 0,
+                level_separation: (map - 45000) as u8,
                 list_index: 0,
                 state: 0,
                 map,
                 seats,
             },
         )?;
-        room.map_index = map;
-        room.collision = CNRDMap::load(&pvf, &w.area.path, &w.area.map)?;
-        room.monster_difficulty = MonsterDifficulty::new(&w.script, 0)?;
-        room.monster_difficulty.dungeon_index = Some(w.dungeon);
-        room.start.info = MapInfo::Create(MapCreateInfo {
-            map_index: map,
-            monsters: vec![],
-            items: vec![],
-            hell_enabled: 0,
-        });
+        let room = w.enter(&pvf, 0)?;
         let mut b = Battle::load(&pvf, &maps, &room, false, 0)?;
         b.install_control(11, None, 0);
+        b.install_war_control(&w.info, 0)?;
         w.notify(&Notification::Start.frame()?, 0)?;
         let rows = [2, 3].map(|kind| Spawn {
             uid: 100 + u16::from(kind),

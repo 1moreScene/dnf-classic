@@ -51,7 +51,7 @@
 | [attack speed] | 32 | 32 | stackable/emblem/yellow/glitteremblem_yellowatkspeed2.stk:29 | 在 [enchant] 段中沿共用属性入口处理攻击速度。 |
 | [attack success] | 3 | 3 | stackable/emblem/platinum/emblem_platinumatk1.stk:40 | 白金徽章监听成功命中。 |
 | [avatar jewel target type] | 511 | 511 | stackable/emblem/platinum/emblem_platinumftskill1.stk:25 | 词法识别；语义待验证 |
-| [avatar package preview info] | 88 | 88 | stackable/cash/package_08christmasft1.stk:36 | 词法识别；语义待验证 |
+| [avatar package preview info] | 88 | 88 | stackable/cash/package_08christmasft1.stk:36 | 商城礼包 127 号预览窗的 IMG 路径和帧号。8D9AF0 读取，9EBCD0 在商品图标悬停时加载。见[商城结算](../../cash-shop.md)。 |
 | [avatar] | 181 | 73 | stackable/event/unlimited/gift_unlimitedsupportsm.stk:29 | [booster info] 内为装扮组（类型 0）。每行数量后另读一个 16 位值和一个 8 位值。本版固定装扮的第二列为零，第一列按 EQU 交叉核对为期限天数，见[开包证据](../../../resources/booster.md)。 |
 | [bleeding resistance] | 1 | 1 | sample/stackablesample-monster_card.stk:71 | 词法识别；语义待验证 |
 | [blind resistance] | 1 | 1 | sample/stackablesample-monster_card.stk:65 | 词法识别；语义待验证 |
@@ -68,8 +68,8 @@
 | [cooltime maintenance] | 25 | 25 | stackable/event/burning/item_burningtest.stk:39 | 三个整数随冷却记录保存。484CF0 的原因 1、2 分别按第一、第二位保留，原因 4 全清。第三位用途未证实。 |
 | [cooltime] | 6 | 6 | stackable/emblem/platinum/emblem_platinumcast1.stk:38 | 白金徽章的条件冷却毫秒数，按实际孔位分别计时。 |
 | [creation rate] | 313 | 313 | stackable/recipe/nrcp_belt_felon_incubi.stk:9 | 生成池权重，配方同时参与堆叠物品和配方类别。 见[副本掉落](../../../resources/dungeon-loot.md)。 |
-| [creature minimum level] | 3 | 3 | stackable/cash/creature/creature_food.stk:20 | 词法识别；语义待验证 |
-| [creature] | 15 | 13 | stackable/cash/limit/limitpackage_creature1.stk:27 | [booster info] 内为宠物组（类型 3）。按组内各行权重累加，发放方式还需核对奖励编号。 |
+| [creature minimum level] | 3 | 3 | stackable/cash/creature/creature_food.stk:20 | 宠物道具要求的最低宠物等级。饲料 24、改名卡 25、权限书 26 与当前出战宠物等级比较。 |
+| [creature] | 15 | 13 | stackable/cash/limit/limitpackage_creature1.stk:27 | [booster info] 内为宠物组（类型 3）。按组内各行权重累加，抽中的宠物蛋逐件发入空间 7 的 0～139 槽，见[开包证据](../../../resources/booster.md)。 |
 | [critical hit] | 1 | 1 | sample/stackablesample-monster_card.stk:114 | 词法识别；语义待验证 |
 | [curse resistance] | 1 | 1 | sample/stackablesample-monster_card.stk:64 | 词法识别；语义待验证 |
 | [dark attack] | 4 | 4 | stackable/monstercard/mcard_humpri.stk:46 | 在 [enchant] 段中增加暗属性强化。 |
@@ -100,7 +100,7 @@
 | [fort damage rate] | 1 | 1 | sample/stackablesample-monster_card.stk:118 | 词法识别；语义待验证 |
 | [freeze resistance] | 1 | 1 | sample/stackablesample-monster_card.stk:61 | 词法识别；语义待验证 |
 | [grade] | 4066 | 4066 | stackable/event/goldcard/sharpeye_kiri_real.stk:7 | 脚本等级，独立于最低使用等级和稀有度。 |
-| [guild power war point] | 3 | 3 | stackable/book_expguild1.stk:28 | 词法识别；语义待验证 |
+| [guild power war point] | 3 | 3 | stackable/book_expguild1.stk:28 | 物品店购买所需公会势力战点数。8D9D1B 读取，9A8198 累加报价，9A8488 校验余额。本版博肯出售的经验书 1200 要求 500 点。见[公会窗口](../../guild-ui.md)。 |
 | [hit recovery] | 31 | 31 | stackable/emblem/multi/glitteringemblem_dualhitrecoveryhitrate2.stk:32 | 在 [enchant] 段中增加硬直。 |
 | [hold resistance] | 2 | 2 | sample/stackablesample-monster_card.stk:73 | 在 [enchant] 段中沿共用属性入口处理束缚抗性。 |
 | [hp recovery] | 76 | 76 | stackable/susia_beer.stk:37 | HP 恢复。加法给定总量，百分比在使用时取 HP 上限乘比例并截断。后两项为持续毫秒和目标。按累计整数差交付。 |
@@ -109,7 +109,7 @@
 | [icon] | 4068 | 4068 | stackable/event/goldcard/sharpeye_kiri_real.stk:20 | 背包与快捷栏图标的 IMG 路径及帧号。 |
 | [if] | 6 | 6 | stackable/emblem/platinum/emblem_platinumcast1.stk:37 | 附魔段中的条件开始，与随后 [then] 配对。 |
 | [ignore defense] | 1 | 1 | sample/stackablesample-monster_card.stk:116 | 词法识别；语义待验证 |
-| [int data] | 1433 | 1433 | stackable/recipe/nrcp_tra_rudechantre.stk:31 | [普通设计图与 NPC 生产](../../npc.md)按材料、产物、技能依次读取数量及编号、用量对。材料零号累计金币，普通格式末尾可有零，副职业和附魔另行解析。附魔配方按顺序读取材料、产物、技能的计数与编号数量对，末尾可带整数标志。本版 97 张怪物卡片各保留两个有序整数。参考服购物券优先取首列面额，当前八种券均未写此项。[投掷与放置](../../fighter-brawler.md#双重投掷的频道和同伴校验)依次为 OBJ 编号、等级、准备时长、出手时长、速度来源和速度百分数。58B605 读取第五项，零为扣除武器的攻速，一为施放速度。原表 46 个手抛和 5 个放置均用零。副职业制作允许末尾标志 1、2，必须在 EXJ 中登记。[legacy] 依次为默认物品和若干物品、权重对。[upgradable legacy] 为默认物品、数量和若干物品、权重、数量三元组。7575、2600011 读取成功界限、资源类别、恢复百分数、损失百分数、恢复毫秒，见[消耗品使用](../../consumable-uses.md)。[disguise] 的两个整数依次为目标编号、持续秒数。 |
+| [int data] | 1433 | 1433 | stackable/recipe/nrcp_tra_rudechantre.stk:31 | [普通设计图与 NPC 生产](../../npc.md)按材料、产物、技能依次读取数量及编号、用量对。材料零号累计金币，普通格式末尾可有零，副职业和附魔另行解析。附魔配方按顺序读取材料、产物、技能的计数与编号数量对，末尾可带整数标志。本版 97 张怪物卡片各保留两个有序整数。参考服购物券优先取首列面额，当前八种券均未写此项。[投掷与放置](../../fighter-brawler.md#双重投掷的频道和同伴校验)依次为 OBJ 编号、等级、准备时长、出手时长、速度来源和速度百分数。58B605 读取第五项，零为扣除武器的攻速，一为施放速度。原表 46 个手抛和 5 个放置均用零。副职业制作允许末尾标志 1、2，必须在 EXJ 中登记。[legacy] 依次为默认物品和若干物品、权重对。[upgradable legacy] 为默认物品、数量和若干物品、权重、数量三元组。[吃点心](../../creature-snack.md)读取 7323、7324 的同一结构，88F8E7 按小于或等于累计权重选择。7575、2600011 读取成功界限、资源类别、恢复百分数、损失百分数、恢复毫秒，见[消耗品使用](../../consumable-uses.md)。[disguise] 的两个整数依次为目标编号、持续秒数。[feed] 的三个整数依次为技能蓄积时间修正的持续秒数、时间变化百分比、饱食度回复点数。本版 24 为 300、−20、30。 |
 | [inventory limit] | 15 | 15 | stackable/emblem/multi/brightemblem2_multiinventory.stk:37 | 负重上限修正（克）。须经对应属性消费者生效，持有物品本身不增加上限。 |
 | [item group name] | 328 | 328 | stackable/plant_lamihwaleaf.stk:29 | 物品组名字符串，保留脚本原值，不参与分栏。 |
 | [jump power] | 17 | 17 | stackable/emblem/blue/brightemblem2_bluejumppower.stk:34 | 在 [enchant] 段中沿共用属性入口处理跳跃力。 |
@@ -161,7 +161,7 @@
 | [slow resistance] | 2 | 2 | sample/stackablesample-monster_card.stk:60 | 在 [enchant] 段中沿共用属性入口处理减速抗性。 |
 | [special avatar] | 64 | 19 | stackable/cash/wildavatar_cat.stk:111 | [booster info] 内为特殊装扮组（类型 1）。每行数量后另读一个 16 位值和一个 8 位值。 |
 | [stack limit] | 931 | 931 | stackable/event/goldcard/sharpeye_kiri_real.stk:18 | 显式声明时限制同编号物品的随身总数和单格数量。缺省仅限单格 1000000。单格达到上限时切换数量数字组。 |
-| [stackable type] | 4068 | 4068 | stackable/event/goldcard/sharpeye_kiri_real.stk:23 | 原类型字符串和独立整数参数。材料为 1，副职业材料为 2，任务物品为 8。[booster] 为 15，[booster random] 为 16，均进入背包开包分支。[etc] 为 11，[cera booster] 为 14。参数不参与分栏，也不表示 SP 或属性增量。见[材料和任务物品](../../materials.md)。47D840、58A490 将 [legacy] 和 [upgradable legacy] 分别交给窗口 51 和 106。[stackable legacy] 未进入这两个分支。[disguise] 为 21，工厂创建 CNDisguiseStackable，限城镇使用。见[城镇变身](../../disguise.md)。 |
+| [stackable type] | 4068 | 4068 | stackable/event/goldcard/sharpeye_kiri_real.stk:23 | 原类型字符串和独立整数参数。材料为 1，副职业材料为 2，任务物品为 8。[booster] 为 15，[booster random] 为 16，均进入背包开包分支。[etc] 为 11，[cera booster] 为 14。参数不参与分栏，也不表示 SP 或属性增量。见[材料和任务物品](../../materials.md)。47D840、58A490 将 [legacy] 和 [upgradable legacy] 分别交给窗口 51 和 106。[stackable legacy] 未进入这两个分支。[disguise] 为 21，工厂创建 CNDisguiseStackable，限城镇使用。见[城镇变身](../../disguise.md)。[creature] 为 9，[feed] 为 10，均存入空间 7 的 189～237 槽。25 走改名，26 按试用位走[宠物权限书](../../creature-permanent.md)。 |
 | [stackable] | 84 | 32 | stackable/emblem/booster/emblem_boosteryellow3.stk:26 | [booster info] 内为可堆叠物品组（类型 5）。按组内各行权重累加，发放方式还需核对奖励编号。 |
 | [stat change duration] | 114 | 114 | stackable/event/goldcard/sharpeye_kiri_real.stk:38 | 持续毫秒及目标，myself 为使用者，party 为同队角色。经验加成也取此处时长。 |
 | [stat change] | 97 | 97 | stackable/event/goldcard/sharpeye_kiri_real.stk:30 | 按连续三列读取运算符、整数、属性名。加号为定值，其他符号走比例标志。先查能力表，再查异常抗性表。 |

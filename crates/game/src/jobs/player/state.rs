@@ -10,6 +10,14 @@ pub(super) enum PreparedEntry {
 }
 
 impl PlayerCharacter {
+    /// 换房和复活均已确认站立，丢弃上一个动作的请求，走职业收状态入口恢复指令表，不另发 05h。
+    pub(super) fn reset_to_standing(&mut self) -> Result<()> {
+        self.runtime.queue.clear();
+        self.receive_state(&StateRequest {
+            state: CharacterState::Standing, arguments: Vec::new(), priority: 0, sent: true,
+        })
+    }
+
     /// 远端换段可能早于本地准备动作的末帧，按收包时的地形重查该方向的可达位置。
     pub(crate) fn receive_state_on_map(
         &mut self,

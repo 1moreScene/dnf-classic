@@ -91,6 +91,9 @@ pub struct CommonActionState {
     /// 原 +1F0C/+1F10，伤害引起的重力调整累计值。
     pub gravity_damage_tracking: bool,
     pub gravity_damage_total: i32,
+    /// 项目显示扩展。保存本轮浮空的触发 HP 和首击时的最大 HP，随浮空累计一起重置。
+    #[cfg_attr(feature = "probe", serde(skip))]
+    pub(super) gravity_marker: Option<(i32, i32)>,
     /// 90cn 站立保护是按房间模式开启的扩展，不属于 60 版动作字段或报文。
     #[cfg_attr(feature = "probe", serde(skip))]
     pub(super) standing_protection: Option<super::damage::StandingProtection>,
@@ -99,6 +102,9 @@ pub struct CommonActionState {
     pub damage_state_marked: bool,
     #[cfg_attr(feature = "probe", serde(rename = "damage_state_elapsed_ms"))]
     pub down_damage_total: i32,
+    /// 倒地保护有独立的起算时刻，被再次挑起时保留本轮指示点。
+    #[cfg_attr(feature = "probe", serde(skip))]
+    pub(super) down_marker: Option<(i32, i32)>,
     pub damage_state_started_ms: i32,
     pub damage_phase: DamagePhase,
     pub damage_recovery_effect_enabled: bool,
@@ -412,7 +418,7 @@ impl CommonActionState {
             }
             CharacterState::Jump => {
                 if old_state != CharacterState::Jump && self.gravity_damage_tracking {
-                    self.gravity_damage_total = 0;
+                    self.reset_gravity_damage();
                 }
                 let arguments = jump_arguments.expect("validated jump arguments");
                 self.jump_phase = arguments.phase;
@@ -679,25 +685,7 @@ impl CommonActionState {
         for slot in 0..23 {
             environment.state_entered(slot, request.state, self);
         }
-        if self.damage_state_tracking {
-            if GetState(self) == CharacterState::Damage
-                && self.damage_phase == DamagePhase::Recovery
-                && !self.damage_state_marked
-            {
-                self.down_damage_total = 0;
-                self.damage_state_started_ms = -1;
-                self.damage_state_marked = true;
-            }
-            if !matches!(
-                GetState(self),
-                CharacterState::Damage | CharacterState::Down
-            ) && self.damage_state_marked
-            {
-                self.down_damage_total = 0;
-                self.damage_state_started_ms = -1;
-                self.damage_state_marked = false;
-            }
-        }
+        self.update_down_protection();
         Ok(())
     }
 }

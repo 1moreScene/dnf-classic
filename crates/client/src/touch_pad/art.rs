@@ -11,6 +11,7 @@ pub(super) struct Art {
     base: Sprite,
     thumb: Sprite,
     pub(super) wheels: [Sprite; 3],
+    pub(super) creature_charge: super::creature_ring::Cache,
     indicator: [Sprite; 2],
     buttons: [[Sprite; 2]; 9],
 }
@@ -123,6 +124,7 @@ impl Art {
         let second = [thumb.clone(), pressed_key(&thumb)];
         Ok(Self {
             hints: super::hints::Hints::new(),
+            creature_charge: Default::default(),
             base: layer!("base"),
             wheels: [layer!("ring_empty"), layer!("ring_up"), layer!("ring_full")],
             thumb,

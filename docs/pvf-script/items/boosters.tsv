@@ -1,16 +1,16 @@
 编号	中文名	类型	状态	首个阻断原因	组数	抽取次数	路径	正文 SHA-256
-160	随机扭蛋	[booster]	禁用	宠物实例 63006	1	1	stackable/cash/package_randomcreature.stk	e2af532bfd70f6149f0a497cc0ef8e931f9a3490e2fdaa5ab45e402f78af316b
+160	随机扭蛋	[booster]	开放		1	1	stackable/cash/package_randomcreature.stk	e2af532bfd70f6149f0a497cc0ef8e931f9a3490e2fdaa5ab45e402f78af316b
 189	梦幻格斗会徽盒	[booster]	开放		6	6	stackable/cash/box_dreamfighteremblem.stk	60f98378d133cb4534813bfc347bf7a43a7f618e1e45e84b74f91fd34ef6e1de
 718	新年祝福盒	[booster]	禁用	脚本禁用或已过期	3	3	stackable/cash/box_08sealed.stk	ba9bee97bee66417725c8e314fc03daaa93703a840e661c78c0c18fcd43b6eea
 719	09年DNF福袋	[booster random]	禁用	脚本禁用或已过期	2	3	stackable/cash/luckybag_09.stk	4adcd15186b1fbad0a72077fd6925738013febc1a74833ebb508462ee7fac437
 758	5月的伴郎箱	[booster]	开放		1	1	stackable/cash/box_bestmanmay.stk	aa0cde4ebcbd86876f3b3841a26903cc1e9f45babe148a859eabbc0f0033eb8f
 759	风振诚挚的礼物	[booster]	开放		3	4	stackable/cash/thoughtfulgift_danjin.stk	a33e2ee663b06d746b1304c1e69ae60d7a928a3085f89a484b6daa00dc00649b
-760	罗莉安精心准备的礼物	[booster]	禁用	账号权益 193	3	3	stackable/cash/thoughtfulgift_lorian.stk	833288de664c649f8eaec12e4c0fb5d2c63b8b2c93f8b5bd315dd94b51ffa1b3
+760	罗莉安精心准备的礼物	[booster]	开放		3	3	stackable/cash/thoughtfulgift_lorian.stk	833288de664c649f8eaec12e4c0fb5d2c63b8b2c93f8b5bd315dd94b51ffa1b3
 761	赛利亚的礼物	[booster]	开放		2	2	stackable/cash/thoughtfulgift_seria.stk	d327c3f45f61c2733c16ad2bbcf2b0a4532d5753e5599565361dfef128249292
 762	索西雅充满真诚的礼物	[booster]	开放		2	2	stackable/cash/thoughtfulgift_shusia.stk	6dc127a3d3c9ee58275955779e7cb7a892b8ab46116369425a6d37d2d6c2de61
 763	艾丽丝真诚的礼物	[booster]	开放		2	2	stackable/cash/thoughtfulgift_iris.stk	8e7de95f82057be973c4cc6d233f1a3871700f20b91d349b3a79bdda0e8f8b0d
 764	卡坤的精心礼物	[booster]	开放		2	2	stackable/cash/thoughtfulgift_kagon.stk	80337f483fcbb33eb8c15d59164c6c62a262c75c9cca97c84f1630b1a21935a0
-792	宠物限定礼包	[booster]	禁用	宠物实例 63006	5	5	stackable/cash/limit/limitpackage_creature1.stk	9999acab3603f4eae18ae888fa543185e5d2e3024c659af19c3a5e9f2f9aaa6b
+792	宠物限定礼包	[booster]	开放		5	5	stackable/cash/limit/limitpackage_creature1.stk	9999acab3603f4eae18ae888fa543185e5d2e3024c659af19c3a5e9f2f9aaa6b
 1128	活动用，不使用	[booster]	开放		1	1	stackable/present_lightknowledge.stk	719fcd5267a50f8d29bd60f1f3f2a8b50ab93487ec0006edcd56b1d8ce66f2ae
 1129	活动用，不使用	[booster]	开放		1	1	stackable/present_commonknowledge.stk	4aa631a6c094902a02ee9d8d49e13ec9bf795ae6f826da56f4bdad9f69afc321
 1130	活动用，不使用	[booster]	开放		1	1	stackable/present_wideknowledge.stk	3b0680b094d48e6d2ea3e6ea7f2b4719e8a446d206103b44188b81e99779cbda
@@ -35,7 +35,7 @@
 7333	活动用，不使用	[booster]	开放		6	6	stackable/event/unlimited/gift_unlimitedsupportgn.stk	7df8f140759fb5123dbc2c6722ed88c1e8c0acdd39800068fd6b484028dbfa44
 7334	活动用，不使用	[booster]	开放		6	6	stackable/event/unlimited/gift_unlimitedsupportmg.stk	d84aad6ef5318f3647bbc454ab1870a9eb11d17bfd78b5b5904d80ae331621a1
 7335	活动用，不使用	[booster]	开放		6	6	stackable/event/unlimited/gift_unlimitedsupportpr.stk	57b431960584f109f62b6b5cea1798cac20bb320ed33877eb190108807ac547b
-7339	活动用，不使用	[booster]	禁用	宠物实例 63007	3	3	stackable/event/pandorabox/pandorabox_witch.stk	7f81f2c5d3e7499ae018c2c7380370e2fc141e1014d140cc1745bf58ed5cf6ad
+7339	活动用，不使用	[booster]	开放		3	3	stackable/event/pandorabox/pandorabox_witch.stk	7f81f2c5d3e7499ae018c2c7380370e2fc141e1014d140cc1745bf58ed5cf6ad
 7373	哥布林的礼物	[booster]	开放		1	1	stackable/event/goblinpad/present_goblin.stk	b73571deb724ac019067050e4946e2e02784c6822ff45c52a0b30f9a3c405c46
 7376	大象的潘多拉盒	[booster]	禁用	脚本禁用或已过期	3	3	stackable/event/pandorabox/pandorabox_greatmerchant.stk	f6d71a60c83b819920fa97af0aa28c434ebfd728d975ebcfba58b15e05994ec2
 7385	10级成就礼包	[booster]	开放		2	2	stackable/event/challenge/package_10successsm.stk	f1baab915a1ae0448d6bd9cac64bf543d9b20782b8daffa4bc26c9f8bc5089d0
@@ -52,8 +52,8 @@
 7492	圣诞老人袜子包	[booster]	开放		1	2	stackable/event/christmas/pack_santasocks.stk	b23b8bc9d8b35d3bd33e454991af64ccc8bce473f0cb0e6fe12368749d501494
 7493	来历不明的圣诞老人的包袱	[booster]	开放		1	3	stackable/event/christmas/pack_unknownsanta.stk	f4aebf5f9c259c0cbd06dc326c25bb7523cadb92c49fac07226816d02ddf4201
 7499	生物强化箱	[booster]	开放		2	2	stackable/event/christmas/box_creaturebooster.stk	2e136c068067117dafaa32b93d2d1bbb0ca19b2b3defb8818d68fd149a32587f
-7523	回头客礼盒	[booster]	禁用	宠物实例 63006	1	2	stackable/event/comeback/box_returneepresent.stk	f73ac5372d6c79c68cfc7c43d363482e66d004e3ff6bec9d6ad8de95326b6c8e
-7528	TCG随机魔盒	[booster random]	禁用	宠物实例 63006	2	3	stackable/event/tcg/box_randomtcg.stk	00106a9ed2cd89ef1953aad32f986463feacb6600e755d91dea17efdd30719fd
+7523	回头客礼盒	[booster]	开放		1	2	stackable/event/comeback/box_returneepresent.stk	f73ac5372d6c79c68cfc7c43d363482e66d004e3ff6bec9d6ad8de95326b6c8e
+7528	TCG随机魔盒	[booster random]	开放		2	3	stackable/event/tcg/box_randomtcg.stk	00106a9ed2cd89ef1953aad32f986463feacb6600e755d91dea17efdd30719fd
 7553	凯莉的感恩礼物	[booster]	开放		3	3	stackable/event/npcrelation/present_kirigratitude.stk	4b6a4e19129abf393d136ca6d5d9d8dd674dc0064472d376e8382b715f364bd9
 7554	风振的感恩礼品	[booster]	开放		3	3	stackable/event/npcrelation/present_poongjingratitude.stk	594f10e2dcda1065f43c24b089808a7ec8e51f8292c07cae843b3e66aaa24ab1
 7555	歌兰蒂斯送的一份感谢礼物	[booster]	开放		3	3	stackable/event/npcrelation/present_grandisgratitude.stk	5e31e3b39c40ff4c35e2ee281ecc0d972a83301ed79748863fc62a718618b772
@@ -91,7 +91,7 @@
 2559024	徽章盒 (皮肤)	[booster]	开放		1	2	stackable/emblem/booster/emblem_boosterskin.stk	7251a7aa36d54f3465d8ea7319e9012565f912bd17e37e9670cdba804ace1519
 100000000	装备品级调整箱礼盒	[booster]	开放		1	1	stackable/cash/booster_kaleido.stk	0da8b641e329712f77ecff31052eba790d81f6fb0a0c1f4716bf6ccacc8224ed
 100000002	随机称号礼盒	[booster]	开放		1	1	stackable/cash/booster_titlebox.stk	cf8fa7e4ff6a8eccf752c2144aabd408a9f64ef7ced46f5910533f448bc12c27
-100000003	随机宠物礼盒	[booster]	禁用	宠物实例 63035	1	1	stackable/cash/booster_creature.stk	5d4148f40ab290aad980f14d3d78a014fbe30f3248781aa4fc04fc4172efa578
+100000003	随机宠物礼盒	[booster]	开放		1	1	stackable/cash/booster_creature.stk	5d4148f40ab290aad980f14d3d78a014fbe30f3248781aa4fc04fc4172efa578
 100000004	燃烧恶魔的邀请函随机礼盒	[booster]	开放		1	1	stackable/event/common/challenge1_randombox.stk	1133706143f4b0e22163c487af2076d4691c64d09c33b4599044057ffc22a6f4
 100000005	Miasma's Invitation Random Box	[booster]	开放		1	1	stackable/event/common/challenge2_randombox.stk	ca608de605ac3965d9d5c9e94ae7c4f0813a21a430259e8f5890bd84b228d366
 100000006	Nightshade's Invitation Random Box	[booster]	开放		1	1	stackable/event/common/challenge3_randombox.stk	cc2c8d38bbe4835acd460e666d30468dac0e4f24dca12857b0e91cee82ccb047

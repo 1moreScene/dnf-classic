@@ -9,7 +9,7 @@ fn tower_records_mysql() -> Result<()> {
             "INSERT INTO tower_reward_runs(character_id,dungeon) VALUES(?1,11000)",
             [id],
         )?;
-        let run = tx.last_insert_rowid();
+        let run = tx.last_insert_id();
         claim(&tx, run, id, 11000, floor, ms)?;
         assert!(claim(&tx, run, id, 11000, floor, ms).is_err());
     }

@@ -421,6 +421,7 @@ fn gunner_heavy_bbq() -> Result<()> {
             if close {
                 // 只有一列的地图，前方 214 必然超出边界。
                 let map = crate::world::CNRDMap {
+                    original_gate_cells: Default::default(),
                     tiles: vec![vec![[0; 14]; 32]],
                     extended_tiles: vec![],
                     virtual_movable_area: vec![],

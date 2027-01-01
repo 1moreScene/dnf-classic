@@ -14,7 +14,7 @@ from version_manifest import load_sources
 IMAGES = {f'sprite/interface/{name}.img' for name in ('newselectcharacter','newcreatecharacter','selectcharacter')}
 
 
-def build(client, output, images=None, manifest_name='character-resources.json', scripts=None, prefix='appearance', refresh_manifest=False, string_tables=None, extend_packages=False):
+def build(client, output, images=None, manifest_name='character-resources.json', scripts=None, prefix='appearance', refresh_manifest=False, string_tables=None, extend_packages=False, image_aliases=None):
     """逐包闭合所需 IMG，通过维护技能重建新包；完整 PVF 保持现有可编辑副本。"""
     exe = ROOT/'raw-exe/DNF.exe'
     if sha(exe.read_bytes()) != EXE_HASH:
@@ -41,6 +41,10 @@ def build(client, output, images=None, manifest_name='character-resources.json',
     for name, owners in candidates.items():
         groups.setdefault(owners[-1][0],[]).append(name)
     report=dict(schema_version=1,exe_sha256=EXE_HASH,packages=[],files=[],image_candidates={})
+    if image_aliases:
+        # 只登记逐项核实的脚本拼写差异，原包内的名称和正文保持不变。
+        from client_images import validate_aliases
+        report['image_aliases'] = validate_aliases(manifest_name, image_aliases, candidates)
     if scripts is not None:
         report['scripts']=scripts
     pending=[]

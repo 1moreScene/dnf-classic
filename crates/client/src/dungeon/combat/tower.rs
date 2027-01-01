@@ -126,6 +126,19 @@ impl Tower {
 }
 
 impl DungeonScene {
+    /// 供频道与离屏回放识别两塔通知进度，普通副本及尚未结算的楼层不返回通知。
+    pub(crate) fn tower_result_notification(&self) -> Option<u16> {
+        self.combat.tower_window.as_ref().map(result::TowerWindow::notification)
+    }
+
+    /// 离屏回放等待频道实际确认的层号和阶段。收到 155 后到 30 之前不报告就绪。
+    pub(crate) fn tower_progress(&self) -> Option<(u16, u8)> {
+        let (floor, _) = self.entry.tower_floor()?;
+        let tower = &self.combat.tower;
+        let stage = if tower.cleared.is_some() { 2 } else { u8::from(tower.started) };
+        self.ready().then_some((floor, stage))
+    }
+
     /// 107 号窗口跟随本层存活记录。下一层重新读取 DGN，不沿用上一层窗口或计时。
     pub(in crate::dungeon) fn tower_dialogue(
         &mut self,

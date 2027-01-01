@@ -198,6 +198,17 @@ pub(crate) fn apc_item_status(r: &mut CharacterRuntime, item: RecoveryItem) -> R
     Ok(())
 }
 
+/// 5AAEF0 的自身全解除。先结束全部活动槽，再按 +74 逐个解除附加，最后统一刷新角色。
+pub fn dispel_all(player: &mut PlayerCharacter) -> Result<()> {
+    let r = &mut player.runtime;
+    r.clear_active_statuses(false)?;
+    if r.common_skills.remove_one_dispellable(&mut r.resources.enchantments) {
+        while r.common_skills.remove_one_dispellable(&mut r.resources.enchantments) {}
+        player.flush_dispel()?;
+    }
+    Ok(())
+}
+
 /// 594965 每次成功使用只抽一次。5AA900 的清除不走有等级上限的普通解药。
 pub fn select_stats(
     actor: &mut CharacterRuntime,

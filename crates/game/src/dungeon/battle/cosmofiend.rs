@@ -33,6 +33,8 @@ impl Monster {
     pub(super) fn init_cosmofiend_feedback(&mut self) {
         if Kind::from_index(self.info.monster_index).is_some() {
             self.native.sounds.push("HM_LAUGH");
+            // 8717FD、8718CD、871F14 只处理自身登记。独立于视野首次发现时的 15%。
+            self.request_speech(25, None, false);
         }
     }
 

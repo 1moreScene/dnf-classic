@@ -8,17 +8,6 @@ use dnf_protocol::town::{
 };
 use crate::db::Connection;
 
-/// 角色删除时同时删除记录，重复完成同一模块只保留一次。
-pub(super) fn schema(db: &Connection) -> Result<()> {
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS character_tutorial_modules(
-            character_id INTEGER NOT NULL REFERENCES characters(character_id) ON DELETE CASCADE,
-            module INTEGER NOT NULL CHECK(module BETWEEN 0 AND 65),
-            PRIMARY KEY(character_id,module));",
-    )?;
-    Ok(())
-}
-
 /// 新角色保留创建时的零值，只有该角色本次选角可启动教学。
 pub(super) fn pending(db: &Connection, id: i64) -> Result<bool> {
     Ok(db.query_row(
@@ -43,7 +32,7 @@ pub(super) fn finish(db: &Connection, id: i64) -> Result<()> {
         [id],
     )?;
     for module in [30,31] {
-        db.execute("INSERT OR IGNORE INTO character_tutorial_modules VALUES(?1,?2)",crate::db::params![id,module])?;
+        db.insert_if_absent("INSERT INTO character_tutorial_modules VALUES(?1,?2)",crate::db::params![id,module])?;
     }
     Ok(())
 }
@@ -92,8 +81,8 @@ impl Session {
                 && self.in_tutorial()
                 && (flag.module == 30 || self.room_ready(store));
             if valid && flag.module == 30 {
-                store.database.execute(
-                    "INSERT OR IGNORE INTO character_tutorial_modules VALUES(?1,30)",
+                store.database.insert_if_absent(
+                    "INSERT INTO character_tutorial_modules VALUES(?1,30)",
                     [owner.id],
                 )?;
             } else if valid {
@@ -119,9 +108,8 @@ impl Session {
         }
         let id = owner.id;
         let tx = store.database.unchecked_transaction()?;
-        let first = tx.execute(
-            "INSERT INTO character_tutorial_modules(character_id,module) VALUES(?1,?2)
-             ON CONFLICT(character_id,module) DO NOTHING",
+        let first = tx.insert_if_absent(
+            "INSERT INTO character_tutorial_modules(character_id,module) VALUES(?1,?2)",
             crate::db::params![owner.id, flag.module],
         )?;
         if first == 0 || !flag.request_reward {

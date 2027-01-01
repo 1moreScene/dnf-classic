@@ -1,6 +1,9 @@
 //! 移动端双圈摇杆与动作键。窗口和离屏回放都把触点投影到 480 行画布后再分派。
 mod art;
 mod context;
+mod creature;
+mod creature_ring;
+pub(crate) use creature::CreatureKey;
 mod hints;
 pub(crate) use art::decode;
 mod editor;
@@ -45,6 +48,12 @@ pub(crate) enum Mode {
     Waiting,
     Reserve(u8),
     Battle(u8),
+    /// 战场待机时只保留编辑布局的入口，不画、不捕获任何游戏按键。
+    Idle,
+    /// 休战只接受方向和拾取，不能把技能环的触点带到下一波。
+    Pickup(u8),
+    /// 付币自救必须从阵亡确认后的新触点开始，抬手才确认。
+    Revive(u8),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -66,12 +75,12 @@ impl Layout {
         }
     }
 
-    /// 等待室只允许跳跃，擂台替补只保留报名用的职业普攻键。
+    /// 非战斗阶段只显示当前能用的键。拾取、预约和自救沿用职业普攻图标。
     fn icon(self, i: usize) -> Option<u8> {
         match self.mode {
             Mode::Battle(_) if !self.buff_visible && ACTIONS[i] == LogicalKey::Buff => None,
             Mode::Battle(job) => Some([job, 6, 7, 8][i]),
-            Mode::Reserve(job) if i == 0 => Some(job),
+            Mode::Reserve(job) | Mode::Pickup(job) | Mode::Revive(job) if i == 0 => Some(job),
             Mode::Waiting if i == 1 => Some(6),
             _ => None,
         }
@@ -97,6 +106,7 @@ pub(crate) struct Pad {
     pub(crate) settings: Settings,
     pub(crate) rings: ring::Rings,
     context: context::Context,
+    creature: Option<creature::Button>,
     editor: Option<Editor>,
     geo: Geometry,
     // 跨画幅自动避让只在布局变化时求解，战斗采样和叠层绘制复用结果。
@@ -122,6 +132,7 @@ impl Pad {
         if self.layout != next {
             self.rings.clear();
             self.context = Default::default();
+            self.creature = None;
             self.layout = next;
             self.blocked = false;
             self.stick = None;
@@ -139,10 +150,18 @@ impl Pad {
         }
         self.project_controls(scene);
         let next = mode.map(|m| {
-            Layout::placed(
-                if self.editing() { Mode::Battle(job) } else { m },
-                &self.geo,
-            )
+            let mode = if self.editing() {
+                Mode::Battle(job)
+            } else if matches!(m, Mode::Revive(_)) && !scene.touch_war.as_ref()
+                .and_then(|war| war.revival)
+                .is_some_and(|r| Scene::touch_circle_clear(self.geo.circles[1], r))
+            {
+                // 自定义普攻键挡住本人报价时只保留直接点框，不能用没有报价的空白区发起购买。
+                Mode::Idle
+            } else {
+                m
+            };
+            Layout::placed(mode, &self.geo)
         });
         self.sync(scene, next, blocked || self.editing());
     }
@@ -156,6 +175,7 @@ impl Pad {
             } else {
                 let before = self.geo;
                 self.geo.fit();
+                self.creature = None;
                 self.context.reset_commands();
                 self.fitted = Some((before, self.geo));
             }
@@ -166,7 +186,7 @@ impl Pad {
     pub(crate) fn reserve_status_space(&mut self, scene: &mut Scene) {
         if scene.touch_controls
             && (!scene.touch_statuses.is_empty() || !scene.touch_counted_gauges.is_empty()
-                || !scene.touch_skill_groups.is_empty())
+                || !scene.touch_skill_groups.is_empty() || scene.touch_war.is_some())
         {
             self.project_controls(scene);
             scene.touch_status_controls.extend(
@@ -179,6 +199,9 @@ impl Pad {
                 );
                 if let Some(prompt) = &self.context.recovery {
                     scene.touch_status_controls.push(prompt.circle);
+                }
+                if let Some(button) = self.creature {
+                    scene.touch_status_controls.push(button.circle);
                 }
             }
         }
@@ -218,6 +241,9 @@ impl Pad {
         self.blocked = blocked;
         self.rings.restrict(blocked, &covered);
         self.context.restrict(blocked, &covered);
+        if let Some(button) = &mut self.creature {
+            button.restrict(blocked, &covered);
+        }
         if self.stick.is_some() && (blocked || covered(self.stick_start)) {
             self.stick = None;
             self.town_tap = None;
@@ -294,8 +320,11 @@ impl Pad {
         let Some(layout) = self.layout else {
             return false;
         };
-        if matches!(layout.mode, Mode::Reserve(_)) {
-            // 预约由松开触发。拖出、系统取消及换人均作废，不能进入普攻连按或后跳手势。
+        if layout.mode == Mode::Idle {
+            return false;
+        }
+        if matches!(layout.mode, Mode::Reserve(_) | Mode::Revive(_)) {
+            // 预约和付币由松开触发。拖出、系统取消及换人均作废，不进入连按或后跳手势。
             let inside = point.is_some_and(|p| hit(p, layout.buttons[0], self.geo.size(1)));
             if self.buttons[0] == Some(id) {
                 if !inside || matches!(phase, TouchPhase::Ended | TouchPhase::Cancelled) {
@@ -314,7 +343,8 @@ impl Pad {
             return false;
         }
         if matches!(layout.mode, Mode::Battle(_))
-            && (self.context.event(id, phase, point) || self.rings.event(id, phase, point)) {
+            && (self.creature.as_mut().is_some_and(|button| button.event(id, phase, point))
+                || self.context.event(id, phase, point) || self.rings.event(id, phase, point)) {
             return true;
         }
         if self.stick == Some(id) {
@@ -371,6 +401,12 @@ impl Pad {
         false
     }
 
+    /// 地下城死亡时只消费新按下的普攻触点，长按穿过死亡通知不能替玩家扣币。
+    pub(crate) fn take_revival_attack(&mut self) -> bool {
+        self.layout.is_some_and(|l| matches!(l.mode, Mode::Battle(_) | Mode::Revive(_)))
+            && std::mem::take(&mut self.taps[0])
+    }
+
     /// 预约走独立的单次命令，采样设备不能把待战触点当成按住普攻。
     pub(crate) fn take_request_fight(&mut self) -> bool {
         self.layout.is_some_and(|l| matches!(l.mode, Mode::Reserve(_)))
@@ -379,12 +415,13 @@ impl Pad {
 
     /// 同时保留长按和一帧内的短按；取消事件不产生按下沿。
     pub fn sample(&mut self) -> Input {
-        if self.layout.is_some_and(|l| matches!(l.mode, Mode::Reserve(_))) {
+        if self.layout.is_some_and(|l| matches!(l.mode, Mode::Reserve(_) | Mode::Revive(_))) {
             return Input::default();
         }
         let pending = std::mem::take(&mut self.taps);
         let (shortcuts, pressed_shortcuts) = self.rings.sample();
         let mut input = Input {
+            creature: self.creature.as_mut().is_some_and(creature::Button::sample),
             shortcuts,
             pressed_shortcuts,
             stick: self
@@ -399,7 +436,7 @@ impl Pad {
 
     /// 页面每帧只复制按键快照，图像只在首次显示时解码。
     pub fn overlay(&mut self) -> Result<Option<Overlay>> {
-        let Some(layout) = self.layout else {
+        let Some(layout) = self.layout.filter(|l| l.mode != Mode::Idle) else {
             return Ok(None);
         };
         if self.art.is_none() {
@@ -407,6 +444,7 @@ impl Pad {
         }
         Ok(Some(Overlay {
             layout,
+            creature: self.creature,
             context: self.context.clone(),
             art: self.art.as_ref().unwrap().clone(),
             geo: self.geo,
@@ -427,12 +465,13 @@ impl Pad {
 
     /// 自动化只记录控件逻辑状态，不保留设备触点编号。
     pub fn inspect(&self) -> Option<serde_json::Value> {
-        let l = self.layout?;
+        let l = self.layout.filter(|l| l.mode != Mode::Idle)?;
         let button = |i| l.icon(i).map(|_| l.buttons[i]);
         Some(serde_json::json!({
             "center":l.center,"attack":button(0),"jump":button(1),"skill":button(2),
             "buff":button(3),"buff_pressed":self.buttons[3].is_some(),"blocked":self.blocked,
             "context":self.context.inspect(),
+            "creature":self.creature.map(|button|button.circle),
             "rings":self.rings.inspect(false),"singles":self.rings.inspect(true),"haptic":self.pulses,
             "settings":self.profile(),"editing":self.edit_report(),"circles":self.geo.circles,
             "pressed":&self.buttons.map(|o|o.is_some())[..3],"job":l.icon(0),
@@ -444,6 +483,7 @@ impl Pad {
 
 pub(crate) struct Overlay {
     layout: Layout,
+    creature: Option<creature::Button>,
     context: context::Context,
     art: Rc<art::Art>,
     geo: Geometry,
@@ -455,6 +495,7 @@ pub(crate) struct Overlay {
 
 #[derive(Default)]
 pub(crate) struct Input {
+    creature: bool,
     context: (Option<i32>, bool),
     command: Option<dnf_game::jobs::player::ContextCommand>,
     pub stick: Option<StickDirection>,
@@ -467,7 +508,7 @@ impl Input {
     /// 借用既有第二输入设备及玩家当前键位，触屏松开不改动真实键盘的扫描码。
     pub fn bind(&mut self, ctx: &mut BindingInputContext, bindings: &CharacterInputBindings) {
         let pressed = std::mem::take(&mut self.pressed_shortcuts);
-        if (self.stick.is_none() && !self.buttons.contains(&true) && self.shortcuts == 0)
+        if (self.stick.is_none() && !self.buttons.contains(&true) && self.shortcuts == 0 && !self.creature)
             || !ctx.primary.window_active
         {
             ctx.secondary = None;
@@ -481,6 +522,9 @@ impl Input {
                 device.set_key(binding.key, true);
             }
         };
+        if self.creature {
+            press(LogicalKey::Creature);
+        }
         for (down, action) in self.buttons.into_iter().zip(ACTIONS) {
             if down {
                 press(action);

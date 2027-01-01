@@ -106,17 +106,31 @@ fn grozni_natural_melee() -> Result<()> {
     anyhow::bail!("61328 未进入近身挥击，选招 {trace:?}")
 }
 
-/// Event.ai 的条件是 0 至 100 的抽样值不大于 30。每个种子在独立房间只用一次拔刀斩。
+/// 保留原两组种子并覆盖自然成功和失败。思考与事件共用随机流，按通知当帧的样本核对原脚本。
 #[test]
 fn grozni_natural_cube() -> Result<()> {
-    // 7ACB80 先给上下文取数，Event.ai 再抽取余数。6000 毫秒时两组分别为 48 和 5。
-    assert!(!cube_trial(17)?, "对照组不应选中震击");
-    assert!(cube_trial(26)?, "无色事件未发动震击");
+    let mut outcomes = BTreeSet::new();
+    for seed in [17, 26, 4, 19] {
+        let (roll, created) = cube_trial(seed, None)?;
+        assert_eq!(created, roll <= 30, "初始种子 {seed}，事件取值 {roll}");
+        outcomes.insert(created);
+    }
+    assert_eq!(outcomes, BTreeSet::from([false, true]));
+    Ok(())
+}
+
+/// 只固定技能通知之后的随机输入。复核历史样本 48、5 和分支两侧 30、31，仍由实际脚本出招。
+#[test]
+fn grozni_cube_event_boundary() -> Result<()> {
+    for (seed, roll) in [(38, 48), (64, 5), (337, 30), (25, 31)] {
+        assert_eq!(cube_trial(26, Some(seed))?, (roll, roll <= 30));
+    }
     Ok(())
 }
 
 /// 由技能使用通知读取 MomentarySlash.skl 的消耗，执行敌我检查、事件树抽样、震击和第 4 帧创建。
-fn cube_trial(seed: u32) -> Result<bool> {
+fn cube_trial(seed: u32, event_seed: Option<u32>) -> Result<(u32, bool)> {
+    let mut roll = None;
     let (pvf, room, mut battle) = room(61, 11217, &[3], 0)?;
     assert_eq!(battle.monsters[0].info.monster_index, 61328);
     let mut player = target(pvf, &mut battle)?;
@@ -134,13 +148,22 @@ fn cube_trial(seed: u32) -> Result<bool> {
                 run_skill_hooks: false,
             })?;
             assert_eq!(player.cube_events.get_mut().as_slice(), &[(1, false)]);
+            if let Some(seed) = event_seed {
+                player.runtime.damage.random.borrow_mut().seed = seed;
+            }
+            // 7ACB80 → 545770 先取上下文的随机数。复制发生器读取下一次 get random(0,100)，
+            // 不推进战斗的随机流，也不改攻击状态、冷却、AI 返回值或技能通知。
+            let mut preview = *player.runtime.damage.random.borrow();
+            preview.next_value();
+            roll = Some(preview.next_value() % 100);
+            eprintln!("61328 房间种子 {seed}，事件种子 {event_seed:?}，事件取值 {roll:?}");
         }
         step(&mut battle, &room, &mut player, now, [90, 0], &mut trace)?;
         if now == 6000 {
             assert!(player.cube_events.get_mut().is_empty());
             if trace.last() != Some(&1) {
                 eprintln!("61328 种子 {seed} 无色事件未选震击");
-                return Ok(false);
+                return Ok((roll.unwrap(), false));
             }
         }
         if battle.monsters[0]
@@ -151,7 +174,7 @@ fn cube_trial(seed: u32) -> Result<bool> {
         {
             assert!(now > 6000 && trace.contains(&1), "{trace:?}");
             eprintln!("61328 种子 {seed} 无色事件 1 次，{now}ms 产生 8026");
-            return Ok(true);
+            return Ok((roll.unwrap(), true));
         }
     }
     anyhow::bail!("61328 无色事件后未产生 8026，选招 {trace:?}")

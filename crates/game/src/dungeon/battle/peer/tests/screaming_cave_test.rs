@@ -203,8 +203,15 @@ fn screaming_cave_third() -> Result<()> {
     let mut effects = std::collections::BTreeSet::new();
     let mut storms = 0;
     let mut blocked = false;
+    // 7AC930 先按旧目标算落点。哈迪出场后的第一帧才选定目标和模式，
+    // 56112 的 [destination change term] 为 1000，下一次算落点才能进入 move.act。
+    const HARDY_READY: i32 = 34240;
+    const FIRST_TURN: i32 = HARDY_READY + 20;
+    const FIRST_CHASE: i32 = FIRST_TURN + 1000;
+    // 方向提交在本帧 ACT 更新之后，下一帧才派发 move.act 的 [ON SET ACTION]。
+    const FIRST_STORMS: i32 = FIRST_CHASE + 20;
     for now in (0..=47000).step_by(20) {
-        for (i, time) in [(1, 4000), (3, 18000), (0, 35000)] {
+        for (i, time) in [(1, 4000), (3, 18000), (0, FIRST_STORMS + 20)] {
             if now == time {
                 let m = &mut battle.monsters[i];
                 m.apply_damage(
@@ -237,7 +244,7 @@ fn screaming_cave_third() -> Result<()> {
                 .unwrap()
                 .confirm_death()?;
         }
-        for (i, time) in [(1, 3100), (3, 17100), (0, 34240)] {
+        for (i, time) in [(1, 3100), (3, 17100), (0, HARDY_READY)] {
             if now == time - 20 {
                 assert_eq!(battle.monsters[i].state, State::ComeIn);
             }
@@ -251,6 +258,18 @@ fn screaming_cave_third() -> Result<()> {
             .iter()
             .filter(|m| m.hp > 0 && m.info.monster_index == 61148)
             .count();
+        if now == FIRST_TURN {
+            assert_eq!(battle.monsters[0].next_destination, FIRST_CHASE);
+            assert_eq!(battle.monsters[0].destination_mode, Some(0));
+        }
+        if now == FIRST_CHASE {
+            assert_eq!(battle.monsters[0].state, State::Moving);
+        }
+        if now < FIRST_STORMS {
+            assert_eq!(live, 0, "{now}");
+        } else if now == FIRST_STORMS {
+            assert_eq!(live, 9, "{now}");
+        }
         storms = storms.max(live);
         blocked |= reports.len() == 4 && live > 0 && !battle.open();
     }

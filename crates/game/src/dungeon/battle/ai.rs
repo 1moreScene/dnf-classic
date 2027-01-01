@@ -1,4 +1,4 @@
-//! 7AC930 的动作判定由控制者执行，返回的是脚本攻击序号，副本只接受状态包。
+//! 7AC930 在各席更新脚本目标和决策，7AC448 只允许控制者提交攻击。
 use dnf_pvf::equipment::change_status as stat;
 use crate::global::object::{GetDirection, GetState, getJob};
 use super::*;
@@ -68,12 +68,14 @@ pub(super) struct Action {
     tree: Arc<Decision>,
     event: Option<Arc<Decision>>,
     destination: Option<Arc<Decision>>,
-    destination_term: i32,
+    pub(super) destination_term: i32,
+    pub(super) targeting: dnf_pvf::monster::ai::character::Targeting,
+    pub(super) change_target: bool,
     keep_distance: i32,
     keep_range: Option<[i32; 4]>,
     vision: i32,
     back_vision: i32,
-    term: i32,
+    pub(super) term: i32,
     probability: i32,
     movement: [i32; 2],
 }
@@ -113,7 +115,12 @@ impl Action {
             .last("[keep range distance with target]")
             .map(|d| d.numbers())
             .transpose()?;
+        let targeting = dnf_pvf::monster::ai::character::Targeting::for_monster(doc)?;
+        // 4D7420 默认 +250 为 1。9039DB 按原值写入，零才锁住已选目标。
+        let change_target = doc.last("[no change target]").map(|d| d.integer(0)).transpose()?.unwrap_or(1) != 0;
         Ok(tree.map(|tree| Self {
+            targeting,
+            change_target,
             keep_range,
             tree,
             event,
@@ -208,17 +215,39 @@ impl Monster {
         }
     }
 
-    /// 50E5BF…50E685 的计时器供事件、周期思考共用。
-    fn refresh_cooltimes(&mut self, now: i32) {
-        let reduction=self.summoner_cooldown(now);
+    /// 7ADA1E 先运行周期树，7ADB0E 才进入 50D820 的冷却更新。事件与思考只查询已经写回的开关。
+    pub(super) fn advance_script_cooltimes(&mut self, now: i32) {
+        if self.data.action.is_none() || self.hp <= 0 || self.state == State::ComeIn {
+            return;
+        }
+        let reduction = self.summoner_cooldown(now);
         // 5A7812 读取未修正的技能间隔乘 0.8。保留计时起点，离开范围立即恢复。
-        let flit=self.info.monster_index==60030 && self.aura_changes.iter().any(|v|v.kind==stat::EXTRA_SPEED_RATE && v.percent && v.value==20.);
-        for (timer, skill) in self.attack_timers.iter_mut().zip(&self.data.skills) {
-            let base=if flit {(f64::from(skill.cooltime)*0.8) as i32}else{skill.cooltime};
-            timer.ready(super::summoner_support::cooltime(base,reduction), now);
+        let flit = self.info.monster_index == 60030
+            && self.aura_changes.iter().any(|v| {
+                v.kind == stat::EXTRA_SPEED_RATE && v.percent && v.value == 20.
+            });
+        for (i, (timer, skill)) in self.attack_timers.iter_mut().zip(&self.data.skills).enumerate() {
+            let base = if flit {
+                (f64::from(skill.cooltime) * 0.8) as i32
+            } else {
+                skill.cooltime
+            };
+            let cooltime = super::summoner_support::cooltime(base, reduction);
+            timer.ready(cooltime, now);
+            // 50E58F…50E685 在本次恢复后仍处于状态 8 时重新查计时标志，未到期的槽不会重启。
+            if self.state == State::Attack(i) {
+                timer.start(cooltime, now);
+            }
+        }
+    }
+
+    /// 派生骑士的血量和踩地许可在脚本读取前单独写入，不推进公共冷却。
+    fn refresh_knight_gates(&mut self, now: i32) {
+        if self.data.knight.is_none() {
+            return;
         }
         for i in 0..self.data.skills.len() {
-            if let Some(enabled)=self.knight_attack_enabled(self.data.skills[i].index,now){
+            if let Some(enabled) = self.knight_attack_enabled(self.data.skills[i].index, now) {
                 self.attack_timers[i].set_enabled(enabled);
             }
         }
@@ -242,15 +271,35 @@ impl Monster {
         if self.huntress_trying() && matches!(event, Event::Attack(false)) {
             self.huntress_hit(p,now)?;
         }
-        if matches!(event, Event::Attack(false)) && let Some(exec) = &mut self.proc_action {
-            exec.hit = r.network_identity.map(crate::action::Key::Character);
+        if matches!(event, Event::Attack(_)) {
+            let hit = r.network_identity.map(crate::action::Key::Character);
+            if let (Some(exec), Some(key)) = (&mut self.act_movement, hit) {
+                exec.state.grabbable.insert(key, crate::character::grab::Grab::eligible(r));
+            }
+            self.body_act_contact(hit, now);
         }
-        if matches!(event, Event::Attack(false))
-            && let Some(exec) = &mut self.act_movement
-        {
-            exec.hit = r.network_identity.map(crate::action::Key::Character);
-            if let Some(key)=exec.hit {exec.state.grabbable.insert(key,crate::character::grab::Grab::eligible(r));}
+        self.actor_ai_event(p, event, now)
+    }
+
+    /// 4F953F 和 4F9554 只向实际碰撞源的两个 ACT 投递。STUCK 跳过 +290，仍进入 AE5820。
+    pub(super) fn body_act_contact(&mut self, hit: Option<crate::action::Key>, now: i32) {
+        if let Some(exec) = &mut self.proc_action {
+            exec.hit = hit;
         }
+        if let Some(exec) = &mut self.act_movement {
+            exec.hit = hit;
+        }
+        self.action_trigger(crate::action::Event::AttackSuccess, now);
+    }
+
+    /// 54631D 的 AI 变量与 ACT 触发器分离。物件自身已经处理接触，不能再触发创建者的动作。
+    pub(super) fn actor_ai_event(
+        &mut self,
+        p: &PlayerCharacter,
+        event: Event,
+        now: i32,
+    ) -> Result<()> {
+        let r = &p.runtime;
         let mut clock = r.damage.clock;
         self.hit_event(
             r.position(),
@@ -286,12 +335,11 @@ impl Monster {
             if self.huntress_scream && matches!(self.state,State::Attack(i) if self.data.skills[i].index==3) {
                 self.huntress_scream=false;
             }
-            self.action_trigger(crate::action::Event::AttackSuccess, now);
         }
         if self.state == State::ComeIn || self.hp <= 0 || self.data.action.as_ref().is_none_or(|a| a.event.is_none()) {
             return Ok(false);
         }
-        self.refresh_cooltimes(now);
+        self.refresh_knight_gates(now);
         let action = self.data.action.as_ref().unwrap();
         let tree = action.event.as_ref().unwrap();
         let env = self.ai_context(target, target_state, random());
@@ -345,29 +393,35 @@ impl Monster {
         true
     }
 
-    /// 7AC941、7AC9A8 先消费两个独立间隔。非站立时不计算落点，也不运行攻击树。
-    pub(super) fn advance_busy_ai_clocks(&mut self, now: i32) {
-        if let Some(action) = &self.data.action {
-            Self::take_interval(&mut self.next_destination, action.destination_term, now);
-            Self::take_interval(&mut self.next_think, action.term, now);
-        }
-    }
-
-    /// 7AC9D1 仅在可行动的思考帧执行攻击树，7AC9F7 在求出返回值后才取随机数。
+    /// 隔离决策回放直接提供目标和查询结果，仍遵守 545A20 的思考间隔。
+    #[cfg(test)]
     pub(super) fn decide_attack(
         &mut self,
         target: [i32; 3],
         target_state: i32,
         now: i32,
+        random: impl FnMut() -> u32,
+        query: impl FnMut(&Monster, Query) -> i32,
+    ) -> Option<usize> {
+        let term = self.data.action.as_ref()?.term;
+        if !Self::take_interval(&mut self.next_think, term, now) {
+            return None;
+        }
+        self.evaluate_script_action(target, target_state, now, true, random, query)
+    }
+
+    /// 7AC9D1 仅在可行动的思考帧执行攻击树，7AC9F7 在求出返回值后才取随机数。
+    fn evaluate_script_action(
+        &mut self,
+        target: [i32; 3],
+        target_state: i32,
+        now: i32,
+        controller: bool,
         mut random: impl FnMut() -> u32,
         mut query: impl FnMut(&Monster, Query) -> i32,
     ) -> Option<usize> {
-        let action = self.data.action.as_ref()?;
-        if !Self::take_interval(&mut self.next_think, action.term, now) {
-            return None;
-        }
         let env = self.ai_context(target, target_state, random());
-        self.refresh_cooltimes(now);
+        self.refresh_knight_gates(now);
         let action = self.data.action.as_ref()?;
         let index = action
             .tree
@@ -386,6 +440,7 @@ impl Monster {
         // 7AC430 以入场计时器 +302C 限制最早攻击。概率比较以有符号整数执行。
         let selected = if random() as i32 % 100 < action.probability
             && now.wrapping_sub(self.created) >= 2000
+            && controller
         {
             usize::try_from(index).ok().and_then(|id| self.data.attack_slot(id))
         } else {
@@ -429,30 +484,60 @@ impl Monster {
         None
     }
 
-    /// 7AC9EE 前的目标搜索允许空结果。5458E9 仍提供状态 −1，友军计数和落点选择照常执行。
+    /// 7AC930 先用旧目标计算落点，再处理空目标和思考重选，最后检查命令时长。
     pub(super) fn script_turn(
         &mut self,
-        target: Option<([i32; 3], i32, bool, i32)>,
+        player: &mut PlayerCharacter,
+        party: &PartyFrame<'_>,
+        apcs: &[Apc],
         map: &CNRDMap,
-        dt: i32,
         now: i32,
-        mut random: impl FnMut() -> u32,
     ) -> Result<()> {
-        let destination = self.destination(
-            target.map(|(pos, width, right, _)| (pos, width, right)), map, now, &mut random,
-        );
-        let walk = if target.is_none() && self.destination_mode.is_none() {
-            self.pending_walk(now).unwrap_or(Walk::Direction([0; 2]))
-        } else {
-            self.tracking_walk(map, destination, now, &mut random)
-        };
-        let (pos, state) = target.map_or(([0; 3], -1), |(pos, _, _, state)| (pos, state));
-        if let Some(slot) = self.decide_attack(pos, state, now, random, |m, q| m.query(q, pos)) {
-            self.switch(State::Attack(slot), now)?;
-            #[cfg(test)]
-            self.record_selected_attack(slot);
-            return Ok(());
+        let Some(action) = &self.data.action else { return Ok(()) };
+        let (term, destination_term) = (action.term, action.destination_term);
+        let standing = matches!(self.state, State::Waiting | State::Moving);
+        let old = self.script_target();
+        if standing && now.wrapping_sub(self.next_destination) >= 0 {
+            let target = self.script_actor(player, party, apcs)
+                .map(|t| (t.position(), t.width(), t.right()));
+            self.destination(target, map, now, || player.runtime.damage.random_value());
+        } else if !standing {
+            Self::take_interval(&mut self.next_destination, destination_term, now);
         }
+        // 7AC995 即使受击、攻击或由远端控制也执行。与 7AC9DB 同帧时保留两次赋值。
+        if old.is_none() {
+            self.search_script_target(player, party, apcs)?;
+        }
+        if Self::take_interval(&mut self.next_think, term, now) && standing {
+            self.search_script_target(player, party, apcs)?;
+            // 5458E9 空目标仍提供状态 −1，允许依赖自身和同伴的攻击与落点树。
+            let (pos, state) = self.script_actor(player, party, apcs)
+                .map_or(([0; 3], -1), |t| (t.position(), t.state()));
+            if let Some(slot) = self.evaluate_script_action(
+                pos, state, now, party.controller,
+                || player.runtime.damage.random_value(), |m, q| m.query(q, pos),
+            ) {
+                self.switch(State::Attack(slot), now)?;
+                #[cfg(test)]
+                self.record_selected_attack(slot);
+            }
+        }
+        self.command_focus(now);
+        if self.script_target() != old {
+            player.objects.update_ai_target(crate::action::Key::Monster(self.identity()), self.script_target());
+        }
+        Ok(())
+    }
+
+    /// 7ABC24 计算失败时不下达新目的地，已提交的方向仍由 501C80 管理。
+    pub(super) fn script_walk(
+        &mut self, map: &CNRDMap, dt: i32, now: i32, random: impl FnMut() -> u32,
+    ) -> Result<()> {
+        let walk = if self.route.has_destination() || self.control.heading.is_some() {
+            self.tracking_walk(map, self.route.destination(self.position()), now, random)
+        } else {
+            Walk::Direction([0; 2])
+        };
         self.move_to(map, walk, dt, now)
     }
 
@@ -469,11 +554,8 @@ impl Monster {
             return fallback;
         };
         if Self::take_interval(&mut self.next_destination, action.destination_term, now) {
-            // 7ABC76 → 5010A0 重新登记起点和落点，方向命令独立于槽 1 的下一次思考。
-            self.control.heading = None;
-            let Some(mode) = self.destination_mode else {
-                return fallback;
-            };
+            // 547272 初始化为 14。547BAA 有目标时提交自身位置，槽 1 在本帧稍后才选择模式。
+            let mode = self.destination_mode.unwrap_or(14);
             let foot = self.footprint();
             self.route.calculate(
                 mode,
@@ -491,12 +573,12 @@ impl Monster {
                 &mut false,
                 random,
             );
+            if self.route.has_destination() {
+                // 7ABC76 → 5010A0 仅在落点有效时重新登记方向。
+                self.control.heading = None;
+            }
         }
-        if self.destination_mode.is_none() {
-            fallback
-        } else {
-            self.route.destination(self.position())
-        }
+        self.route.destination(self.position())
     }
 }
 

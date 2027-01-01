@@ -1,6 +1,6 @@
 //! 公共角色外观组合：从角色档案、服务端装备行、LAY 和 ANI 创建有序的独立播放实例。
 use dnf_game::jobs::constants::job;
-use dnf_game::global::animation::{CreateAnimation, ProcAnimation};
+pub(crate) mod title;
 use crate::{
     assets::{Assets, normalize},
     scene::Scene,
@@ -46,7 +46,6 @@ pub(crate) enum PlayerLabel {
     Apc(i32),
     Level(i32),
     Team(i32, u8),
-    Rank(i32),
 }
 
 /// 56BF90 和 +1D0 共用于酒馆与战斗。不从能否受击推断阵营，倒计时和复活保护时也有组号。
@@ -151,18 +150,23 @@ pub(crate) fn draw_player_name(
     font: &mut crate::font::Font,
     prefix: &str,
     [x, head_y]: [i32; 2],
-    name: &str,
+    actor: u16,
+    character: &Character,
     label: PlayerLabel,
     in_party: bool,
-) -> Result<()> {
+) -> Result<i32> {
     use crate::layout;
 
-    let (level, rank) = match label {
-        PlayerLabel::Level(value) | PlayerLabel::Team(value, _) | PlayerLabel::Apc(value) => (format!("Lv.{value}"), None),
-        PlayerLabel::Rank(grade) => (
-            String::new(),
-            Some(assets.sprite("interface/pvp_ranksmall.img", grade)?),
-        ),
+    let name = &character.name;
+    let player = !matches!(label, PlayerLabel::Apc(_));
+    let space = title::draw(scene, assets, player.then_some(actor), character, prefix, [x, head_y])?;
+    let grade = i32::from(character.pvp_grade);
+    let (level, rank) = if assets.show_rank && player {
+        assets.mount_rank_images()?;
+        (String::new(), Some(assets.sprite("interface/pvp_ranksmall.img", grade)?))
+    } else {
+        let (PlayerLabel::Level(value) | PlayerLabel::Team(value, _) | PlayerLabel::Apc(value)) = label;
+        (format!("Lv.{value}"), None)
     };
     let level_width = if let Some(rank) = &rank {
         rank.width as i32 + rank.trim[0]
@@ -188,7 +192,7 @@ pub(crate) fn draw_player_name(
             _ => [255; 4],
         },
     };
-    if let PlayerLabel::Rank(grade) = label {
+    if rank.is_some() {
         // 4B5BF4 与 4B5D84 共用基准，段位比姓名上移三像素。
         let pos = [start[0], start[1] - 3];
         layout::additive_image(
@@ -227,7 +231,49 @@ pub(crate) fn draw_player_name(
         [start[0] + level_width + 3, start[1]],
         style,
     )?;
-    Ok(())
+    // 4B58CC、4B5DDB..4B6072。段位模式下另起一行，文字在姓名上方 17 像素。
+    // D245DC/D245D8 是左右方括号。项目只启用排名勋章，不下载公会图案。
+    if rank.is_some()
+        && !assets.title_overrides.on_air // 4B5DFC..4B5E03 在转播频道跳过整行。
+        && let Some(guild) = assets.title_overrides.guild(actor)
+        && !guild.name.is_empty()
+    {
+        let label = format!("[{}]", guild.name);
+        let text_width = font.width(&label)?;
+        let medal = assets.title_overrides.guild_rank_frame(guild.id);
+        // 4B5F32..4B5FA2 申请中与已加入同一势力的名字颜色相同，角色名保留原队伍颜色。
+        let mut guild_style = style;
+        guild_style.rgba = match guild.power {
+            1 | 3 => 0xff3232ff_u32.to_le_bytes(),
+            2 | 4 => 0xffedd568_u32.to_le_bytes(),
+            _ => style.rgba,
+        };
+        // 4B5E40 取纹理 +1C 的裁切宽度。4B5F72 整行居中，勋章比文字高一像素。
+        let left = if let Some(frame) = medal {
+            const IMAGE: &str = "interface/guild_rank.img";
+            for manifest in assets.missing_manifests(&[&["guild-rank-resources.json"]]) {
+                assets.mount(manifest)?;
+            }
+            let advance = assets.sprite(IMAGE, frame)?.width as i32 + 3;
+            let left = x - (text_width + advance) / 2;
+            layout::image(
+                scene, assets, &format!("{prefix}-guild-rank"), IMAGE, frame, [left, start[1] - 18],
+            )?;
+            left + advance
+        } else {
+            x - text_width / 2
+        };
+        layout::styled_text(
+            scene,
+            assets,
+            font,
+            &format!("{prefix}-guild"),
+            &label,
+            [left, start[1] - 17],
+            guild_style,
+        )?;
+    }
+    Ok(space)
 }
 
 /// 同一角色的武器和转职装备各自保留颜色、持续时间与去重键。
@@ -254,7 +300,6 @@ pub struct AppearanceMotion {
     pub(crate) weapon_layers: Vec<usize>,
     pub(crate) weapon_priorities: Vec<i32>,
     pub(crate) spectra: Vec<SpectrumLayer>,
-    title: Option<(String, [i32; 2])>,
     // 保留不含皮肤变化参数的主体动作路径，换装时仍能找到同一个动作。
     timing_path: String,
 }
@@ -304,78 +349,8 @@ impl AppearanceMotion {
             weapon_layers: Vec::new(),
             weapon_priorities: Vec::new(),
             spectra: Vec::new(),
-            title: None,
             timing_path: layers[0].clone(),
         }
-    }
-    /// 466400、45E540 和 4C6E60 按称号目录取第一项。首图不可用时不影响角色其他层。
-    fn title_clip(
-        assets: &mut Assets,
-        item: &dnf_pvf::equipment::Equipment,
-    ) -> Result<Option<(String, [i32; 2])>> {
-        let Some(name) = item
-            .parameters
-            .as_ref()
-            .and_then(|p| p.custom_animation.first())
-            .filter(|n| !n.is_empty())
-        else {
-            return Ok(None);
-        };
-        let path = dnf_pvf::passive_object::relative(&item.path, name)?;
-        assets.mount("equipment-title-resources.json")?;
-        let Ok(clip) = assets.animation(&path) else {
-            return Ok(None);
-        };
-        let Some((image, index)) = clip.frames.first().and_then(|f| f.image.as_ref()) else {
-            return Ok(None);
-        };
-        let Ok(sprite) = assets.sprite(image, *index) else {
-            return Ok(None);
-        };
-        assets.check_title_frames(&path)?;
-        Ok(Some((
-            path,
-            [sprite.width.try_into()?, sprite.height.try_into()?],
-        )))
-    }
-    /// 4B4D9C、4B52D6 用首图尺寸对齐称号，地下城按角色时间更新，城镇继承原播放实例。
-    pub(crate) fn draw_title(
-        &self,
-        scene: &mut Scene,
-        assets: &mut Assets,
-        name: &str,
-        [x, y]: [i32; 2],
-        height: i32,
-        dungeon_time: Option<i32>,
-    ) -> Result<()> {
-        let Some((path, [width, h])) = &self.title else {
-            return Ok(());
-        };
-        if dungeon_time.is_none() && assets.show_rank {
-            return Ok(());
-        }
-        let top = if dungeon_time.is_some() {
-            34 + 26
-        } else {
-            12 + h + 17
-        };
-        let id = scene.add_control(
-            Control::new(
-                format!("{name}-title"),
-                [x - width / 2, y - height - top],
-                Parameters::Animation { path: path.clone() },
-            )?,
-            assets,
-        )?;
-        if let Some(now) = dungeon_time {
-            let mut clock = CreateAnimation(assets.game_animation(path)?, 0)?;
-            clock.seek_elapsed(now, now)?;
-            ProcAnimation(&mut clock, now)?;
-            scene.sync_game_animation(id, &clock, false, 1.)?;
-        } else {
-            scene.use_game_animation(id, assets, false)?;
-        }
-        Ok(())
     }
     /// 主体碰撞由 CHR 动画持有，只给装备层安装附加碰撞。
     pub fn additional_layers(&self) -> impl Iterator<Item = &String> {
@@ -617,11 +592,6 @@ impl AppearanceMotion {
                 }
             }
         }
-        let title = equipped
-            .get(&10)
-            .map(|item| Self::title_clip(assets, item))
-            .transpose()?
-            .flatten();
         let spectrum = equipped
             .get(&9)
             .and_then(|item| item.parameters.as_ref()?.spectrum)
@@ -728,7 +698,6 @@ impl AppearanceMotion {
             first_weapon_layer: weapon_priority.and_then(|p|weapon_layers.iter().copied().find(|&n|priorities[n]==p)),
             weapon_layers,
             weapon_priorities,
-            title,
             spectra,
             layers: paths,
             priorities,

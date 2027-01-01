@@ -183,7 +183,7 @@ impl Cloud {
 }
 
 impl PassiveObject {
-    /// 15 登记的实例控制权独立于所属 Monster 后续换主，调用方不能借 World 的全局标志覆盖它。
+    /// 15 登记的控制权以各实例的归属为准，不能借 World 的全局标志覆盖它。
     pub(crate) fn native_controls(&self) -> bool {
         !self.remote || self.peer_id.is_none()
     }
@@ -236,9 +236,17 @@ impl PassiveObject {
             .is_some_and(|hp| hp > 0)
     }
 
+    /// 4AA360 按直接创建者继承属性。怪物和 MAP 都有无角色归属的物件表，
+    /// 不能仅凭 Key::Passive(None, _) 把怪物投射物派生的爆炸当作地图机关。
+    pub(super) fn monster_object_child(&self) -> bool {
+        matches!(self.master, Some(Key::Passive(None, _)))
+            && self.map_source_level.is_none()
+            && self.inherited_attack.is_some()
+    }
+
     /// 824410、824350 的定点地火、爆炸和植物后继持有自己的 15h 身份。
     pub(crate) fn monster_field_attack(&self) -> bool {
-        self.monster_plant_attack() || (matches!(self.master, Some(Key::Monster(_)))
+        self.monster_plant_attack() || ((matches!(self.master, Some(Key::Monster(_))) || self.monster_object_child())
             && self.peer_id.is_some()
             && matches!(self.definition.class, factory::Class::DangerousGas { .. }
                 | factory::Class::FireExplosion(_) | factory::Class::EarthFire(_)

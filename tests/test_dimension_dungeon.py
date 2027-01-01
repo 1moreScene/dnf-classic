@@ -141,7 +141,7 @@ class DimensionDungeon(unittest.TestCase):
             db.execute('INSERT INTO dungeon_permissions SELECT character_id,26,1 FROM characters')
         mysql_database.ddl(config, 'DROP TABLE character_entry_usage')
         mysql_database.ddl(config, 'ALTER TABLE accounts DROP CHECK accounts_chk_1, DROP COLUMN gm_enabled')
-        migrate_mysql.ensure_dimension_schema(mysql_local.ADMIN, config)
+        migrate_mysql.ensure_dungeon_schema(mysql_local.ADMIN, config)
         with closing(self.database()) as db, db:
             self.assertEqual(db.execute('SELECT DISTINCT gm_enabled FROM accounts').fetchall(), [(0,)])
             db.execute('INSERT INTO character_entry_usage SELECT character_id,1,'
@@ -156,7 +156,7 @@ class DimensionDungeon(unittest.TestCase):
         with closing(self.database()) as db, db:
             self.assertEqual(db.execute('SELECT used_count FROM character_entry_usage').fetchall(), [(3,)])
             db.execute('UPDATE accounts SET gm_enabled=1 WHERE account_name=?', (account,))
-        migrate_mysql.ensure_dimension_schema(mysql_local.ADMIN, config)
+        migrate_mysql.ensure_dungeon_schema(mysql_local.ADMIN, config)
         with closing(self.database()) as db:
             self.assertEqual(db.execute('SELECT gm_enabled FROM accounts WHERE account_name=?',
                                         (account,)).fetchall(), [(1,)])

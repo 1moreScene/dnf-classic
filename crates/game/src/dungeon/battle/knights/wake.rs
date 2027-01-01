@@ -185,7 +185,13 @@ impl Monster {
         self.animation = CreateAnimation(self.data.idle.clip.clone(), now)?;
         ProcAnimation(&mut self.animation, now)?;
         self.refresh_instance_clip();
-        self.native.sounds.push("R_EXPELLER_ALIVE");
+        if let (Some(tag), _) = ai_sound::soldier_sounds(self.info.monster_index) {
+            self.native.sound_groups.push((-1, Some(tag)));
+        }
+        // 80D0E0…80D0FB 检查地图放置和守卫构造标志，仅有组 24 的派生守卫取本句。
+        if map_spawn && self.data.knight.as_ref().is_some_and(|p| p.start == Start::Guard) {
+            self.request_speech(24, Some(0), false);
+        }
         Ok(false)
     }
 

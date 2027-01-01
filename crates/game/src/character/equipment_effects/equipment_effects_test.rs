@@ -1,5 +1,7 @@
 #[path = "tests/enchant_test.rs"]
 mod enchant;
+#[path = "tests/title_test.rs"]
+mod title;
 use super::*;
 use crate::character::active_status::{ActiveStatus, StatusAttack};
 

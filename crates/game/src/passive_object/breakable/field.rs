@@ -71,6 +71,15 @@ pub(crate) fn choose_snow_targets(
 }
 
 impl PassiveObject {
+    /// 4FAF50 对 ACT 选中的目标直接登记接触。主动画没有攻击框时，附层不能另走受体判交。
+    pub fn map_append_hit_only(&self) -> bool {
+        self.map_source_level.is_some() && matches!(self.definition.class, factory::Class::Generic)
+            && self.definition.action(self.action).is_some_and(|action| {
+                action.program.as_ref().is_some_and(|p| p.declarations().any(|c| matches!(c, Command::AppendHit(_))))
+                    && action.clip.as_ref().is_none_or(|clip| clip.frames.iter().all(|f| f.attack_boxes.is_empty()))
+            })
+    }
+
     /// 51D914 在目标所在端检查 MAP 机关。61FD66 创建的气体和爆炸仍以 MAP 为直接来源，
     /// +248 均为 4FED50，持有 15h 身份的席位只负责创建和回收，不能代替受体判交。
     pub fn target_controlled_field(&self) -> bool {
@@ -79,15 +88,52 @@ impl PassiveObject {
             // DA31CC、DA7F2C、DA0C9C 的 +248 同样为 4FED50。05 和 09 的发送者仍是机关控制席。
             return (!self.definition.map_fallback && matches!(self.definition.index, 1027 | 1032))
                 || matches!(self.definition.index, 1014 | 1028 | 1037 | 1041 | 1045 | 1057..=1060 | 8107)
+                // 51D914 的地面攻击按基础 ACT 反复清空历史。受击或命中后换动作的机关保留原控制席。
+                || (self.attack.is_some() && matches!(self.definition.class, factory::Class::Generic)
+                    && self.definition.basic.repeating_attack())
                 || matches!(self.kind(), Some(Breakable::MineTrap | Breakable::Spiner));
         }
-        matches!(self.master, Some(Key::Passive(None, _)))
-            && (matches!(self.definition.class, factory::Class::DangerousGas { .. } | factory::Class::FireExplosion(_)
-                | factory::Class::EntangleVine(_) | factory::Class::EarthFire(_) | factory::Class::DroppingRock(_)
+        // 4AA360 逐级继承地图来源。控制席表内的光环也能再创建只有 ANI、ATK 的攻击物件。
+        if self.map_source_level.is_some() && matches!(self.definition.class,
+            factory::Class::Generic | factory::Class::CNFallingStone(_) | factory::Class::CNFallingStoneSpark(..))
+        {
+            return self.attack.is_some() && !self.map_append_hit_only();
+        }
+        let direct = self.oil.field
+            || matches!(self.master, Some(Key::Passive(None, _))) && !self.monster_object_child();
+        // D4FFAC、D52734 的 +248 均为 4FED50。地火可以直接来自 MAP，也可由同一机关的火弹创建。
+        if matches!(self.definition.class, factory::Class::CNFireMissile(..) | factory::Class::EarthFire(_)) {
+            return direct || self.map_source_level.is_some();
+        }
+        direct
+            && matches!(self.definition.class, factory::Class::DangerousGas { .. } | factory::Class::FireExplosion(_)
+                | factory::Class::EntangleVine(_) | factory::Class::DroppingRock(_)
                 | factory::Class::SweepingLegOfLotus(_))
-                // 610BEA 的普通 ACT 子物件也走 4FED50。仅限直接由地图行发出的攻击。
-                || (self.map_source_level.is_some() && matches!(self.definition.class, factory::Class::Generic)
-                    && self.definition.basic.program.is_some() && self.attack.is_some()))
+    }
+
+    /// 4BF9E0 发出的 0Eh 保留机关本身，不把借给子对象网络号的角色当作异常来源。
+    pub fn field_status_source(&self, status: u8) -> Option<crate::character::active_status::ActiveStatusSource> {
+        use crate::character::active_status::ActiveStatusSource;
+        let id = self.peer_id?;
+        if id[0] != dnf_protocol::peer::MAP_OBJECT_NETWORK && self.map_source_level.is_none() {
+            return None;
+        }
+        let slot = |s: &crate::attack::AttackActiveStatus| !s.is_empty() && s.status == i32::from(status);
+        let mut source = ActiveStatusSource { identity: Some(id), ..Default::default() };
+        if self.attack.as_ref().is_some_and(|a| a.active_status.iter().any(slot)) {
+            return Some(source);
+        }
+        // ACT 可在同一行为中先请求异常再换动作，按该实例装载的行为表复核。
+        if std::iter::once(&self.definition.basic)
+            .chain(self.definition.actions.iter().flatten())
+            .filter_map(|a| a.program.as_ref())
+            .flat_map(Program::declarations)
+            .any(|c| matches!(c, Command::ActiveStatus(s) if slot(s)))
+        {
+            source.level = self.map_source_level.unwrap_or(self.level);
+            return Some(source);
+        }
+        None
     }
 
     /// 629270、632950 在框相交后改用受体持有的计时表，重叠物件不能各自命中一次。
@@ -448,11 +494,26 @@ impl ObjectWorld {
             o.remote
                 && !o.dead
                 && o.peer_id == p.owner
-                && field_object(o.definition.index)
-                && (4000..=4652).contains(&o.definition.index)
+                && (o.kind() == Some(Breakable::MinePressure)
+                    || field_object(o.definition.index) && (4000..=4652).contains(&o.definition.index))
         }) else {
             return Ok(None);
         };
+        // 60D674 只在本轮已报警的压力雷上创建一次。4FA927 把方向 4 解析为父物件朝向，
+        // 接收席沿用发送席的直接父对象与队伍，不把管理 15h 编号的角色作为攻击来源。
+        if let factory::Class::Mine(None, child, level) = &o.definition.class {
+            if !actor.remote || !o.stage.device.active || o.stage.mechanism.started
+                || p.identity[1] == u16::MAX || p.index as u32 != child.index || p.parameter != *level
+                || p.position.map(i32::from) != o.position() || p.direction != o.motion.right.into()
+                || actor.instances.iter().any(|c| c.peer_id == Some(p.identity))
+            {
+                return Ok(Some(false));
+            }
+            o.device_child(child, *level, o.position(), o.motion.right, None)
+                .install(actor, Some(p.identity), true, now)?;
+            o.stage.mechanism.started = true;
+            return Ok(Some(true));
+        }
         let dm = matches!(o.definition.index, 4650..=4652);
         let mut pos = o.position();
         if dm {

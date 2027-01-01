@@ -1,5 +1,5 @@
 //! 按通知 28 的迷宫与首领坐标展开本次副本。只检查可达房间，不提前抽取后续 MAP。
-use super::{Direction, DungeonInfo, DungeonScript, MapCatalog};
+use super::{Direction, DungeonEntry, DungeonInfo, DungeonScript, MapCatalog, MapInfo};
 use anyhow::{Context, Result, ensure};
 use std::collections::{BTreeMap, VecDeque};
 
@@ -10,6 +10,23 @@ pub struct DungeonLayout {
     pub rooms: Vec<RoomChoice>,
     /// 仅供校验通知 29。普通抽取和首房均不使用此表。
     pub quest_rooms: Vec<QuestRoomOverride>,
+    /// 只在声明了假领主的迷宫保存各格替换表。未来的坐标仅频道知道。
+    #[serde(skip)]
+    pub(super) dummy: Option<Box<DummyRooms>>,
+}
+
+#[derive(Debug)]
+pub(super) struct DummyRooms {
+    remaining: u8,
+    reload: bool,
+    cells: BTreeMap<[u8; 2], BossMaps>,
+}
+
+#[derive(Debug)]
+struct BossMaps {
+    normal: Vec<u16>,
+    dummy: Vec<u16>,
+    boss: Vec<u16>,
 }
 
 #[derive(Clone, Copy, Debug, serde::Serialize)]
@@ -28,6 +45,27 @@ pub struct RoomChoice {
 }
 
 impl DungeonLayout {
+    /// 通知 28 只揭示第一格，离线资源目录的两类候选在这里收窄到本阶段。
+    pub(super) fn start_boss_route(&mut self) -> Result<()> {
+        if let Some(route) = &self.dummy {
+            let pos = self.info.boss_position;
+            let room = self.rooms.iter_mut().find(|r| r.position == pos).context("missing boss room")?;
+            let maps = route.cells.get(&pos).context("missing dummy maps")?;
+            room.maps.clone_from(&maps.dummy);
+        }
+        Ok(())
+    }
+
+    /// DungeonRoomsHandler.reloadRooms 只重建新目标格，经过其他旧房间仍走复用分支。
+    pub fn reload_boss(&self, pos: [u8; 2]) -> bool {
+        pos == self.info.boss_position && self.dummy.as_ref().is_some_and(|route| route.reload)
+    }
+
+    /// BuildDummyRoute 的步数不含最后一次真领主。
+    pub fn dummy_remaining(&self) -> u8 {
+        self.dummy.as_ref().map_or(0, |route| route.remaining)
+    }
+
     /// 只在启用深渊时替换封印格，保持原有迷宫连通关系，排除同格任务替换。
     pub(super) fn install_seal(
         &mut self,
@@ -55,6 +93,39 @@ impl DungeonLayout {
             .context("unreachable seal")?;
         cell.maps = vec![map];
         self.quest_rooms.retain(|r| r.position != position);
+        Ok(())
+    }
+}
+
+impl DungeonEntry {
+    /// 频道在进入假领主房时推进，客户端等 42D2C2 的通知 38。旧 MAP 和通道对象保留到重建。
+    pub fn reveal_boss(&mut self, uid: u16, next: [u8; 2]) -> Result<()> {
+        let room = self.room.as_ref().context("missing dummy room")?;
+        let layout = self.layout.as_mut().context("missing dungeon layout")?;
+        let route = layout.dummy.as_mut().context("unexpected boss reveal")?;
+        let current = room.start.position;
+        let previous = route.cells.get(&current).context("invalid dummy room")?;
+        let target = route.cells.get(&next).context("invalid boss target")?;
+        ensure!(
+            current == layout.info.boss_position && current != next && route.remaining > 0
+                && previous.dummy.contains(&room.map_index)
+                && matches!(&room.start.info, MapInfo::Create(data) | MapInfo::Recreate(data)
+                    if data.monsters.iter().any(|m| m.monster_unique_id == uid && m.monster_type == 3)),
+            "invalid dummy boss"
+        );
+        route.remaining -= 1;
+        route.reload = self.visited.contains_key(&next);
+        layout.info.boss_position = next;
+        for room in self.room.iter_mut().chain(self.visited.values_mut()) {
+            room.monster_difficulty.boss_position = Some(next);
+        }
+        for cell in &mut layout.rooms {
+            if cell.position == current {
+                cell.maps.clone_from(&previous.normal);
+            } else if cell.position == next {
+                cell.maps.clone_from(if route.remaining == 0 { &target.boss } else { &target.dummy });
+            }
+        }
         Ok(())
     }
 }
@@ -114,6 +185,32 @@ impl MapCatalog {
             );
         }
         ensure!(no_boss || rooms.contains_key(&boss), "unreachable boss");
+        let count = script.dummy_appear_count()?;
+        let dummy = if count > 0 && maze.boss_map.len() > 1 {
+            let mut cells = BTreeMap::new();
+            for &pos in &maze.boss_map {
+                let cell = rooms.get_mut(&pos).context("unreachable dummy room")?;
+                let boss_maps = self.room_candidates(info.dungeon_index, maze, pos, true)?;
+                let dummy = self.matching_maps(info.dungeon_index, maze.cell(pos)?, "[dummy]");
+                ensure!(
+                    !dummy.is_empty() && !boss_maps.is_empty()
+                        && dummy.iter().chain(&boss_maps)
+                            .all(|id| self.maps[id].map.dungeon.pathgate_pos.is_some()),
+                    "missing boss MAP or pathgate at {pos:?}"
+                );
+                let normal = if pos == boss {
+                    // 资源枚举同时经过假房和最终房。运行时在通知 28 处只保留当前候选。
+                    cell.maps.splice(..0, dummy.iter().copied());
+                    self.room_candidates(info.dungeon_index, maze, pos, false)?
+                } else {
+                    cell.maps.clone()
+                };
+                cells.insert(cell.position, BossMaps { normal, dummy, boss: boss_maps });
+            }
+            Some(Box::new(DummyRooms { remaining: count, reload: false, cells }))
+        } else {
+            None
+        };
         let mut starts = Vec::new();
         for &pos in &maze.start_map {
             ensure!(rooms.contains_key(&pos), "disconnected start");
@@ -136,6 +233,7 @@ impl MapCatalog {
             }
         }
         Ok(DungeonLayout {
+            dummy,
             info,
             starts,
             rooms: rooms.into_values().collect(),

@@ -827,7 +827,7 @@ impl Techniques {
                     .rev()
                     .find(|o| !o.dead && o.definition.index == u32::from(FIELD))
                 {
-                    obj.hundred_hit(h.pulse_damage, now)?;
+                    obj.hundred_hit(h.pulse_damage)?;
                 }
             }
         }

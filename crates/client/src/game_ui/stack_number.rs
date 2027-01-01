@@ -17,12 +17,17 @@ use dnf_pvf::ui::{
 #[derive(Debug, Clone)]
 pub(super) enum StackAction {
     Storage(ItemAddress, Option<ItemAddress>),
+    GuildStorage(ItemAddress, Option<ItemAddress>, u32),
+    GuildGold { deposit: bool, revision: u32 },
+    Exchange(dnf_protocol::exchange::Movement),
     Discard(ItemAddress, DiscardKind),
     Mail(ItemAddress),
+    Auction(ItemAddress),
     Gift(ItemAddress),
     /// A74BD5 的 +3C 保存进入数量框之前是否使用出售光标。
     Sell { source: ItemAddress, shop: super::window::WindowHandle, resume_sell: bool },
     Claim(u32),
+    PrivateStore { slot: u16, item: u32, sale: Option<(u8, dnf_protocol::inventory::Item, u32)> },
 }
 
 #[derive(Debug, Clone)]
@@ -41,7 +46,8 @@ impl CNRDStackNumberSet {
         assets: &mut Assets,
         font: &mut Font,
     ) -> Result<()> {
-        Self::amount_dialog(scene, assets, font, self.pointer, &self.text, 0)
+        let buying = matches!(&self.action, StackAction::PrivateStore { sale: None, .. });
+        Self::draw_amount_dialog(scene, assets, font, self.pointer, &self.text, 0, buying)
     }
 
     /// 物品移动与副职业制作共用一套数量控件，弹窗代号由调用者提供。
@@ -53,10 +59,24 @@ impl CNRDStackNumberSet {
         text: &str,
         generation: u64,
     ) -> Result<()> {
+        Self::draw_amount_dialog(scene, assets, font, pointer, text, generation, false)
+    }
+
+    /// A74C56 的购买模式 2 以指针居中，其他模式走 A74F81 的固定偏移，最后统一限制四边。
+    fn draw_amount_dialog(
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut Font,
+        pointer: [i32; 2],
+        text: &str,
+        generation: u64,
+        buying: bool,
+    ) -> Result<()> {
         let path = "interface/popup.img";
         let [w, h] = assets.sprite(path, 50)?.canvas;
-        let x = (crate::global::window::GetMouseXPos(pointer) - 51).clamp(0, 640 - w);
-        let y = (crate::global::window::GetMouseYPos(pointer) - 53).clamp(0, 480 - h);
+        let [dx, dy] = if buying { [w / 2, h / 2] } else { [51, 53] };
+        let x = (crate::global::window::GetMouseXPos(pointer) - dx).clamp(0, 640 - w);
+        let y = (crate::global::window::GetMouseYPos(pointer) - dy).clamp(0, 480 - h);
         scene.begin_modal();
         layout::image(scene, assets, "stack-number:panel", path, 50, [x, y])?;
         let edit = scene.add_control(
@@ -194,14 +214,31 @@ impl GameUi {
                 _ => continue,
             }
             let amount = pending.text.parse::<u32>().unwrap_or(0);
-            if amount == 0 || amount > pending.maximum {
+            let clear_gold = pending.text == "0"
+                && matches!(pending.action, StackAction::Exchange(m) if m.source.id == 0);
+            if (amount == 0 && !clear_gold) || amount > pending.maximum {
                 self.cancel_stack_number();
+                return Ok((true, None));
+            }
+            // A754BD 检查个人商店最新库存。数量不足时仍在本次输入中，不销毁数量框。
+            if let StackAction::PrivateStore { slot, item, sale: None } = &pending.action
+                && self.private_store.insufficient_stock(assets, *slot, *item, amount)?
+            {
                 return Ok((true, None));
             }
             let request = self.inventory.stack_number.take().unwrap();
             let command = match request.action {
+                StackAction::Exchange(m) => self.exchange_amount(m, amount).map(InventoryCommand::Exchange),
+                StackAction::PrivateStore { slot, item, sale } => {
+                    self.private_store_quantity(assets, slot, item, amount, sale)?;
+                    None
+                }
                 StackAction::Claim(id) => {
                     self.confirm_claim_amount(id, amount);
+                    None
+                }
+                StackAction::Auction(source) => {
+                    self.auction_item(source, amount)?;
                     None
                 }
                 StackAction::Mail(source) if self.mail_choosing() => {
@@ -219,7 +256,12 @@ impl GameUi {
                 StackAction::Discard(source, kind) => {
                     self.select_discard(assets, source, request.pointer, kind, amount)?
                 }
-                StackAction::Storage(source, destination) if self.storage_open() => self
+                StackAction::GuildStorage(source, destination, revision) if self.guild_storage_open() => self
+                    .guild_storage_move(assets, source, destination, request.pointer, Some((amount, revision)))?
+                    .map(InventoryCommand::GuildStorage),
+                StackAction::GuildGold { deposit, revision } if self.guild_storage_open() => self
+                    .guild_storage_gold(deposit, amount, revision).map(InventoryCommand::GuildStorage),
+                StackAction::Storage(source, destination) if self.storage_open() && !self.guild_storage_open() => self
                     .storage_move(assets, source, destination, request.pointer, Some(amount))?
                     .map(InventoryCommand::Move),
                 _ => None,

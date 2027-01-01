@@ -141,12 +141,12 @@ impl Session {
     }
 
     /// 定时器到期后固定最后的成绩，下一次召唤重新计时。
-    fn tick(&mut self, room: &mut DungeonScene, now: u64) {
+    fn tick(&mut self, room: &mut DungeonScene, now: u64, audio: &mut crate::audio::SceneAudio) {
         if let Some(start) = self.start {
             self.elapsed = now.saturating_sub(start);
             if self.ui.mode == 2 && self.elapsed >= self.ui.limit_ms() {
                 self.elapsed = self.ui.limit_ms();
-                room.clear_training_targets();
+                room.clear_training_targets(audio);
                 self.ui.analysis = true;
                 self.ui.conditions = false;
                 self.start = None;
@@ -156,9 +156,12 @@ impl Session {
 }
 
 impl CharacterFlow {
-    /// 从当前角色会话装入装备、技能和保存的键位，切图时弃掉旧房间的技能对象。
-    fn training_map(&mut self, assets: &mut Assets, scene: &Scene, id: u16) -> Result<()> {
-        let now = self.session_elapsed.wrapping_add(scene.elapsed_ms);
+    /// 风振修炼和练习决斗都从角色会话重建装备、技能、快捷栏和保存的键位。
+    pub(super) fn training_actor(
+        &self,
+        assets: &mut Assets,
+        now: u64,
+    ) -> Result<(Character, ActiveCharacter)> {
         let mut ch = self
             .state
             .selected
@@ -174,6 +177,13 @@ impl CharacterFlow {
                 &self.saved_options.keys,
                 self.game_ui.hud.extended_skill_slots,
             );
+        Ok((ch, actor))
+    }
+
+    /// 切换风振修炼地图时弃掉旧房间的技能对象。
+    fn training_map(&mut self, assets: &mut Assets, scene: &Scene, id: u16) -> Result<()> {
+        let now = self.session_elapsed.wrapping_add(scene.elapsed_ms);
+        let (ch, mut actor) = self.training_actor(assets, now)?;
         let mut room = DungeonScene::load_training(
             assets,
             self.maps.as_ref().context("missing practice maps")?,
@@ -258,7 +268,7 @@ impl CharacterFlow {
             && self.state.modal.is_none()
             && !self.party.blocked()
             && !self.game_ui.options.modal()
-            && self.game_ui.training_selected(events)
+            && self.game_ui.training_selected(scene, events)
         {
             self.training_load.begin(assets, self.maps.is_none())?;
             self.training_load.entering = true;
@@ -290,7 +300,7 @@ impl CharacterFlow {
             return Ok(false);
         };
         let now = self.session_elapsed.wrapping_add(scene.elapsed_ms);
-        session.tick(room, now);
+        session.tick(room, now, &mut scene.audio);
         let action = events
             .iter()
             .find_map(|e| session.ui.event(e))
@@ -330,7 +340,7 @@ impl CharacterFlow {
                     session.next_id = session.next_id.checked_add(1).unwrap_or(1);
                 }
                 Action::Clear => {
-                    room.clear_training_targets();
+                    room.clear_training_targets(&mut scene.audio);
                     session.start = None;
                     session.elapsed = 0;
                     room.analysis = Default::default();

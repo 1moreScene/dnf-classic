@@ -181,17 +181,21 @@ fn underfoot_tripwire_children() -> Result<()> {
     assert!(heights[1..].iter().all(|z| (680..1180).contains(z)));
     world.update_devices(&pvf, 0, &mut p.objects, 100)?;
     assert_eq!(p.objects.instances.len(), 6);
+    let mut sparks = BTreeSet::new();
     for now in (0..=3000).step_by(20) {
         p.objects
             .advance_on_map(now, [0; 3], true, Some(&room.collision))?;
         p.particles.advance(&pvf, &mut p.objects, now)?;
+        for o in &p.objects.instances {
+            assert!(o.target_controlled_field() && o.attacks_field_target(0));
+            if o.definition.index == 30389 {
+                assert_eq!(o.position()[2], 0);
+                sparks.insert(o.local_identity());
+            }
+        }
     }
-    assert!(
-        p.objects
-            .instances
-            .iter()
-            .all(|o| o.definition.index != 344)
-    );
+    assert_eq!(sparks.len(), 6);
+    assert!(p.objects.instances.is_empty());
     Ok(())
 }
 
@@ -1120,7 +1124,7 @@ fn underfoot_oil_monster_fire_peer() -> Result<()> {
         o.motion.position = std::array::from_fn(|i| target_box.origin[i] - b.origin[i]);
     }
     let mut local = actor(&pvf, 11, [200, 190, 0])?;
-    host.attack_explosive_oils(&mut local, 1, true)?;
+    host.attack_explosive_oils(&mut local, &[], true)?;
     let [hit] = host.hits.as_slice() else {
         anyhow::bail!("missing monster oil contact")
     };

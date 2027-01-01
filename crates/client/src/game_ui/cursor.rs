@@ -15,6 +15,15 @@ impl GameUi {
         {
             return Normal;
         }
+        if let Some(action) = self.private_store.cursor() {
+            return action;
+        }
+        if let Some(action) = self.auction_cursor() {
+            return action;
+        }
+        if self.private_store.placing {
+            return PlacePrivateStore;
+        }
         if self.disjoint.placing() {
             return PlaceStore;
         }
@@ -56,13 +65,16 @@ impl GameUi {
         }
         match action {
             Normal | Skill | Item | Waiting => return Ok(false),
+            AuctionBid | AuctionBuy | AuctionWithdraw => self.cancel_auction_cursor(),
             Lock | Unlock => self.command_mode = None,
             Learn => self.learning.learn_mode = false,
+            Deposit | Withdraw | Buy if self.private_store.cursor() == Some(action) => self.private_store.cancel_cursor(),
             Deposit | Withdraw => self.inventory.storage_action = None,
             Buy | Produce | Sell | Repair => self.clear_shop_action(),
             AvatarConvert | Drill => self.close_convert(true)?,
             Disjoint | Upgrade | Amplify | Purify | Twist | Invest => self.cancel_upgrade_cursor()?,
             Gift => self.cancel_gift()?,
+            PlacePrivateStore => self.private_store.placing = false,
             PlaceStore => self.disjoint.cancel(),
         }
         scene.audio.play("CLICK_BUTTON1");
@@ -77,7 +89,7 @@ impl Scene {
         if self.cursor_action == Waiting {
             return Waiting;
         }
-        if self.modal_start != 0 {
+        if self.modal_start != 0 && !self.item_modal {
             return Normal;
         }
         if self.dragged_item().is_some() {

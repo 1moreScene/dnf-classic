@@ -40,6 +40,8 @@ pub(super) const SIZE: i32 = 28;
 #[derive(Serialize)]
 pub(crate) struct SkillSlot {
     pub slot: u8,
+    #[serde(skip)]
+    read_only: bool,
     key: i32,
     icon: Option<SkillIcon>,
 }
@@ -316,10 +318,25 @@ impl Scene {
         slot: u8,
         position: [i32; 2],
     ) -> Result<()> {
+        self.information_slot(assets, slot, position, false)
+    }
+
+    /// A06FE0..A07117 本人资料页使用原技能说明，不接受交换、封印或快捷键投放。
+    pub(super) fn profile_skill_slot(
+        &mut self, assets: &mut Assets, slot: u8, position: [i32; 2],
+    ) -> Result<()> {
+        self.information_slot(assets, slot, position, true)
+    }
+
+    /// 技能栏和个人信息按同一个运行时技能槽绑定，名称区分可同时打开的两个窗口。
+    fn information_slot(
+        &mut self, assets: &mut Assets, slot: u8, position: [i32; 2], read_only: bool,
+    ) -> Result<()> {
+        let prefix = if read_only { "personal:power" } else { "skills" };
         let id = layout::image(
             self,
             assets,
-            &format!("skills:slot:{slot}"),
+            &format!("{prefix}:slot:{slot}"),
             layout::COMMON,
             57,
             position,
@@ -329,6 +346,7 @@ impl Scene {
             id.index(),
             SkillSlot {
                 slot,
+                read_only,
                 key: -1,
                 icon: None,
             },
@@ -391,7 +409,7 @@ impl Scene {
                 .borrow_mut()
                 .bind(&player.skill_environment, &player.runtime.skills, &player.usage.use_counts);
         }
-        self.items.bind_actor(&player.runtime);
+        self.items.bind_actor(player);
         if let Some(c) = &mut self.bellatrix_commands {
             c.icons = player.bellatrix_commands();
         }
@@ -486,10 +504,11 @@ impl Scene {
         } else {
             [x, y, SIZE, SIZE]
         };
-        if self.skill_slot_hover(index, slot.slot, rect) {
+        let read_only = slot.read_only;
+        if !read_only && self.skill_slot_hover(index, slot.slot, rect) {
             draw_slot_highlight(assets, canvas, position)?;
         }
-        self.add_hit(index, 0, rect, Action::SkillSlot);
+        self.add_hit(index, 0, rect, if read_only { Action::Disabled } else { Action::SkillSlot });
         Ok(())
     }
 
@@ -529,6 +548,7 @@ impl Scene {
     /// 94F3A0 同时保存技能与槽号。空槽不建立捕获，不能用于反向拖走其它技能。
     pub(crate) fn skill_source(&self, index: usize) -> Option<(u8, i32)> {
         let slot = self.skill_slots.get(&index)?;
+        if slot.read_only { return None; }
         Some((slot.slot, slot.icon.as_ref()?.id))
     }
 
@@ -546,7 +566,7 @@ impl Scene {
         }
         let window = &self.control_windows[self.control_window(self.hit()?.0)?];
         let (&first, panel) = self.skill_slots.range(window.first..window.end).next()?;
-        if QUICK_SLOTS.contains(&panel.slot) || !self.window_allows_hover(first, self.pointer?) {
+        if panel.read_only || QUICK_SLOTS.contains(&panel.slot) || !self.window_allows_hover(first, self.pointer?) {
             return None;
         }
         Some((slot.icon.as_ref()?.page, first))
@@ -578,7 +598,9 @@ impl Scene {
         let to = if let Some((page, first)) = self.shortcut_over_panel(source) {
             self.panel_drop_slot(page, first)
         } else {
-            Some(self.skill_slots.get(&self.hit()?.0)?.slot)
+            let target = self.skill_slots.get(&self.hit()?.0)?;
+            if target.read_only { return None; }
+            Some(target.slot)
         };
         (to != Some(from)).then_some(EventKind::SkillSlotMoved { from, to })
     }
@@ -649,7 +671,7 @@ pub(crate) fn SetSkillSlotPos(
 ) -> Result<(crate::scene::ControlId, i32)> {
     let upper = column >= 6;
     let position = if scene.touch_controls {
-        let x = 196 + 42 * (column % 6) as i32;
+        let x = scene.touch_slot_x(column % 6);
         let y = if upper { 376 } else { 416 };
         scene.touch_tile(assets, &format!("hud:skill-frame:{slot}"), [x, y, 38, 38], false)?;
         [x + 5, y + 5]
@@ -678,6 +700,7 @@ pub(crate) fn SetSkillSlotVisible(
         id.index(),
         SkillSlot {
             slot,
+            read_only: false,
             key,
             icon: None,
         },

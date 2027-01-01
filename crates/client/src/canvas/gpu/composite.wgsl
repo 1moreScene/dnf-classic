@@ -46,6 +46,7 @@ fn rotated_uv(base:u32,d:vec2i)->vec2i {
 // 从像素中心逆变换到源纹理。按 ANI 锚点展开时对两侧共用同一张图。
 fn sample_sprite(c:Command,p:vec2i)->vec4u {
     var uv:vec2i;
+    var weight=vec2u(0);
     if !sprites_only && c.image.x==2u {
         uv=vec2i(vec2u(p-c.origin.xy)%c.transform.xy)-c.origin.zw;
     } else if !sprites_only && c.image.x>=8u {
@@ -53,18 +54,26 @@ fn sample_sprite(c:Command,p:vec2i)->vec4u {
     } else if c.image.x>=5u {
         let margin=i32(c.style.w>>16u);
         let index=c.transform.xy+vec2u(p-c.bounds.xy+vec2i(margin));
-        uv=vec2i(i32(tiles[index.x]),i32(tiles[index.y]));
+        let sample_pos=vec2u(tiles[index.x],tiles[index.y]);
+        uv=vec2i(sample_pos>>vec2u(8));
+        weight=sample_pos & vec2u(255);
     } else if sprites_only || (c.transform.z & 0x7fffffffu)==0u {
         // Batch::axes 已将缩放和展开改为查表。原尺寸镜像只需围绕像素中心作整数反向。
         let d=p-c.origin.xy;
         uv=select(d,-d-vec2i(1),bitcast<vec2f>(c.transform.xy)<vec2f(0.0))-c.origin.zw;
     } else {
         let tr=bitcast<vec4f>(c.transform);
-        let d=vec2f(p-c.origin.xy)+vec2f(0.5);
-        let xy=vec2f(d.x*tr.w+d.y*tr.z,-d.x*tr.z+d.y*tr.w)/tr.xy;
+        var d=vec2f(p-c.origin.xy)+vec2f(0.5);
+        var scale=tr.xy;
+        // 大坐标或翻面回退到浮点取样时也要先撤销屏幕轴缩放，再逆旋转。
+        if (c.style.w & 1024u)!=0u {
+            d=d/scale;
+            scale=vec2f(1.0);
+        }
+        let xy=vec2f(d.x*tr.w+d.y*tr.z,-d.x*tr.z+d.y*tr.w)/scale;
         let offset=vec2f(c.origin.zw);
         var src=xy-offset;
-        let flip=(c.style.w>>8u)&255u;
+        let flip=(c.style.w>>8u)&3u;
         if (flip & 1u)!=0u {
             let r=abs(offset.x);
             if r==0.0 {return vec4u(0);}
@@ -78,7 +87,16 @@ fn sample_sprite(c:Command,p:vec2i)->vec4u {
         uv=vec2i(floor(src));
     }
     if any(vec2u(uv)>=c.image.zw) {return vec4u(0);}
-    let pixel=unpack(atlas[c.image.y+u32(uv.y)*c.image.z+u32(uv.x)]);
+    let base=c.image.y+u32(uv.y)*c.image.z+u32(uv.x);
+    var pixel=unpack(atlas[base]);
+    if any(weight!=vec2u(0)) {
+        // Sample::at 已把末列及末行的权重清零。读同一列或行，防止越过图集边界。
+        let right=select(0u,1u,weight.x!=0u);
+        let down=select(0u,c.image.z,weight.y!=0u);
+        let top=pixel*(256u-weight.x)+unpack(atlas[base+right])*weight.x;
+        let bottom=unpack(atlas[base+down])*(256u-weight.x)+unpack(atlas[base+down+right])*weight.x;
+        pixel=(top*(256u-weight.y)+bottom*weight.y+vec4u(32768))>>vec4u(16);
+    }
     if sprites_only {return (pixel*unpack(c.style.x)+vec4u(127))/255u;}
     if c.style.x==0xffffffffu && c.style.y==0u && (c.style.w & 255u)==0u {return pixel;}
     let color=(pixel*unpack(c.style.x)+vec4u(127))/255u;

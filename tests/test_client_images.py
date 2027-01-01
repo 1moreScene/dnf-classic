@@ -10,6 +10,10 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 import client_images as images
 import package_desktop as desktop
+import package_android as android
+import package_ohos as ohos
+import package_windows as windows
+from resource_inventory import DIALOG_FONT, DIALOG_PROFILE, WARROOM_CAPTIONS
 
 
 class ClientImages(unittest.TestCase):
@@ -37,14 +41,41 @@ class ClientImages(unittest.TestCase):
         (self.root / (owner or self.owner)).write_text(json.dumps(self.doc), 'utf8')
 
     def test_staging(self):
-        """发包只取已挂载项。即使复制阶段漏掉清单和图包，复查也必须拦截。"""
-        destination = self.root.parent / 'installed'
+        """检查各平台共用的发行筛选，不带入本机其他 OTF 或未挂载的图包和声音包。"""
+        required = (DIALOG_FONT, DIALOG_PROFILE, WARROOM_CAPTIONS)
+        for name in required:
+            target = self.root / name
+            target.parent.mkdir(exist_ok=True)
+            shutil.copyfile(images.CLIENT / name, target)
+        (self.root / 'Fonts/other.otf').write_bytes(b'other')
+        sound = 'SoundPacks/current.npk'
+        (self.root / 'SoundPacks').mkdir()
+        (self.root / sound).write_bytes(b'current')
+        (self.root / 'SoundPacks/old.npk').write_bytes(b'old')
         with patch.object(desktop, 'RESOURCES', self.root), \
-             patch.object(desktop, 'verify_resources', return_value={self.output}), \
+             patch.object(desktop, 'verify_resources', return_value={self.output, sound}), \
              patch.object(images, 'baseline', return_value=self.rows):
-            desktop.stage_resources(destination, False)
-            self.assertFalse((destination / self.old).exists())
-            self.assertEqual(images.verify_images(destination), self.rows)
+            for platform, stager in [('macOS-iOS', desktop), ('android', android),
+                                     ('ohos', ohos), ('windows', windows)]:
+                with self.subTest(platform=platform):
+                    destination = self.root.parent / platform
+                    if stager is windows:
+                        destination = stager.stage_windows_resources(destination)
+                    else:
+                        stager.stage_resources(destination, False)
+                    self.assertFalse((destination / self.old).exists())
+                    self.assertFalse((destination / 'SoundPacks/old.npk').exists())
+                    self.assertEqual((destination / sound).read_bytes(), b'current')
+                    self.assertFalse((destination / 'Fonts/other.otf').exists())
+                    self.assertEqual(images.verify_images(destination), self.rows)
+                    for name in required:
+                        self.assertEqual((destination / name).read_bytes(), (self.root / name).read_bytes())
+            for pattern, omitted in [('native/*.str', WARROOM_CAPTIONS), (DIALOG_FONT, DIALOG_FONT),
+                                     ('SoundPacks/*.npk', sound)]:
+                with self.subTest(omitted=omitted), patch.object(
+                        desktop, 'PATTERNS', [p for p in desktop.PATTERNS if p != pattern]):
+                    with self.assertRaisesRegex(ValueError, omitted):
+                        desktop.stage_resources(self.root.parent / Path(omitted).name, False)
             with patch.object(desktop, 'PATTERNS', []):
                 with self.assertRaisesRegex(ValueError, '缺少 premium-resources.json'):
                     desktop.stage_resources(self.root.parent / 'empty', False)
@@ -116,6 +147,20 @@ class ClientImages(unittest.TestCase):
         self.save()
         with self.assertRaisesRegex(ValueError, '无法挂载.*files'):
             images.catalog(self.root)
+
+    def test_image_aliases(self):
+        """脚本拼写别名只读同包正文，实际图集数不变。"""
+        path = self.pack['image']
+        self.doc['image_aliases'] = {'alias.img': path}
+        self.save()
+        self.assertEqual(images.catalog(self.root), self.rows)
+        for aliases in ({path: path}, {'alias.img': 'unmounted.img'},
+                        {'alias.img': path, 'SPRITE/ALIAS.IMG': path},
+                        {'alias.img': path, 'chain.img': 'alias.img'}):
+            self.doc['image_aliases'] = aliases
+            self.save()
+            with self.assertRaisesRegex(ValueError, '图像别名'):
+                images.catalog(self.root)
 
     def test_runtime_owners(self):
         """实际引用覆盖整份总表，伪造的未挂载清单不能作为额外的图包提供者。"""

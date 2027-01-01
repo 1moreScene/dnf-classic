@@ -119,7 +119,7 @@ impl DamageRuntime {
         self.adjust_damage_with(damage, reductions, |_, value| value)
     }
     /// 4C5DB0 依次合并慢速光环、守护徽章与已有的减伤及网，保持各自的整数截断点。
-    pub(crate) fn adjust_damage_with(&self, damage: i32, reductions: impl Iterator<Item=(u64,i32)>, mut before: impl FnMut(u64, i32) -> i32) -> i32 {
+    pub(crate) fn adjust_damage_with<R: Into<crate::jobs::common::DamageReduction>>(&self, damage: i32, reductions: impl Iterator<Item=(u64,R)>, mut before: impl FnMut(u64, i32) -> i32) -> i32 {
         let mut shares=self.deals.iter().peekable();
         self.brawler.adjust_damage_with(damage,reductions,|order,mut value|{
             while let Some(a)=shares.next_if(|a|a.order<order) {

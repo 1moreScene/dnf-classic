@@ -23,6 +23,14 @@ fn key_particle(pvf: &Archive, owner: &str, name: &str) -> Result<String> {
 }
 
 impl Apc {
+    /// 同席角色和 APC 共用 4FA528 分配的实例编号，投掷和后继创建前均需避开在场编号。
+    pub(super) fn reserve_object_ids(&mut self, player: &PlayerCharacter) {
+        let world = &mut self.player.objects;
+        world.summon_ids.clone_from(&player.objects.summon_ids);
+        world.summon_ids.extend(player.objects.instances.iter().map(|o| o.local_identity()[1]));
+        world.reserved_summons.clone_from(&player.objects.reserved_summons);
+    }
+
     /// 角色本体和已经登记的物件都通过实际双标识定位。
     pub fn owns(&self, id: [u16; 2]) -> bool {
         self.identity() == id
@@ -290,21 +298,7 @@ impl Battle {
             }
             let skill = a.player.objects.pending_creations();
             if !pending.is_empty() || projectile.is_some() || skill {
-                a.player
-                    .objects
-                    .summon_ids
-                    .clone_from(&player.objects.summon_ids);
-                a.player.objects.summon_ids.extend(
-                    player
-                        .objects
-                        .instances
-                        .iter()
-                        .map(|o| o.local_identity()[1]),
-                );
-                a.player
-                    .objects
-                    .reserved_summons
-                    .clone_from(&player.objects.reserved_summons);
+                a.reserve_object_ids(player);
                 if skill {
                     if others.is_empty() {
                         a.player.objects.publish_creations(seat,&mut Vec::new())?;
@@ -339,17 +333,13 @@ impl Battle {
                         }
                     }
                 }
-                if !others.is_empty() {
-                    self.summons.shots.extend(a.player.objects.published.iter().filter(|id|id[0]==net).copied());
-                    player.objects.summon_ids.extend(
-                        a.player
-                            .objects
-                            .published
-                            .iter()
-                            .filter(|id| id[0] == net)
-                            .map(|id| id[1]),
-                    );
-                }
+            }
+            // 物件更新也会创建 15h。油迹、爆炸和地火都与投手共用席位，由 retire_summons 在注销后释放。
+            for id in a.player.objects.instances.iter().filter(|o| !o.dead)
+                .filter_map(|o| o.network_identity()).filter(|id| id[0] == net)
+            {
+                self.summons.shots.insert(id);
+                player.objects.summon_ids.insert(id[1]);
             }
             let messages = a.player.objects.take_messages();
             if !others.is_empty() {

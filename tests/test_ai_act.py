@@ -1,7 +1,8 @@
-"""在本地 60Citris 原映像上核对按键名称和冷却边界。"""
+"""在本地 60Citris 原映像上核对目的地、按键名称和冷却边界。"""
 import unittest
 
-from unicorn.x86_const import UC_X86_REG_EIP
+from unicorn import UC_HOOK_CODE
+from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_EIP, UC_X86_REG_ESP
 from test_monster_control import OriginalMaster
 
 
@@ -40,6 +41,48 @@ class AICharacter(unittest.TestCase):
             u.write(ai + 0x450, dx, dy, signs)
             self.assertEqual(u.call(0x547660, ai) & 255, 1)
             self.assertEqual((u.read(ai + 0x440), u.read(ai + 0x444)), expected)
+
+    def test_evade_destination(self):
+        """54786C 与 Rust 用相同的错行目标、左右边界和连续转向，检查落点及方向记忆。"""
+        u = OriginalMaster()
+        actor, target, ai = u.obj, 0x2020000, 0x2060000
+        u.write(ai, actor)
+        u.write(ai + 0x2d0, target)
+        u.write(actor + 4, 500, 240)
+        u.write(target, u.table, 900, 315, 0x111)
+        u.write(u.table + 0x434, u.stop + 0x20)
+        u.cpu.mem_write(u.stop + 0x20, bytes.fromhex('31c0c20400'))
+        probe = u.stop + 0x30
+        u.write(u.table + 0xb8, probe)
+        u.cpu.mem_write(probe, bytes.fromhex('c20c00'))
+
+        def movable(cpu, address, size, user):
+            """只隔离 +B8 地图查询，左右界为可通行区间，保留选边和落点计算。"""
+            sp = cpu.reg_read(UC_X86_REG_ESP)
+            self.assertEqual((u.read(sp + 8), u.read(sp + 12)), (240, 0))
+            cpu.reg_write(UC_X86_REG_EAX, int(left <= u.read(sp + 4) < right))
+
+        u.cpu.hook_add(UC_HOOK_CODE, movable, begin=probe, end=probe)
+        for dx, left, right, expected, direction in (
+                (401, 0, 1120, 500, 0), (-401, 0, 1120, 500, 0),
+                (400, 0, 1120, 100, 0), (-400, 0, 1120, 900, 0), (0, 0, 1120, 900, 0),
+                (200, 481, 1120, 500, 0), (199, 481, 1120, 900, 2),
+                (401, 0, 1120, 500, 2), (200, 101, 1120, 900, 2),
+                (200, 100, 1120, 900, 0), (200, 0, 1120, 100, 0),
+                (-200, 0, 520, 500, 0), (-199, 0, 520, 100, 1),
+                (-200, 0, 900, 100, 1), (-200, 0, 901, 100, 0),
+                (-200, 0, 1120, 900, 0), (199, 481, 520, 900, 2)):
+            u.write(ai + 0x428, 0)
+            u.write(target + 4, 500 + dx)
+            u.call(0x546520, ai, 2)
+            self.assertEqual(u.call(0x547660, ai) & 255, 1)
+            self.assertEqual(u.cpu.reg_read(UC_X86_REG_EIP), u.stop)
+            self.assertEqual(tuple(u.read(ai + k) for k in (0x440, 0x444, 0x3f4, 0x428)),
+                             (expected, 240, direction, int(expected != 500)), (dx, left, right))
+        # 54773D 无目标返回失败，区别于仍有目标但横距超出 400 时成功取得自身坐标。
+        u.write(ai + 0x2d0, 0)
+        self.assertEqual(u.call(0x547660, ai) & 255, 0)
+        self.assertEqual(u.cpu.reg_read(UC_X86_REG_EIP), u.stop)
 
     def test_key_cooltime(self):
         """542D70 仅在实例、时间戳和持续时间均有效时检查无符号到期点。"""

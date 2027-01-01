@@ -44,7 +44,19 @@ impl CharacterFlow {
             town.clear_input();
         }
         match name {
+            "contents:war" if self.war_store_open() => {
+                self.state.modal = Some(super::Modal::Notice {
+                    message: assets.strings.getStr(1901)?.to_owned(),
+                });
+            }
+            "contents:war" => self.open_war(),
+            "system:town" if self.war.joined() => self.leave_war()?,
+            "myinfo:map" if self.war.joined() => {}
+            "contents:auction" => self.game_ui.toggle_auction(assets, &mut self.state.modal)?,
             "contents:pvp" => self.send_pvp(dnf_protocol::pvp::Command::Channels)?,
+            "system:town" if self.pvp.in_battle() && self.pvp.practicing() => {
+                self.end_pvp_practice(assets, scene)?;
+            }
             "system:town" if self.pvp.in_battle() => self.pvp_action("close")?,
             "myinfo:map" if self.pvp.in_battle() => {}
             "system:town" if self.practice.is_some() => self.leave_training(assets, scene)?,

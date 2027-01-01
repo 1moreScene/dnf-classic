@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 
 from version_manifest import DEFAULT_MANIFEST, ROOT, sha256
 from client_images import CLIENT, baseline, check_owners, rust_images, verify_images
-from resource_inventory import FONT_NAMES
+from resource_inventory import DIALOG_FAMILY, DIALOG_FONT, DIALOG_PROFILE, FONT_NAMES, WARROOM_CAPTIONS
 
 sys.path.insert(0, str(ROOT / "tests"))
 
@@ -35,7 +35,7 @@ DUNGEON_IMAGES = ('town', 'town-area', 'town-object', 'town-player', 'game-ui', 
 DUNGEON_AUDIO = ('audio-resources', 'dungeon-audio', 'dungeon-maps-audio', 'monster-action-audio', 'noirpera-audio', 'noirpera-native-audio', 'mage-audio', 'elementalist-audio', 'summoner-audio', 'battle-mage-audio', 'naias-audio', 'underfoot-audio', 'fortress-audio', 'charnak-audio', 'antberr-audio', 'gbl-audio', 'vilmark-audio', 'screaming-cave-audio', 'spine-lotus-audio', 'appendage-audio')
 
 
-DUNGEON_AUDIO += ('witch-audio',)
+DUNGEON_AUDIO += ('witch-audio', 'monster-apc-audio')
 
 
 def check_audio(root, manifests, errors):
@@ -279,8 +279,8 @@ def check_dungeon_dependencies(root, manifests, audio, errors, *, packaged=None)
     return gaps
 
 
-def verify(root, *, windows=False, embedded=None, missing_fonts=frozenset()):
-    """按安装目录内的相对路径校验，不访问旧电脑路径或原版来源。"""
+def verify(root, *, windows=False, embedded=None, missing_fonts=frozenset(), include_sound_packages=False):
+    """按安装目录内的相对路径校验，返回外部图包。发行暂存还需要本次核验的声音包。"""
     root = root.resolve()
     if not missing_fonts <= FONT_NAMES.keys():
         raise ValueError('只允许重建时报告两份外部字体缺失')
@@ -311,19 +311,33 @@ def verify(root, *, windows=False, embedded=None, missing_fonts=frozenset()):
     required.update(('class-change-video-resources.json', 'class-change-videos.json', 'class-change-video-audio.json'))
     required.update(f'{name}-audio.json' for name in SKILL_GROUPS)
     required.add('gunner-mechanic-spirit-audio.json')
+    required.add('emoticon-audio.json')
     required.update(f'{name}.json' for name in DUNGEON_AUDIO)
-    if windows:
-        required.add('npc-dialog-font.json')
+    # 所有客户端的战场都读取同一份 MSungPRC-Xbold，保留 windows 参数供既有工具调用。
+    required.update((DIALOG_PROFILE, WARROOM_CAPTIONS))
+    captions = root / WARROOM_CAPTIONS
+    if captions.is_file():
+        try:
+            if not captions.read_text(encoding='utf-8-sig').strip():
+                errors.append(f'空词条表 {WARROOM_CAPTIONS}')
+        except UnicodeDecodeError:
+            errors.append(f'战场词条需要 UTF-8 {WARROOM_CAPTIONS}')
     for name in sorted(required):
         if not (root / name).is_file():
             errors.append(f'缺少 {name}')
     for file in sorted(root.glob('*.json')):
         data = json.loads(file.read_bytes())
-        if not isinstance(data, dict):
-            continue
-        if file.name == 'npc-dialog-font.json':
-            if windows:
+        if file.name == DIALOG_PROFILE:
+            # 与 Assets::title_face 及 PictureFont::load 一致，字面、字号缺失时阻止发布。
+            if (not isinstance(data, dict) or data.get('path') != DIALOG_FONT
+                    or data.get('family') != DIALOG_FAMILY or data.get('face_index') != 0
+                    or type(data.get('height')) is not int or data['height'] <= 0
+                    or 'output' in data or not isinstance(data.get('sha256'), str)):
+                errors.append(f'{DIALOG_PROFILE} 未正确登记 {DIALOG_FONT}')
+            else:
                 register(file.name, data)
+            continue
+        if not isinstance(data, dict):
             continue
         group = file.name.removesuffix('-resources.json')
         if group in (*DUNGEON_IMAGES, 'dungeon-entry'):
@@ -345,6 +359,8 @@ def verify(root, *, windows=False, embedded=None, missing_fonts=frozenset()):
         elif name not in image_packages and sha256(path) != digest:
             errors.append(f'{owner} 摘要不一致 {name}')
     check_audio(root, audio, errors)
+    from monster_apc_resources import validate as validate_monster_apc
+    validate_monster_apc(root, errors)
     if errors:
         raise ValueError('\n'.join(errors))
     # 图包的整包摘要、目录和逐条正文用相同的文件快照检查。
@@ -356,6 +372,8 @@ def verify(root, *, windows=False, embedded=None, missing_fonts=frozenset()):
         raise ValueError('\n'.join(errors))
     print(f'已核验 {len(expected.keys() - missing_fonts)} 份客户端素材，{len(image_packages)} 个图包，'
           f'{len(packaged)} 个 IMG 路径')
+    if include_sound_packages:
+        return image_packages | {pack['path'] for manifest in audio for pack in manifest['packages']}
     return image_packages
 
 

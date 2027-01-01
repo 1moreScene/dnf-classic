@@ -16,8 +16,9 @@ struct Impact {
 pub(super) struct Instance {
     pub(super) growth: motion_scale::Growth,
     last: Option<crate::action::Key>,
-    found: bool,
     bleeding: bool,
+    /// 838053 在首次进入四分之一生命时置位。恢复后再次下降也不重置。
+    low_announced: bool,
     pub(super) command: bool,
     impact: Option<Impact>,
 }
@@ -32,15 +33,22 @@ impl Monster {
             4 if !target => self.change_native_ai_mode(13, now),
             13..=15 if target => self.change_native_ai_mode(4, now),
             _ => Ok(()),
+        }?;
+        // 837E50 先完整调用 8379F0，返回后有 2% 的机会再抽取一次 501530。
+        if native_rtti::hela(self.info.monster_index) {
+            self.request_etc_choice(0, 1, Some(2), true); // 837E75
         }
+        Ok(())
     }
 
-    /// 838BAB…838C20 构造器把攻击与死亡声音放进基类的状态音效槽。
-    pub(super) fn enter_zombie(&mut self) {
-        match self.state {
-            State::Attack(_) => self.native.sounds.push("ZOMBIE_ATK"),
-            State::Down => self.native.sounds.push("ZOMBIE_DIE"),
-            _ => {}
+    /// 838000 在 507180 后按原请求值和 +244 的四分之一比较。0C、14 和本机共用首次标志。
+    pub(super) fn hela_hp_speech(&mut self, value: i32) {
+        if value > 0 && native_rtti::hela(self.info.monster_index)
+            && f64::from(value as f32) <= f64::from(self.max_hp()) * 0.25
+            && let Some(zombie) = &mut self.zombie
+            && !std::mem::replace(&mut zombie.low_announced, true)
+        {
+            self.request_speech(24, Some(1), true); // 838086
         }
     }
 
@@ -52,10 +60,6 @@ impl Monster {
         now: i32,
     ) -> Result<()> {
         let zombie = self.zombie.as_mut().unwrap();
-        if !zombie.found {
-            self.native.sounds.push("ZOMBIE_FIND");
-            zombie.found = true;
-        }
         if bleeding != zombie.bleeding {
             zombie.bleeding = bleeding;
             zombie.command = bleeding;
@@ -72,7 +76,7 @@ impl Monster {
             self.request_speech(
                 24,
                 Some((player.runtime.damage.random_value() % 2) as usize),
-                false,
+                true, // 8387D8 在二选一之后仍经 501530。
             );
         }
         Ok(())

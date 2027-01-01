@@ -103,7 +103,7 @@ impl MapScene {
         ScreenView::new(self.mobile_wide, width())
     }
 
-    /// 601090、79693A 和 63C3B1 共用普通层投影，只有当前可见的来源才提交屏幕效果。
+    /// 600FC9 的检查分支、79693A 和 63C3B1 共用普通层投影。ACT 闪屏跳过视口检查。
     pub(crate) fn in_view(&self, position: [i32; 3]) -> bool {
         self.in_view_with_margin(position,[0;2])
     }

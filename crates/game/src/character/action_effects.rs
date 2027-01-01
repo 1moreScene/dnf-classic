@@ -55,10 +55,10 @@ impl FlashScreen {
         }
     }
 
-    /// AEFFB3 的七整数按同一顺序交给屏幕层，来源与受体不另造动画或计时参数。
+    /// AF0EDF 固定传层号 2，6011CA 写入 +C4。底层在普通层的角色、怪物和冰柱之前绘制。
     pub(crate) fn from_act(origin: [i32; 3], start: i32, [rise, hold, fall, alpha, r, g, b]: [i32; 7]) -> Self {
         Self { origin, start, spans: [rise, hold, fall], rgba: [r as u8, g as u8, b as u8, alpha as u8],
-            effect: 0, layer: dnf_pvf::town::Layer::Cover }
+            effect: 0, layer: dnf_pvf::town::Layer::Bottom }
     }
     /// 6011F0 在 ANI 结束时删除实例。中段允许零延迟，按两侧的插值帧过渡。
     pub fn sample(&self, now: i32) -> Option<[u8; 4]> {
@@ -220,6 +220,11 @@ impl ActionEffects {
         }
     }
 
+    /// 清除 +2F9C 的取消残影标志，保留 4DCF60 单独维护的首次绘制时间 +2F90。
+    pub(crate) fn clear_cancel(&mut self) {
+        self.cancel = None;
+    }
+
     /// 4DD2F0 的重入保护和主体快照也用于 6DC31A 在职业状态中触发的取消。
     pub(crate) fn begin_cancel(&mut self, actor: &CharacterRuntime, kind: SkillType) -> bool {
         if kind != SkillType::Active { return false; }
@@ -281,7 +286,7 @@ impl ActionEffects {
         let time = actor.resources.now_ms;
         if let Some(effect) = self.cancel {
             if now.wrapping_sub(effect.started) >= CANCEL_MS {
-                self.cancel = None;
+                self.clear_cancel();
             } else if effect.frame.is_some() {
                 // 4E6B88 只清除重入标记。下一次 4DCF60 才检查旧的 +2F90，超时先归零。
                 if let Some(start) = self.cancel_draw_started {

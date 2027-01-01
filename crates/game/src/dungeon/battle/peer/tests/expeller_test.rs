@@ -1,6 +1,5 @@
 //! 真实天空之城 MAP 行，走正式起身时钟、场景查询、受击回调、装备槽与可靠通知。
 use super::*;
-use crate::character::runtime_resources::ActionOutput;
 use std::collections::BTreeSet;
 
 /// 实际 MAP 和 ANI 推进到挥动、突刺及收招。逐次对照原 80F1D0 的写轴和 520B50 的减速距离。
@@ -190,7 +189,7 @@ fn expeller_proximity_peer() -> Result<()> {
                 ObjectMessage::decode(&msg, [0; 2], [0x111, 11], |id| guest.motion(id))?.unwrap();
             assert!(guest.receive_object(11, packet, &room.collision)?);
         }
-        for (battle, actor) in [(&host, &a), (&guest, &b)] {
+        for battle in [&mut host, &mut guest] {
             let m = &battle.monsters[0];
             assert_eq!(m.soldier_sleeping(), now < end, "{now}");
             assert_eq!(m.knight_grabbable(), now >= end);
@@ -207,11 +206,9 @@ fn expeller_proximity_peer() -> Result<()> {
                 assert_eq!(m.layers().len(), 7);
                 assert_eq!(m.motion_scale(), 1.);
                 assert_eq!(m.knight_damage_percent(&AttackInfo::default()), 100);
-                assert!(
-                    actor.runtime.resources.outputs.iter().any(
-                        |o| matches!(o,ActionOutput::SoundResource(s) if s=="R_EXPELLER_ALIVE")
-                    )
-                );
+                let id = m.identity();
+                assert!(battle.take_object_audio().into_iter().any(|(owner, _, group, tag)|
+                    owner == id && group == -1 && tag == Some("R_EXPELLER_ALIVE")));
             }
         }
     }

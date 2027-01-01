@@ -20,7 +20,7 @@ use dnf_protocol::{
     player::PlayerData,
 };
 use dnf_pvf::town::WorldMap;
-pub(super) use play::{Combat,clear_tower_items};
+pub(super) use play::{Combat,clear_tower_items,consume_revival_coin};
 use rand::{Rng, seq::IndexedRandom};
 
 /// 在频道当前请求内按角色学习等级和装备重算。技能筛选、学习上限和扣料资格由调用方判断。
@@ -48,6 +48,11 @@ fn equipped_skills(
     (skills, modifier)
 }
 
+/// 普通地下城由 FINISH_LOADING 固定校验值。战场没有该命令，按城镇消耗品规则在首次成功时固定。
+fn valid_inventory_mask(known: Option<u32>, mask: u32, war: bool) -> bool {
+    known.map_or(war && mask <= 0x7fff, |value| value == mask)
+}
+
 pub(super) struct Instance {
     pub(super) entry: DungeonEntry,
     pub(super) combat: Combat,
@@ -72,6 +77,17 @@ pub(super) fn snapshot(
 }
 
 impl Store {
+    /// 命令 15 与选定地下城时的命令 16 共用角色任务查询，不能用难度解锁代替任务。
+    pub(super) fn worldmap_gate(
+        &self,
+        row: &crate::Stored,
+        world: &WorldMap,
+    ) -> Result<dnf_game::town::WorldMapGate> {
+        dnf_game::town::worldmap_gate(&self.archive, world, row.character.level, |key| {
+            dimension::quest_access(&self.database, row.id, &[key])
+        })
+    }
+
     /// BuildHellSelection 与 ReadHellEntry 共享完成记录，接取中的前置任务不能开门。
     fn hell_eligible(&self, world: &WorldMap, seats: [Option<u16>; 4]) -> Result<bool> {
         if world.hell_dungeon != Some(1) {
@@ -145,19 +161,19 @@ impl Session {
         self.ready_room(store).is_some()
     }
 
-    /// 耗材验证需要同一份单人或队伍的已加载场景，不能按请求体猜测是否在塔内。
-    fn ready_room<'a>(&'a self, store: &'a Store) -> Option<&'a DungeonEntry> {
-        let entry = match store.parties.run(self.actor_id) {
-            Some(crate::party::Run::Dungeon { entry, .. }) => entry.as_ref(),
+    /// 耗材、补币和倒计时购买使用同一份已加载场景及战斗记录，塔内限制和生死以频道为准。
+    pub(super) fn ready_room<'a>(&'a self, store: &'a Store) -> Option<(&'a DungeonEntry, &'a Combat)> {
+        let (entry, combat) = match store.parties.run(self.actor_id) {
+            Some(crate::party::Run::Dungeon { entry, combat, .. }) => (entry.as_ref(), combat.as_ref()),
             Some(crate::party::Run::Selecting(_) | crate::party::Run::Busy) => return None,
             None => {
                 let Some(instance) = &self.dungeon else {
                     return None;
                 };
-                &instance.entry
+                (&instance.entry, &instance.combat)
             }
         };
-        (entry.phase() == dnf_game::dungeon::EntryPhase::Ready).then_some(entry)
+        (entry.phase() == dnf_game::dungeon::EntryPhase::Ready).then_some((entry, combat))
     }
 
     /// 487D50 的副本耗材请求。先验证连接、模板、槽位和余量，整批提交后再更新房间与客户端。
@@ -169,8 +185,13 @@ impl Session {
     ) -> Result<Vec<u8>> {
         use dnf_protocol::inventory::{Material, UPDATE_ITEM_LIST};
         let denied = vec![0, 23, 0];
-        let Some(entry) = self.ready_room(store) else { return Ok(denied) };
-        let tower = entry.tower_floor().is_some_and(|(floor, _)| floor != 0);
+        let war = store.parties.war_alive(self.actor_id);
+        let tower = if war {
+            false
+        } else {
+            let Some((entry, _)) = self.ready_room(store) else { return Ok(denied) };
+            entry.tower_floor().is_some_and(|(floor, _)| floor != 0)
+        };
         let (Some(row), Some(data)) = (&self.selected, &mut self.loading_data) else {
             return Ok(denied);
         };
@@ -180,7 +201,8 @@ impl Session {
         let Ok((rows, value)) = Material::parse(body) else {
             return Ok(denied);
         };
-        if self.loading_mask != Some(data.inventory_value()? ^ value) {
+        let mask = data.inventory_value()? ^ value;
+        if !valid_inventory_mask(self.loading_mask, mask, war) {
             return Ok(denied);
         }
         let Ok(remaining) = Material::remaining(&rows, &data.inventory) else {
@@ -216,6 +238,7 @@ impl Session {
             return Ok(denied);
         }
         tx.commit()?;
+        self.loading_mask = Some(mask);
         data.inventory = inventory;
         store.parties.slots_changed(self.actor_id, data);
         frames.push(update);
@@ -224,7 +247,7 @@ impl Session {
 
     /// 当前连接持有的角色、已就绪的房间和装备快照须同时匹配。单条条件更新原子提交。
     pub(super) fn decrease_durability(&mut self, store: &mut Store, slot: u8) -> Result<bool> {
-        let ready = self.room_ready(store);
+        let ready = self.room_ready(store) || store.parties.war_alive(self.actor_id);
         let (Some(row), Some(data)) = (&self.selected, &mut self.loading_data) else {
             return Ok(false);
         };
@@ -261,22 +284,25 @@ impl Session {
         Ok(true)
     }
 
-    /// 29 至 30 之间的校验值已经冻结。成功换位必须和持久化、组队快照在同一把锁内完成。
-    pub(super) fn change_skill_slot(&mut self, store: &mut Store, slots: [u8; 2]) -> Result<bool> {
-        let (Some(row), Some(data)) = (&self.selected, &mut self.loading_data) else {
-            return Ok(false);
-        };
-        if self
-            .dungeon
+    /// 通知 29 或 155 到全队收到 30 之间，物品和技能的加载校验值均已冻结。
+    pub(super) fn loading_frozen(&self, store: &Store) -> bool {
+        self.dungeon
             .as_ref()
             .is_some_and(|room| room.entry.phase() != dnf_game::dungeon::EntryPhase::Ready)
             || store
                 .parties
                 .run(self.actor_id)
                 .is_some_and(crate::party::Run::loading)
-        {
+    }
+
+    /// 成功换位必须和持久化、组队快照在同一把锁内完成。
+    pub(super) fn change_skill_slot(&mut self, store: &mut Store, slots: [u8; 2]) -> Result<bool> {
+        if self.loading_frozen(store) {
             return Ok(false);
         }
+        let (Some(row), Some(data)) = (&self.selected, &mut self.loading_data) else {
+            return Ok(false);
+        };
         let info = data.skill_info.as_mut().context("missing SKILL_INFO")?;
         if !dnf_game::skill::slots::can_move_skill(info, slots, |id| {
             dnf_game::skill::learning::load(&store.archive, row.character.job, id).ok()
@@ -300,6 +326,7 @@ impl Session {
     ) -> Result<SelectDungeonReply> {
         let reject = |code| SelectDungeonReply::Rejected { code, detail: None };
         let party = store.parties.find(self.actor_id);
+        let seats = party.map_or([Some(self.actor_id), None, None, None], |p| p.members);
         let tutorial = request == dnf_protocol::dungeon::TUTORIAL;
         let mut dimension = None;
         let mut hell_world = None;
@@ -350,8 +377,12 @@ impl Session {
                 // WDM 可以允许深渊，但单个 DGN 未必有封印格。不可用模式保留命令 16 的拒绝码。
                 return Ok(reject(if request.mode == 1 { 0x13 } else { 0x15 }));
             };
-            // 特殊地下城仅允许有完整塔层表的正常入口，不能附带地狱模式或普通难度解锁。
-            if !entry.script().normal_entry() && !(entry.tower_floor().is_some() && request.mode==0 && request.dungeon_difficulty==0) {
+            // 选图期间人员或资格可能变化，抽图和消耗疲劳前复查当前队伍的所有席位。
+            if entry.script().power_entry() {
+                if let Some(reply) = store.power_dungeon_denial(self.actor_id)? {
+                    return Ok(reply);
+                }
+            } else if !entry.script().normal_entry() && !(entry.tower_floor().is_some() && request.mode==0 && request.dungeon_difficulty==0) {
                 return Ok(reject(0x15));
             }
             let requirements: Vec<_> = world.dungeons.iter()
@@ -360,8 +391,14 @@ impl Session {
             let script = dnf_game::global::stage::GetDungeonByStage(&entry);
             if dnf_game::global::stage::IsDimensionDungeon(script) != 0 {
                 dimension = dimension::DimensionEntry::new(script, store.require_party_size, requirements);
-            } else if !dimension::quest_access(&store.database, row.id, &requirements)? {
-                return Ok(reject(0x15));
+            } else if !requirements.contains(&-1) {
+                // DungeonEntryHandler 239…242、273…286：队长能开选图，不代表每位队员都能进这张图。
+                for actor in seats.into_iter().flatten() {
+                    let member = store.parties.participant(actor)?.0;
+                    if !dimension::quest_access(&store.database, member.id, &requirements)? {
+                        return Ok(reject(0x15));
+                    }
+                }
             }
             random_candidate = request.mode == 0
                 && world.hell_dungeon == Some(1)
@@ -391,7 +428,6 @@ impl Session {
         let maps = store.maps.as_ref().context("missing map catalog")?;
         // 本地服务在脚本允许的候选中等概率选择。未取得原始服务端的随机分布。
         let mut random = rand::rng();
-        let seats = party.map_or([Some(self.actor_id), None, None, None], |p| p.members);
         let mut random_hell = false;
         let mut progress = None;
         if let Some(p) = party
@@ -427,7 +463,7 @@ impl Session {
         let members = party.map_or(1, |p| p.actors().count());
         let notifications = if let Some(info) = entry.tower_info() {
             // 旧版本的 3 号存档可能没有塔表。在入场事务扣票前确认两张持久表已安装。
-            if store.database.pool().is_some() && store.database.query_row(
+            if store.database.query_row(
                 "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN ('tower_records','tower_reward_runs')",
                 [], |r| r.get::<_, i64>(0),
             )? != 2 {
@@ -487,6 +523,7 @@ impl Session {
             // DungeonEntryHandler 在首房分配活动前已选定迷宫。此处只更新本地状态，扣费成功后再发两份通知。
             let dungeon_frame = Notification::DungeonInfo(info).frame()?;
             entry.notify(&store.archive, maps, &dungeon_frame)?;
+            combat.build_dummy_route(&entry, &mut random)?;
             let seed = play::room_random::fresh_seed();
             let room = StartMap {
                 position,
@@ -561,9 +598,12 @@ impl Session {
                     }
                 }
             }
-            if entry.script().uses_fatigue() && let Some(seat) =
-                crate::stamina::charge_in(&tx, &store.guild_rules, &recipients, true)?
-            {
+            if !entry.script().uses_fatigue() {
+                // CharacterStore.DungeonState.cs 入场即使本次消耗为零也先清上一轮待结经验。
+                for (_, id) in recipients.iter().flatten() {
+                    crate::guild::reset_run(&tx, *id)?;
+                }
+            } else if let Some(seat) = crate::stamina::charge_in(&tx, &store.guild_rules, &store.world, &recipients, true)? {
                 frames.push(Frame {
                     kind: 1,
                     opcode: dnf_protocol::town::START_GAME,
@@ -655,12 +695,25 @@ pub(super) fn consume_stacks(
     data: &PlayerData,
     rows: &[dnf_protocol::inventory::Material],
 ) -> Result<bool> {
+    consume_space(tx, id, data, 0, rows)
+}
+
+/// 487D50 的条件扣料也用于宠物消耗品，严格匹配空间、物品、旧数量和有效期。
+pub(super) fn consume_space(
+    tx: &crate::db::Transaction<'_>,
+    id: i64,
+    data: &PlayerData,
+    space: u8,
+    rows: &[dnf_protocol::inventory::Material],
+) -> Result<bool> {
     for item in rows {
-        let old = data.inventory.spaces[&0][&item.slot].additional;
+        let Some(stack) = data.inventory.item(space, item.slot) else { return Ok(false) };
+        let old = stack.additional;
+        if stack.id != item.id || item.amount == 0 || item.amount > old {return Ok(false)}
         let changed = if old == item.amount {
-            tx.execute("DELETE FROM character_items WHERE character_id=?1 AND space=0 AND slot=?2 AND item_id=?3 AND additional=?4 AND (expires_at=0 OR expires_at>unixepoch())",crate::db::params![id,item.slot,item.id,old])?
+            tx.execute("DELETE FROM character_items WHERE character_id=?1 AND space=?5 AND slot=?2 AND item_id=?3 AND additional=?4 AND (expires_at=0 OR expires_at>UNIX_TIMESTAMP())",crate::db::params![id,item.slot,item.id,old,space])?
         } else {
-            tx.execute("UPDATE character_items SET additional=additional-?5 WHERE character_id=?1 AND space=0 AND slot=?2 AND item_id=?3 AND additional=?4 AND (expires_at=0 OR expires_at>unixepoch())",crate::db::params![id,item.slot,item.id,old,item.amount])?
+            tx.execute("UPDATE character_items SET additional=additional-?5 WHERE character_id=?1 AND space=?6 AND slot=?2 AND item_id=?3 AND additional=?4 AND (expires_at=0 OR expires_at>UNIX_TIMESTAMP())",crate::db::params![id,item.slot,item.id,old,item.amount,space])?
         };
         if changed != 1 {
             return Ok(false);

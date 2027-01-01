@@ -1,4 +1,5 @@
 //! 组织 578430 的对象扫描、5E5090 的进入和 5E4C90 的离开通知。
+use anyhow::Context;
 use dnf_pvf::equipment::change_status as stat;
 use crate::global::status::IsValidActiveStatus;
 mod source;
@@ -599,6 +600,10 @@ pub struct StatusProjection {
     /// 5ACBB0 和 5DF790 分别写入异常抗性数组和角色上限，不通过能力编号换算。
     skill_resistances: Vec<(usize, i32)>,
     skill_maxima: Option<(u64, [i32; 2], bool)>,
+    /// 580EA0 的队伍强化与职业上限附加同时生效，撤销其中之一时保留另一项。
+    power_up: Option<[i32; 10]>,
+    /// 4E3730 重建获胜方随机附加时覆盖上一组 5C0570 生成的能力。
+    random_buff: Vec<ChangeStatus>,
     /// 场景持有当前难度。攻击与状态栏按现有穿戴取值，HP/MP 上限只在 4E8010 更新。
     dungeon: Option<(dnf_pvf::town::dungeon::Exorcism, u8, f32)>,
     training: [i32; 3],
@@ -611,6 +616,61 @@ pub struct StatusProjection {
 }
 
 impl StatusProjection {
+    /// 5C05C0..5C0AB6 从势力表 +A8 取行，按等级选浮点值，经 CNChangeStatus +98 登记。
+    pub fn sync_random_buff(
+        &mut self,
+        player: &mut PlayerCharacter,
+        source: Option<(&dnf_pvf::power::PowerRules, dnf_protocol::guild::power::RandomBuff)>,
+    ) -> Result<bool> {
+        let mut next = Vec::new();
+        if let Some((rules, buff)) = source {
+            let row = rules.random_buffs.get(usize::from(buff.kind)).context("无效随机增益类型")?;
+            let index = buff.grade.checked_sub(1).context("随机增益等级从一开始")?;
+            let value = *row.amounts.get(usize::from(index)).context("无效随机增益等级")?;
+            let kinds: &[i32] = match row.kind {
+                0 => &[stat::COOL_TIME],
+                1 => &[stat::STRENGTH, stat::INTELLIGENCE],
+                2 => &[stat::PHYSICAL_CRITICAL, stat::MAGICAL_CRITICAL],
+                3 => &[stat::ATTACK_SPEED, stat::CAST_SPEED, stat::MOVE_SPEED],
+                4 => &[stat::ALL_ELEMENT_ATTACK],
+                5 => &[stat::STUCK, stat::STUCK_RESISTANCE],
+                6 => &[stat::ALL_ELEMENT_RESISTANCE],
+                7 => &[stat::ALL_ACTIVE_STATUS_RESISTANCE],
+                _ => anyhow::bail!("未定义随机增益类型"),
+            };
+            for &kind in kinds {
+                // 5C0963 为命中修正单独乘 D46840 的 -0.1f。回避保留原数值。
+                let amount = if kind == stat::STUCK { value * -0.1 } else { value };
+                next.push(crate::global::status::CreateChangeStatus(kind, row.percent, amount));
+            }
+        }
+        if next == self.random_buff {
+            return Ok(false);
+        }
+        self.random_buff = next;
+        self.rebuild(&mut player.runtime.attributes)?;
+        player.on_attributes_changed(true, false)?;
+        Ok(true)
+    }
+
+    /// 4263AE、B02332 共用一份强化。5DF3E0 和 5DF830 按受体控制权保持当前 HP、MP 比例。
+    pub fn sync_power_up(
+        &mut self,
+        player: &mut PlayerCharacter,
+        rules: Option<&dnf_pvf::power::PowerRules>,
+    ) -> Result<bool> {
+        let next = rules.map(|r| -> Result<[i32; 10]> {
+            r.values.get("[power up bonus]").and_then(|v| v.get(..10))
+                .and_then(|v| v.try_into().ok()).context("缺少强化队伍属性")
+        }).transpose()?;
+        if next == self.power_up {
+            return Ok(false);
+        }
+        self.power_up = next;
+        player.change_maximum_bonus(|a| self.rebuild(a).map(|_| ()))?;
+        Ok(true)
+    }
+
     /// 445397、42B89B 各调一次 4E8010。换房不重复按体力补血，换装由 rebase 重新求攻击倍率。
     pub fn enter_dungeon(
         &mut self,
@@ -675,10 +735,10 @@ impl StatusProjection {
 
     /// 无变化来源时无需保留换装前的属性副本。
     fn empty(&self) -> bool {
-        self.skill_resistances.is_empty() && self.skill_maxima.is_none() && self.dungeon.is_none() && self.training == [0; 3] && self.installed.is_empty() && self.field.is_empty() && self.timed.is_empty() && self.items.is_empty()
+        self.power_up.is_none() && self.random_buff.is_empty() && self.skill_resistances.is_empty() && self.skill_maxima.is_none() && self.dungeon.is_none() && self.training == [0; 3] && self.installed.is_empty() && self.field.is_empty() && self.timed.is_empty() && self.items.is_empty()
     }
 
-    /// 47E6A0 同一物品重新计时。始终从原值叠加，换装不会永久写入临时能力。
+    /// 47E6A0 普通物品重新计时，578F40 允许叠加的能力按次保留独立期限。
     pub fn use_stats(
         &mut self,
         attributes: &mut CharacterAttributes,
@@ -687,16 +747,41 @@ impl StatusProjection {
         now: i32,
     ) -> Result<bool> {
         let end = now.wrapping_add(stats.duration_ms);
-        self.items.retain(|row| row.0 != id);
+        let stackable = stats.changes.iter()
+            .any(|c| ItemStats::category_limit(stats.change_category(c.kind)) > 1);
+        self.items.retain(|row| row.2.wrapping_sub(now) > 0 && (stackable || row.0 != id));
         self.install_item(id, stats, end);
         self.rebuild(attributes)
     }
 
     /// 578F40 的替换也发生在重新选角恢复增益时。保留被替换物品的计时记录，避免下帧重新添加。
     fn install_item(&mut self, id: u32, stats: &ItemStats, end: i32) {
-        for (_, old, _) in &mut self.items {
-            old.replace_categories(stats);
+        // 578FFE..579054 按类别计数，达到上限才卸下最早的一项，不刷新同组其余计时。
+        for change in &stats.changes {
+            let category = stats.change_category(change.kind);
+            let limit = ItemStats::category_limit(category);
+            if limit == 0 {
+                continue;
+            }
+            let mut count = 0;
+            for (_, old, _) in self.items.iter_mut().rev() {
+                for i in (0..old.changes.len()).rev() {
+                    if old.change_category(old.changes[i].kind) == category {
+                        count += 1;
+                        if count >= limit {
+                            old.changes.remove(i);
+                        }
+                    }
+                }
+            }
         }
+        for (_, old, _) in &mut self.items {
+            old.resistances.retain(|(index, _)| {
+                !stats.resistances.iter().any(|(other, _)| other == index)
+            });
+        }
+        self.items.retain(|(_, old, _)| old.maintenance[2] || old.buff.is_some()
+            || !old.changes.is_empty() || !old.resistances.is_empty());
         self.items.push((id, stats.clone(), end));
     }
 
@@ -762,7 +847,17 @@ impl StatusProjection {
         for &(index, value) in &self.skill_resistances {
             a.add_resistance_row(index, value)?;
         }
-        if let Some((_, [hp, mp], reference)) = self.skill_maxima {
+        if let Some(values) = self.power_up {
+            // 580F38..58109D 的 B2 逐项调用 CNChangeStatus +98，不把首列当作属性。
+            let kinds = [stat::STRENGTH, stat::PHYSICAL_DEFENSE, stat::INTELLIGENCE,
+                stat::MAGICAL_DEFENSE, stat::ATTACK_SPEED, stat::CAST_SPEED, stat::MOVE_SPEED];
+            for (kind, &value) in kinds.into_iter().zip(&values[1..8]) {
+                apply_status(a, &crate::global::status::CreateChangeStatus(kind, false, value as f32))?;
+            }
+        }
+        // 581117..581148 的 B3 与 581520 天籁之音使用同一个 5DF790 上限消费者。
+        for (_, [hp, mp], reference) in self.skill_maxima.into_iter()
+            .chain(self.power_up.map(|v| (0, [v[8], v[9]], false))) {
             if reference {
                 a.add_flat_maximum("[hp max]", f64::from(hp))?;
             } else {
@@ -770,7 +865,7 @@ impl StatusProjection {
             }
             a.add_base("[mp max]", mp)?;
         }
-        for change in self.installed.iter().chain(&self.field).chain(
+        for change in self.random_buff.iter().chain(&self.installed).chain(&self.field).chain(
             self.timed
                 .iter()
                 .filter(|c| c.kind != stat::PHYSICAL_CRITICAL),
@@ -973,6 +1068,13 @@ fn apply_status(a: &mut CharacterAttributes, c: &ChangeStatus) -> Result<()> {
                 tag(a, name)?;
             }
         }
+        stat::CANCEL_ELEMENT_RESISTANCE => {
+            // 5B0610..5B068D 将四项基值和倍率各自抵消，忽略传入的百分比。
+            for name in &ATTRIBUTE_TAGS[6..10] {
+                a.set_base(name, 0)?;
+                a.set_multiplier(name, 0.)?;
+            }
+        }
         stat::ALL_ACTIVE_STATUS_RESISTANCE => {
             // 5B0695 和 5C8AAB 共用 92ABC0，索引 12、13 返回 18 并跳过。
             for name in ActiveStatus::ALL.into_iter().filter_map(ActiveStatus::resistance_tag) {
@@ -1002,6 +1104,12 @@ fn apply_status(a: &mut CharacterAttributes, c: &ChangeStatus) -> Result<()> {
         }
         stat::RIGIDITY => field(&mut a.hit_stun),
         stat::FIRE_ATTACK..=stat::LIGHT_ATTACK => field(&mut a.elemental_damage[(c.kind - stat::FIRE_ATTACK) as usize]),
+        // 5B156F..5B15E8 从 +A8 开始对四个属性逐一累加，百分数与平值分开。
+        stat::ALL_ELEMENT_ATTACK => {
+            for element in &mut a.elemental_damage {
+                field(element);
+            }
+        }
         stat::MP_MAX => tag(a, "[mp max]")?,
         // 5B15F0..5B1650 分别累加浮点百分比和截断后的整点，46F318 写回单精度。
         stat::COOL_TIME => a.cool_time_multiplier += if c.percent { c.value * 0.01 } else { n as f32 },

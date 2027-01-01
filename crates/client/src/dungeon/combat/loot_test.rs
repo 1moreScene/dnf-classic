@@ -255,3 +255,65 @@ fn dungeon_loot_scene() -> Result<()> {
     assert!(room.combat.loot.pickups.is_empty());
     Ok(())
 }
+
+/// 884D54、88500D、88499D 沿实际地面物品与 46 请求验证视野升级和自动拾取。
+#[test]
+fn creature_fetch_loot() -> Result<()> {
+    use crate::audio::SceneAudio;
+    use dnf_game::dungeon::buildings::DropMotion;
+    let root=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets=Assets::open(&root)?;
+    assets.load_chinese_numbered_strings()?;
+    let (mut room,mut active)=crate::dungeon::room_fixture_test::setup(&mut assets,0)?;
+    let owner=active.actor_id;
+    let mut ui=crate::dungeon::creature::tests::equipped(&assets,owner,63025)?;
+    let mut audio=SceneAudio::default();
+    let origin=active.player.runtime.position();
+    let item=GroundItem{uid:1,index:0,additional:231,durability:0,enhance:0,value:0,owner:u16::MAX};
+    // 两件同位置的金币，先收较小编号。第二次请求不能让第一件重新进入搜索结果。
+    for uid in [1, 2] {
+        let item = GroundItem { uid, ..item };
+        let motion = DropMotion::monster(1, std::num::NonZeroU32::new(5).unwrap(), &item, origin, 0);
+        room.combat.place_drop(&assets, item, motion, 0)?;
+        let drop = room.combat.ground.get_mut(&uid).unwrap();
+        drop.motion = None;
+        drop.position = [origin[0] - 200, origin[1], 0];
+    }
+    ui.data.creatures.get_mut(&1).unwrap().level=19;
+    for t in [0,200] {
+        room.advance_creatures(&mut assets,&mut active,&mut ui,&mut audio,t)?;
+        assert!(room.creatures[&owner].fetch.target.is_none());
+    }
+    ui.data.creatures.get_mut(&1).unwrap().level=20;
+    room.advance_creatures(&mut assets,&mut active,&mut ui,&mut audio,400)?;
+    assert_eq!(room.creatures[&owner].fetch.target,Some(1));
+    for t in (420..6000).step_by(20) {
+        room.advance_creatures(&mut assets,&mut active,&mut ui,&mut audio,t)?;
+    }
+    let sent=room.commands.iter().filter(|(id,_)|*id==GET_ITEM).collect::<Vec<_>>();
+    assert_eq!(sent.len(), 2);
+    for (entry, uid) in sent.into_iter().zip([1, 2]) {
+        let request = GetItem::parse(&entry.1)?;
+        assert_eq!(request.uid, uid);
+        assert_eq!(request.item_position, request.actor_position);
+    }
+    assert_eq!(active.player.runtime.position(),origin);
+    assert_eq!(room.creatures[&owner].fetch.sent, std::collections::BTreeSet::from([1, 2]));
+    // 第一件确认后只撤销自身。第二件仍可由玩家主动请求，宠物不能替玩家做此选择。
+    let mut gold = vec![1, 0, 9, 0, 1, 231, 0, 0, 0, 0];
+    gold.extend([0; 19]);
+    room.combat.confirm_pickup(&mut Reader::new(&gold), 0, &mut assets)?;
+    room.advance_creatures(&mut assets, &mut active, &mut ui, &mut audio, 6000)?;
+    assert_eq!(room.creatures[&owner].fetch.sent, std::collections::BTreeSet::from([2]));
+    room.commands.clear();
+    room.combat.begin_pickup(2, origin, &mut room.commands)?;
+    assert_eq!(room.commands.len(), 1);
+    assert_eq!(GetItem::parse(&room.commands[0].1)?.uid, 2);
+    // change_room 的同一重置入口。下房复用的地面编号应可再次锁定。
+    room.creatures.get_mut(&owner).unwrap().reset_position();
+    room.advance_creatures(&mut assets, &mut active, &mut ui, &mut audio, 6020)?;
+    assert!(room.creatures[&owner].fetch.sent.is_empty());
+    room.advance_creatures(&mut assets, &mut active, &mut ui, &mut audio, 6220)?;
+    assert_eq!(room.creatures[&owner].fetch.target, Some(2));
+    Ok(())
+}

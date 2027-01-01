@@ -7,6 +7,10 @@ use std::{collections::BTreeSet, path::Path};
 
 #[path = "tests/bloodhell_events_test.rs"]
 mod bloodhell_events;
+#[path = "tests/daily_items_test.rs"]
+mod daily_items;
+#[path = "tests/tower_consumables_test.rs"]
+mod tower_consumables;
 #[path = "tests/fortress_test.rs"]
 mod fortress;
 #[path = "tests/vehemos_objects_test.rs"]
@@ -17,6 +21,8 @@ mod jungle_objects;
 mod purgatory;
 #[path = "tests/gbl_test.rs"]
 mod gbl;
+#[path = "tests/hameln_test.rs"]
+mod hameln;
 #[path = "tests/spine_test.rs"]
 mod spine;
 #[path = "tests/antberr_test.rs"]
@@ -31,6 +37,42 @@ fn archive() -> Result<Archive> {
         )),
         &KeyMaterial::default(),
     )
+}
+
+/// 以原教学和普通 DGN 核对未团灭、离场团灭、复活重开及恰好到期时的付款资格。
+#[test]
+fn revival_deadline_and_party_seats() -> Result<()> {
+    use std::time::Duration;
+    let pvf = archive()?;
+    let world = WorldMap::load(&pvf, 1)?;
+    let standard = DungeonEntry::select(&pvf, &world, 60, SelectDungeon {
+        dungeon_index: 1, dungeon_difficulty: 0, mode: 0,
+    })?;
+    for entry in [standard, DungeonEntry::tutorial(&pvf, 1)?] {
+        let now = Instant::now();
+        let seats = [Some(11), None, Some(13), None];
+        let remaining = [None, None, Some(13), None];
+        let mut state = Combat::default();
+        state.dead.insert(13);
+        assert_eq!(state.death_settlement(&entry, seats, now), None);
+        assert!(state.revivable(13, now + Duration::from_secs(60)));
+        let deadline = now + Duration::from_secs(10);
+        assert_eq!(state.death_settlement(&entry, remaining, now), Some(deadline));
+        assert_eq!(state.death_settlement(&entry, remaining, deadline), Some(deadline));
+        assert!(state.revivable(13, deadline - Duration::from_millis(1)));
+        assert!(!state.revivable(13, deadline));
+        state.revive(13, 13);
+        assert!(state.revival_deadline.is_none());
+        assert!(!state.revivable(13, now));
+        state.dead.insert(13);
+        let next = state.death_settlement(&entry, remaining, deadline);
+        assert_eq!(next, Some(deadline + Duration::from_secs(10)));
+        assert!(state.allowed(&entry, 13));
+        state.clear = Some((0, 1));
+        assert!(!state.revivable(13, deadline));
+        assert_eq!(state.death_settlement(&entry, remaining, deadline), None);
+    }
+    Ok(())
 }
 
 /// 两名队员的神圣祝福独立计时。首个复活不动币数，同一时刻过期的另一项恢复普通死亡。
@@ -107,7 +149,7 @@ fn noirpera_event_monsters() -> Result<()> {
     let fixture = crate::db::TestDatabase::new()?;
     let db = fixture.connect(&[])?;
     assert!(!event_monsters::enabled(&db)?);
-    db.execute("INSERT INTO dnf_event_log(event_type,start_time,end_time) VALUES(36,unixepoch()+100,0)", [])?;
+    db.execute("INSERT INTO dnf_event_log(event_type,start_time,end_time) VALUES(36,UNIX_TIMESTAMP()+100,0)", [])?;
     assert!(!event_monsters::enabled(&db)?);
     db.execute("UPDATE dnf_event_log SET start_time=0,end_time=1", [])?;
     assert!(!event_monsters::enabled(&db)?);
@@ -1092,7 +1134,7 @@ fn pickup_stack() -> Result<()> {
     })?;
     assert_eq!(row, (first, 2));
     for slot in first..=last {
-        db.execute("INSERT OR REPLACE INTO character_items(character_id,space,slot,item_id,additional) VALUES(1,0,?1,?2,?3)",crate::db::params![slot,index,limit])?;
+        db.execute("REPLACE INTO character_items(character_id,space,slot,item_id,additional) VALUES(1,0,?1,?2,?3)",crate::db::params![slot,index,limit])?;
     }
     assert_eq!(
         run.pickup(3, [1, 0], 1, &db, seats, &mut updates)?
@@ -1112,6 +1154,25 @@ fn review_party_gold() -> Result<()> {
     db.execute_batch(
         "INSERT INTO character_progress(character_id,gold) VALUES(1,100),(3,200),(4,2147483647);",
     )?;
+    // 最后一席为前两席的在线师父。其背包溢出时整队奖励和两名徒弟的贡献都应回滚。
+    db.execute("UPDATE characters SET level=55 WHERE character_id=4", [])?;
+    db.execute("INSERT INTO mentor_relations(student_id,mentor_id) VALUES(1,4),(3,4)", [])?;
+    let store = crate::Store::open(
+        &fixture.path,
+        &crate::Resources::Files(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client/Script.pvf")),
+    )?;
+    let mut master = crate::Session::new(44, Default::default());
+    master.account = Some(1);
+    master.selected = store.list(1)?.into_iter().find(|row| row.id == 4);
+    master.town_announced = true;
+    master.outbox = Some(Default::default());
+    store.world.register(&master)?;
+    let contribution = |student: i64| {
+        db.query_row(
+            "SELECT COALESCE(MAX(gold),0) FROM mentor_contributions WHERE student_id=?1 AND mentor_id=4",
+            [student], |r| r.get::<_, u32>(0),
+        )
+    };
     let balance = |id: i64| {
         db.query_row(
             "SELECT gold FROM character_progress WHERE character_id=?1",
@@ -1136,11 +1197,12 @@ fn review_party_gold() -> Result<()> {
     run.ground.insert(7, ([0, 0], item));
     let mut updates = vec![];
     assert_eq!(
-        run.pickup(7, [0, 0], 33, &db, seats, &mut updates)?
+        run.distribute(7, [0, 0], 33, &db, &store.world, seats, &mut updates, None, false)?
             .unwrap_err(),
         0x15
     );
     assert!(updates.is_empty() && run.ground.contains_key(&7));
+    assert_eq!([contribution(1)?, contribution(3)?], [0, 0]);
     assert_eq!(
         [balance(1)?, balance(3)?, balance(4)?],
         [100, 200, i32::MAX as u32]
@@ -1150,7 +1212,7 @@ fn review_party_gold() -> Result<()> {
         [],
     )?;
     let picked = run
-        .pickup(7, [0, 0], 33, &db, seats, &mut updates)?
+        .distribute(7, [0, 0], 33, &db, &store.world, seats, &mut updates, None, false)?
         .unwrap();
     assert_eq!(picked.opcode, ITEM_PICKED);
     assert_eq!(
@@ -1170,46 +1232,186 @@ fn review_party_gold() -> Result<()> {
         assert_eq!(frame.body[9..13], gold.to_le_bytes());
     }
     assert!(
-        run.pickup(7, [0, 0], 33, &db, seats, &mut updates)?
+        run.distribute(7, [0, 0], 33, &db, &store.world, seats, &mut updates, None, false)?
             .is_err()
     );
     assert_eq!(updates.len(), 3);
+    assert_eq!([contribution(1)?, contribution(3)?], [3, 5]);
+    // 黄金牌按奖励原值累加，不抵扣费用。余额不足时不能增加贡献，师父下线后也不再增加。
+    let card = crate::dungeon::rewards::ClearCards {
+        cost: 100,
+        rows: [vec![], vec![(0, 50)]],
+        ..Default::default()
+    };
+    let rules = run.rules.as_ref().unwrap();
+    assert!(card.claim(&db, &store.world, 1, rules, 1)?.is_some());
+    assert!(card.claim(&db, &store.world, 1, rules, 1)?.is_none());
+    assert_eq!((balance(1)?, contribution(1)?), (53, 53));
+    assert!(store.world.unregister(4));
+    assert!(card.claim(&db, &store.world, 3, rules, 1)?.is_some());
+    assert_eq!((balance(3)?, contribution(3)?), (155, 5));
     Ok(())
 }
 
-/// 参考服对非零比例设最低一经验，满级覆盖所有分项，组队拆分项不再累加。
+/// 73 保留四秒选择窗口。最后一席选完立即允许队长发 75，离队后只核对仍在队的席位。
+#[test]
+fn clear_cards_early_return() {
+    let seats = [Some(11), None, Some(22), None];
+    let mut state = Combat {
+        clear: Some((0, 2)),
+        selection: CardSelection::Deal([(11, 1), (22, 1)].into()),
+        ..Default::default()
+    };
+    let start = Instant::now();
+    assert_eq!(state.release_selection(seats).unwrap().opcode, CARD_SELECT_RIGHT_STATE);
+    let deadline = state.selection_deadline().unwrap();
+    assert!(deadline >= start + std::time::Duration::from_secs(4));
+    assert!(deadline <= Instant::now() + std::time::Duration::from_secs(4));
+    state.return_at.insert(11, deadline);
+    assert!(!state.finished_cards(seats));
+    assert!(state.finished_cards([Some(11), None, None, None]));
+    state.return_at.insert(22, deadline);
+    assert!(state.finished_cards(seats));
+    assert_eq!(state.selection_deadline(), Some(deadline));
+}
+
+/// 仅穿戴且未到期的装扮惠及全队，空席不计人数，宠物与限时经验药仅计本人。
 #[test]
 fn review_clear_bonuses() -> Result<()> {
-    for (level, base, members, avatar, channel, total) in [
-        (1, 3, 1, 1, 1, 5),
-        (1, 120, 2, 6, 12, 138),
-        (
-            dnf_game::character::experience::CHARACTER_LEVEL_LIMIT,
-            0,
-            2,
-            0,
-            0,
-            0,
-        ),
+    let pvf = archive()?;
+    let catalog = dnf_pvf::equipment::Catalog::load_runtime(&pvf)?;
+    let services = &catalog.1.premium;
+    for kind in [5, 12] {
+        assert_eq!(services.experience_percent(kind), Some(5));
+    }
+    for kind in [43, 44] {
+        assert_eq!(services.experience_percent(kind), None);
+    }
+    let fixture = crate::db::TestDatabase::new()?;
+    let db = fixture.connect(&[1, 2])?;
+    db.execute_batch(
+        "INSERT INTO character_items(character_id,space,slot,item_id,expires_at,creature_uid)
+         VALUES (1,1,0,39000,0,0),(1,3,19,63003,0,0),(2,3,0,39000,100,0),(2,3,19,63003,100,9);
+         INSERT INTO character_timed_items VALUES (2,7559,1,7559,100);
+         INSERT INTO account_premiums VALUES (1,256,200),(1,44,200);",
+    )?;
+    let team = [Some((11, 1)), None, None, Some((22, 2))];
+    let solo = [None, None, None, Some((22, 2))];
+    let rules = RewardRules::load(&pvf)?;
+    let bonuses = |seats, now| {
+        ClearBonuses::for_members(&db, &catalog, seats, &rules, ClearEvents::default(), now)
+    };
+    let party = bonuses(team, 99)?;
+    let alone = bonuses(solo, 99)?;
+    let expired = bonuses(team, 100)?;
+    let prize = |base| super::super::rewards::Settlement {
+        unlocked: 0,
+        result: vec![],
+        gold: 0,
+        paid_max: 0,
+        reward: ClearReward {
+            base,
+            party: base / 2,
+            ..Default::default()
+        },
+    };
+    for (bonus, base, avatar, channel, pet, item, total) in [
+        (party[0], 120, 6, 12, 0, 0, 138),
+        (party[3], 120, 6, 12, 6, 120, 264),
+        (alone[3], 120, 2, 12, 6, 120, 260),
+        (alone[3], 3, 1, 1, 1, 3, 9),
+        (expired[0], 120, 0, 12, 0, 0, 132),
+        (expired[3], 120, 0, 12, 0, 0, 132),
     ] {
-        let mut settlement = super::super::rewards::Settlement {
-            unlocked: 0,
-            result: vec![],
-            gold: 0,
-            paid_max: 0,
-            reward: ClearReward {
-                base,
-                party: base / 2,
-                ..Default::default()
-            },
-        };
-        settlement.apply_bonuses(level, 10, true, members);
+        let mut settlement = prize(base);
+        settlement.apply_bonuses(10, bonus)?;
         let reward = ClearReward::parse(&settlement.reward.body()?)?;
         assert_eq!(
-            (reward.avatar, reward.channel, reward.total()?),
-            (avatar, channel, total)
+            (reward.avatar, reward.channel, reward.pet, reward.item, reward.total()?),
+            (avatar, channel, pet, item, total)
         );
+        assert_eq!(settlement.experience_award(59)?, (total, base));
+        assert_eq!(settlement.experience_award(60)?, (0, 0));
     }
+
+    // 组队清场时锁定男女搭配与女枪手两份活动。单人不触发组队项，经验药和燃烧各自按条件结算。
+    db.execute_batch(
+        "INSERT INTO dnf_event_log(event_type,parameter1,start_time)
+         VALUES (3,-1,98),(15,-1,98),(54,10,98),(75,-1,98),(102,-1,99);
+         UPDATE characters SET cumulative_fatigue=24 WHERE character_id=2;",
+    )?;
+    let locked = ClearEvents::read(&db, [Some(0), None, None, Some(5)], 98)?;
+    let current = ClearEvents::read(&db, [None, None, None, Some(5)], 99)?;
+    db.execute("UPDATE dnf_event_log SET end_time=99", [])?;
+    let ended = ClearEvents::read(&db, [Some(0), None, None, Some(5)], 99)?;
+    for (events, seats, event, item) in [
+        (locked, team, 156, 180),
+        (current, solo, 120, 60),
+        (ended, team, 0, 120),
+    ] {
+        let bonus = ClearBonuses::for_members(&db, &catalog, seats, &rules, events, 99)?;
+        let mut settlement = prize(120);
+        settlement.apply_bonuses(0, bonus[3])?;
+        let reward = ClearReward::parse(&settlement.reward.body()?)?;
+        assert_eq!((reward.event, reward.item), (event, item));
+        assert_eq!(reward.event_type, u8::from(event != 0));
+        assert_eq!(reward.total()?, 120 + reward.avatar + reward.pet + item + event);
+    }
+
+    // 迷乱之村哈穆林按 60 级参与等级差计算。只穿装扮，无经验药、宠物或频道。
+    db.execute("UPDATE character_items SET space=3 WHERE character_id=1 AND slot=0", [])?;
+    let single = bonuses([team[0], None, None, None], 100)?;
+    let world = WorldMap::load(&pvf, 7)?;
+    let entry = DungeonEntry::select(&pvf, &world, 60, SelectDungeon {
+        dungeon_index: 51, dungeon_difficulty: 3, mode: 0,
+    })?;
+    let mut settlement = rules.settle(&entry, 60, 1, 72, 0, [10, 0, 0, 1])?;
+    settlement.apply_bonuses(0, single[0])?;
+    let reward = ClearReward::parse(&settlement.reward.body()?)?;
+    // DGN 51 基准 53 级的参考值 1177，王者倍率 2.2、DGN 权重 1.1，等级差 -7 后保留 5%。
+    assert_eq!((reward.base, reward.avatar, reward.total()?), (783, 15, 798));
+    // 53 级金币基数 849、波动 15%，王者难度的 1.6 倍率参与两次取整。
+    assert_eq!((settlement.paid_max, reward.cost), (1523, 9300));
+    assert!((1126..=1523).contains(&settlement.gold));
+    assert_eq!((reward.channel, reward.pet, reward.rank), (0, 0, 0));
+    assert_eq!(settlement.experience_award(60)?, (0, 0));
+    Ok(())
+}
+
+/// 南部溪谷从首房走到领主房，按 DGN 禁用黄金牌。免费牌和通关经验仍由公共公式计算。
+#[test]
+fn power_dungeon_cards() -> Result<()> {
+    use rand::{SeedableRng, rngs::StdRng};
+    let pvf = archive()?;
+    let maps = MapCatalog::load(&pvf)?;
+    let world = WorldMap::load(&pvf, 14)?;
+    let mut entry = DungeonEntry::select(&pvf, &world, 58, SelectDungeon {
+        dungeon_index: 100, dungeon_difficulty: 0, mode: 0,
+    })?;
+    entry.notify(&pvf, &maps, &Notification::DungeonInfo(DungeonInfo {
+        dungeon_index: 100, dungeon_difficulty: 0, maze_index: 0, boss_position: [0, 2],
+        seal_door_position: [0; 2],
+    }).frame()?)?;
+    for (position, map_index) in [
+        ([4, 1], 12000), ([3, 1], 12001), ([2, 1], 12002),
+        ([1, 1], 12005), ([1, 2], 12004), ([0, 2], 12006),
+    ] {
+        let (monsters, _) = maps.monster_rows(&entry, map_index, 1, 10000, &[])?;
+        entry.notify(&pvf, &maps, &Notification::StartMap(StartMap {
+            position, map_random_seed: 0, dungeon_flags: 0,
+            info: MapInfo::Create(MapCreateInfo { map_index, monsters, items: vec![], hell_enabled: 0 }),
+        }).frame()?)?;
+        entry.release_loading()?;
+    }
+    let mut rules = RewardRules::load(&pvf)?;
+    let prize = rules.settle(&entry, 58, 1, 72, 0, [15, 0, 0, 1])?;
+    assert_eq!(prize.reward.cost, 0);
+    assert!(prize.reward.base > 0);
+    let mut cards = rules.clear_cards(&pvf, &entry, &prize, &mut StdRng::seed_from_u64(100))?;
+    assert_eq!(cards.rows[0][0], (0, prize.gold));
+    assert!(cards.rows[1].is_empty() && !cards.finished());
+    cards.selected[0] = Some((0, 0));
+    assert!(cards.finished());
     Ok(())
 }
 

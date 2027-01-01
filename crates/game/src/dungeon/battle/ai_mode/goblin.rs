@@ -14,6 +14,9 @@ impl Monster {
         now: i32,
         mut random: impl FnMut() -> u32,
     ) -> Result<()> {
+        if native_rtti::ai_mode_callback(self.info.monster_index) == 0x84C430 {
+            return self.advance_kinol_mode(now, random);
+        }
         if native_rtti::ai_mode_callback(self.info.monster_index) != 0x849A20
             || self.native_ai_mode.mode == 7
         {
@@ -77,7 +80,7 @@ impl Monster {
                 self.native.sounds.push("GOBLIN_SUICIDAL");
                 // 848DC0 在模式切换和声音之后从 2、3 中选择台词。
                 let index = (self.reaction.runtime.random_value() & 1) as usize;
-                self.request_speech(24, Some(index + 2), false);
+                self.request_speech(24, Some(index + 2), true); // 848DDD 再经 501530。
             }
             14 => self.ador.explode = true,
             _ => {}

@@ -194,10 +194,14 @@ fn main() -> Result<()> {
         let (path, doc) = PassiveObjectDocument::load_indexed(&pvf, id, &paths)?;
         let registered = breakable::breakable(id).is_some();
         let damageable = registered || doc.hp_max.is_some_and(|hp| hp > 0);
-        let attack_trigger = doc.basic_action.is_some() && doc.attack.is_some()
-            && ObjectAction::map_layers(&pvf, &path, &doc)?.attack_trigger;
+        let layers = doc.basic_action.as_deref().filter(|name| !name.is_empty())
+            .map(|_| ObjectAction::map_layers(&pvf, &path, &doc)).transpose()?;
+        let attack_trigger = layers.as_ref().is_some_and(|l| l.attack_trigger);
+        // 与 map_objects::create 一致，保留只创建子物件、换动作或监听离场的 ACT。
         let dynamic = damageable || doc.trap || breakable::gate_keeper(id)
-            || breakable::field_object(id) || dnf_game::passive_object::native_map_object(id) || attack_trigger;
+            || breakable::field_object(id) || dnf_game::passive_object::native_map_object(id)
+            || layers.as_ref().is_some_and(|l| l.attack_trigger || l.external_behavior
+                || l.custom_summon || l.character_creation || l.observes_removal);
         let initial = dynamic.then(|| probe(&pvf, id)).transpose()?;
         objects.insert(
             id,

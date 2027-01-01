@@ -19,6 +19,17 @@ mod object_action;
 pub use object_action::*;
 
 pub const SET_STATE: u16 = 5;
+
+/// 4DA03E、4E5255 通过 51F090 登记宠物，第二字沿用主人对象号。
+pub const CREATURE_NETWORK: u16 = 0x81;
+
+impl SetStatePacket {
+    /// 942D5D 按完整身份查找。接收端还需核对发送席、存活状态和实际出战宠物。
+    pub fn creature_owner(&self, sender: u16, identity: Option<[u16; 2]>) -> bool {
+        self.network_id == CREATURE_NETWORK && self.object_id == sender
+            && identity == Some([APC_NETWORK, sender])
+    }
+}
 pub const USE_SKILL: u16 = 0x19;
 pub const USE_ITEM: u16 = 0x18;
 pub const THROW_MASTERY: u16 = 0x11;

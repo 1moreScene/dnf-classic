@@ -427,6 +427,7 @@ fn fighter_striker_combo_dance_live_swap() -> Result<()> {
     let mut local = actor(&a, false)?;
     let mut peer = actor(&a, true)?;
     let map = crate::world::CNRDMap {
+        original_gate_cells: Default::default(),
         tiles: vec![],
         extended_tiles: vec![],
         virtual_movable_area: vec![],

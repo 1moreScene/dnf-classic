@@ -27,13 +27,14 @@ class RebuildFiles(unittest.TestCase):
     def test_full_rebuild(self):
         """从真实安装目录生成完整清单，检查视频编号、含空格的曲名和原生词条正文。"""
         client = load_sources()['client']
-        self.assertEqual(files.rebuild(client, self.output), 142)
+        self.assertEqual(files.rebuild(client, self.output), 143)
         actual = {p.relative_to(self.output).as_posix(): sha256(p)
                   for p in self.output.rglob('*') if p.is_file()}
         self.assertEqual(actual, files.recipe(files.native_files(client)))
         self.assertEqual(Counter(name.split('/')[0] for name in actual),
-                         {'Music': 94, 'Video': 23, 'Fonts': 4, 'Strings': 16, 'native': 4, 'audio.xml': 1})
+                         {'Music': 95, 'Video': 23, 'Fonts': 4, 'Strings': 16, 'native': 4, 'audio.xml': 1})
         self.assertIn('Music/spinalcord .ogg', actual)
+        self.assertEqual(actual['Music/town_ghost.ogg'], sha256(client / 'Music/town_ghost.ogg'))
         self.assertEqual({name for name in actual if name.startswith('Video/')},
                          {f'Video/ClassChange{i}.avi' for i in range(24) if i != 19})
         self.assertEqual({name for name in actual if name.startswith('native/')},

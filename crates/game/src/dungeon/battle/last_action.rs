@@ -15,6 +15,7 @@ pub(super) struct Source {
     waiting_for_behavior: bool,
     native_position: bool,
     fixed_position_axes:[bool;3],
+    landing_child: Option<Box<crate::passive_object::LandingChild>>,
 }
 
 /// AEBD44…AEC1B1 的无召唤阵分支。被动对象直接读声明等级，使用七字节 ACT 参数。
@@ -39,6 +40,66 @@ pub(super) fn packet(source: Identity, s: &SpawnSummon) -> Result<SummonPacket> 
 }
 
 impl Source {
+    /// AEBD44 允许普通物件的当前 ACT 直接召唤。按 15h 已登记的本体、动作和本次行号重算参数。
+    fn active(controller: u16, o: &crate::passive_object::PassiveObject, index: u16,
+              delivered: usize, now: i32) -> Result<Option<(Self, bool)>> {
+        let Some(id) = o.peer_id else { return Ok(None) };
+        let Some(animation) = &o.animation else { return Ok(None) };
+        let basic = o.action_pair()? == [0, 0];
+        let program = if basic { o.definition.basic_program() } else { o.custom_program() };
+        let Some(program) = program else { return Ok(None) };
+        let Some(me) = o.summon_candidate(now)? else { return Ok(None) };
+        let elapsed = if basic {
+            now.wrapping_sub(o.motion.spawn.at)
+        } else {
+            animation.elapsed_time()
+        };
+        let Some((spec, fixed, last)) = program.active_monster_summon(me, animation, elapsed, delivered, index)? else {
+            return Ok(None);
+        };
+        Ok(Some((Self::from_action(controller, o, me, packet(id, &spec)?, fixed), last)))
+    }
+
+    /// 523287 可先于同帧 4FAB70 发出 17h。仅把已登记的越地动作转成一次性来源，不延长实体寿命。
+    pub(super) fn landing(controller: u16, id: Identity, world: &mut ObjectWorld, now: i32) -> Result<Option<Self>> {
+        let Some(o) = world.instances.iter_mut().find(|o| o.dead && o.peer_id == Some(id)
+            && !o.isMyControlObject() && o.particle.is_some()) else { return Ok(None) };
+        if o.action_pair()? != [0, 0] { return Ok(None); }
+        let Some(program) = o.definition.basic_program() else { return Ok(None) };
+        if !program.declarations().any(|cmd| matches!(cmd, Command::Summon(_))) { return Ok(None); }
+        let Some(me) = o.summon_candidate(now)? else { return Ok(None) };
+        let Some((spec, fixed, child)) = o.landing_summon(me)? else { return Ok(None) };
+        let mut source = Self::from_action(controller, o, me, packet(id, &spec)?, fixed);
+        source.landing_child = child;
+        Ok(Some(source))
+    }
+
+    /// 17h 先到时，原行为只能为自己已声明的静止后继登记一次 15h。16h 仍独立核验。
+    pub(super) fn receive_landing_behavior(&mut self, sender: u16, p: &dnf_protocol::peer::BehaviorPacket,
+                                           monsters: &mut [Monster]) -> bool {
+        let Some(crate::action::Key::Monster(owner)) = self.parent else { return false };
+        if self.controller != sender || !self.landing_child.as_ref().is_some_and(|c| c.behavior == *p) {
+            return false;
+        }
+        let Some(m) = monsters.iter_mut().find(|m| m.identity() == owner) else { return false };
+        m.objects.expect_landing_child(self.landing_child.take().unwrap());
+        true
+    }
+
+    /// 当前 ACT 和同一帧的落地 ACT 共用坐标约束，17h 不改变 16h 的固定坐标和队伍。
+    fn from_action(controller: u16, o: &crate::passive_object::PassiveObject, me: Candidate,
+                   packet: SummonPacket, mut fixed: [bool; 3]) -> Self {
+        // 静止物件按实际位置逐轴核对。PTL 只允许运动轴使用控制席在触发帧的坐标。
+        for (axis, value) in fixed.iter_mut().enumerate() {
+            *value |= o.particle.as_ref().is_none_or(|p| p.axes[axis].kind.is_empty()
+                && p.rotation == [0; 3] && (axis != 2 || p.gravity == 0));
+        }
+        Self {
+            controller, parent: me.master, packet, waiting_for_behavior: false,
+            native_position: false, fixed_position_axes: fixed, landing_child: None,
+        }
+    }
+
     /// 15 登记时固定物件本身的身份和受控席位。含销毁的基础动作可能在同帧发出 16 和 17。
     pub(super) fn register_child(registry: &mut summon::Registry, controller:u16, world:&ObjectWorld) -> Result<()> {
         if let Some(o) = world.instances.last()
@@ -53,7 +114,7 @@ impl Source {
 
     /// 4FAB70 的原生 OBJ 直接召唤没有 ACT；静态字段沿原类声明，位置由发包时的物件提供。
     pub(super) fn native(controller: u16, packet: SummonPacket) -> Self {
-        Self { controller, parent:None,packet, waiting_for_behavior: false, native_position: true,fixed_position_axes:[false;3] }
+        Self { controller, parent:None,packet, waiting_for_behavior: false, native_position: true,fixed_position_axes:[false;3], landing_child: None }
     }
 
     /// 原生来源由 OBJ 的实例持有，不能在同一次 16 之后重新激活。
@@ -90,18 +151,32 @@ impl Source {
                     waiting_for_behavior: program.external_only(),
                     native_position: false,
                     fixed_position_axes:s.fixed_position_axes(),
+                    landing_child: None,
                 }));
             }
         }
         Ok(None)
     }
 
+    /// AEC051 的相对坐标取执行行为时的对象位置。绝对坐标和未继承的 Z 保留原声明。
+    fn at_position(&self, position: [i16; 3]) -> SummonPacket {
+        let mut expected = self.packet.clone();
+        for (axis, value) in position.into_iter().enumerate() {
+            if !self.fixed_position_axes[axis] {
+                expected.monsters[0].position[axis] = value;
+            }
+        }
+        expected
+    }
+
     /// FFFF 可靠行为送达，或本机触发器已经实际完成了召唤指令。
     pub(super) fn triggered(&mut self, spec: &SpawnSummon) -> Result<()> {
+        let actual = packet(self.packet.source, spec)?;
         ensure!(
-            packet(self.packet.source, spec)? == self.packet,
+            actual == self.at_position(actual.monsters[0].position),
             "ACT summon declaration mismatch"
         );
+        self.packet = actual;
         self.waiting_for_behavior = false;
         Ok(())
     }
@@ -116,13 +191,8 @@ impl Source {
         if self.waiting_for_behavior || self.controller != sender || p.monsters.len() != 1 {
             return false;
         }
-        let mut expected = self.packet.clone();
+        let mut expected = self.at_position(p.monsters[0].position);
         expected.monsters[0].identity = p.monsters[0].identity;
-        for axis in 0..3 {
-            if !self.fixed_position_axes[axis] {
-                expected.monsters[0].position[axis]=p.monsters[0].position[axis];
-            }
-        }
         *p == expected
     }
 }
@@ -210,6 +280,20 @@ impl Monster {
 }
 
 impl Battle {
+    /// 16h 可靠消息可早于普通 33h。仅当前物件仍在场时校验，拒绝冒用席位和未到达的动作。
+    pub(super) fn active_summon_source(&self, sender: u16, seat: usize, p: &SummonPacket,
+                                       now: i32) -> Result<Option<(Source, bool)>> {
+        let [row] = p.monsters.as_slice() else { return Ok(None) };
+        if p.source[0] != passive_network(seat as u8) || self.summons.delivered_actions.contains(&p.source) {
+            return Ok(None);
+        }
+        let Some(o) = self.monsters.iter().flat_map(|m| &m.objects.instances).find(|o|
+            !o.dead && o.peer_id == Some(p.source) && o.isMyControlObject() == (sender == self.local_actor()))
+        else { return Ok(None) };
+        let delivered = self.summons.active_deliveries.get(&p.source).copied().unwrap_or(0);
+        Source::active(sender, o, row.index, delivered, now)
+    }
+
     /// 按原生物件的原类声明保留直接来源，控制者由该物件原 15 的席位域确定。
     pub(super) fn register_native_summoner(&mut self, sender: u16, source: Identity, index: u16) -> Result<()> {
         if self.summons.last_sources.contains_key(&source) { return Ok(()); }
@@ -421,6 +505,25 @@ impl Battle {
             // AEBA74 的创建者可为仍在运行的被动对象。按 PTL 分流到 4FA3A0 或 4FA610，
             // 保留该实例的身份和控制席，不能等父怪物死亡才处理。
             let network = passive_network(seat as u8);
+            // 523287 同帧落地和注销，上一轮已提交的固定召唤沿用末动作的单次交付校验。
+            for (me, def, action) in m.objects.last_sources.extract_if(.., |(me, _, _)|
+                me.network.is_some_and(|id| id[0] == network)) {
+                if let Some(source) = Source::from_program(local, me, def.program_at(action))?
+                    && !self.summons.delivered_actions.contains(&source.packet.source) {
+                    self.summons.last_sources.entry(source.packet.source).or_insert(source);
+                }
+            }
+            // 非末动作同样能向自身提交多条 SUMMON MONSTER。只在控制席交付实际行为，
+            // 观察席的 33h 可以重放动画和粒子，但不能据其本地随机序列再次生成怪物。
+            for (origin, _, cmd) in m.objects.directed.extract_if(.., |(origin, target, cmd)| {
+                matches!(cmd, Command::SpawnSummon(s) if s.kind == dnf_pvf::summon::Kind::Monster && !s.circle)
+                    && origin.network == target.network
+                    && origin.network.is_some_and(|id| !self.summons.last_sources.contains_key(&id))
+            }) {
+                if let Some(id) = origin.network && id[0] == network && let Command::SpawnSummon(spec) = cmd {
+                    requests.push(packet(id, &spec)?);
+                }
+            }
             if !m.objects.outputs.is_empty() {
                 let children: Vec<_> = m.objects.outputs.extract_if(.., |(_, _, _, cmd)| {
                     matches!(cmd, Command::Create(c) if c.parent.is_some_and(|id|id[0]==network)
@@ -504,6 +607,11 @@ impl Battle {
                 .take_last_requests(&mut self.monsters[i].objects, local, &mut requests)?;
         }
         for p in requests {
+            // 同一行为可以有多个位置。上一条成功进入工厂以后，才用下一条声明复核坐标和次数。
+            if !self.summons.last_sources.contains_key(&p.source)
+                && self.active_summon_source(local, seat, &p, now)?.is_none() {
+                continue;
+            }
             self.summon(pvf, map, player, p, now)?;
         }
         Ok(())

@@ -30,16 +30,22 @@ mod status_projection;
 mod bloodhell_gate;
 
 #[cfg(test)]
+mod hameln_test;
+
+#[cfg(test)]
 #[path = "combat/jungle_device_test.rs"]
 mod jungle_device;
 
 impl ActiveCharacter {
     /// 42B5E8…42B962 在站立后创建冲击波，并对同一受体启动两种独立的保护。
-    pub(super) fn revive_in_dungeon(&mut self, pvf: &dnf_pvf::Archive, seat: u8, divisor: i32) -> Result<()> {
+    pub(super) fn revive_in_dungeon(
+        &mut self, pvf: &dnf_pvf::Archive, blast: &dnf_game::jobs::player::RevivalBlast,
+        seat: u8, divisor: i32,
+    ) -> Result<()> {
         let now = self.player.runtime.resources.now_ms;
         self.effects.clear_holy_blessing();
         self.player.revive(divisor)?;
-        self.player.revival_blast(pvf, seat, now)?;
+        self.player.revival_blast(blast, seat, now)?;
         // 42B931 的消息 1 与神灵的庇佑共用保护位，+10 为零，不登记 5Fh。
         const PROTECTION_MS: i32 = 0x9c4;
         self.effects.buffs.apply("unbreakable", now, PROTECTION_MS);
@@ -71,7 +77,10 @@ fn item_image(assets: &Assets, item: GroundItem) -> Result<(String, i32)> {
 fn prepare_apc(assets: &mut Assets, actor: &mut dnf_game::dungeon::battle::Apc)
     -> Result<crate::actor_view::ActorView> {
     let profile = &actor.ai.scripts.character.profile;
-    let name = assets.optional_script_text(&profile.identity.name)?.unwrap_or_default();
+    let mut name = assets.optional_script_text(&profile.identity.name)?.unwrap_or_default();
+    if dnf_game::combat::is_boss(actor.info.monster_type) {
+        name = monster_name::boss_name(assets, &name)?;
+    }
     let character = dnf_protocol::Character {
         slot: actor.info.list_index.into(), name, job: profile.identity.job,
         growth: profile.identity.growth, level: actor.info.monster_level,
@@ -111,7 +120,7 @@ pub(super) struct RoomCombat {
     ground_time: i32,
     passage: gate::Passage,
     tower: tower::Tower,
-    moving: bool,
+    pub(super) moving: bool,
     pub(super) loot: loot::Loot,
     pub(super) tower_window: Option<result::TowerWindow>,
     pub(super) window: Option<result::ResultWindow>,
@@ -413,17 +422,21 @@ impl RoomCombat {
         local_team: u16,
         objects: &[MonsterObject<'_>],
     ) -> Result<()> {
+        // 物件主图、附层与覆盖同属一个场景节点，投影沿用登记时的地图层。
+        let map_layer = index.checked_sub(self.battle.monsters.len())
+            .and_then(|i| objects.get(i))
+            .map_or(Layer::Normal, |(_, o)| o.definition.map_layer);
         // 独立动画不属于穿戴层，不能重复参与主体叠画。
         let draw_scaled = |scene: &mut Scene, assets: &mut Assets, name: String, path: &str, pos,
-                    right: bool, clock: &dnf_game::animation::CNRDAnimation, alpha: u8, scale:f32| -> Result<()> {
-            let screen = world.screen_position(pos, Layer::Normal);
+                    right: bool, clock: &dnf_game::animation::CNRDAnimation, alpha: u8, scale:f32, color: Option<[u8;4]>| -> Result<()> {
+            let screen = world.screen_position(pos, map_layer);
             let id = scene.add_control(
                 Control::new(name, screen, Parameters::Animation { path: path.to_owned() })?,
                 assets,
             )?;
             scene.set_alpha(id, alpha)?;
-            scene.states[id.index()].animation_color = self.battle.monsters.get(index)
-                .and_then(|m| m.attached_color(clock));
+            scene.states[id.index()].animation_color = color.or_else(|| self.battle.monsters.get(index)
+                .and_then(|m| m.attached_color(clock)));
             if let Some(m)=self.battle.monsters.get(index)
                 && let Some(overlay)=m.absorption_overlay()
                 && m.attached.iter().any(|(layer,_)|std::ptr::eq(&layer.clock,clock)) {
@@ -433,7 +446,7 @@ impl RoomCombat {
         };
         let draw = |scene: &mut Scene, assets: &mut Assets, name: String, path: &str, pos,
                     right: bool, clock: &dnf_game::animation::CNRDAnimation, alpha: u8| {
-            draw_scaled(scene,assets,name,path,pos,right,clock,alpha,1.)
+            draw_scaled(scene,assets,name,path,pos,right,clock,alpha,1.,None)
         };
         if let Some(m) = self.battle.monsters.get(index) {
             if m.visible() {
@@ -515,7 +528,7 @@ impl RoomCombat {
                 let stones = |scene: &mut Scene, assets: &mut Assets, back| -> Result<()> {
                     if let Some(sub) = m.nugol_stone(back) {
                         draw_scaled(scene, assets, format!("mob-stones-{owner}-{uid}-{back}"),
-                            &sub.path, m.position(), false, &sub.clock, 255, sub.scale)?;
+                            &sub.path, m.position(), false, &sub.clock, 255, sub.scale, None)?;
                     }
                     Ok(())
                 };
@@ -542,7 +555,7 @@ impl RoomCombat {
                             pos,
                             m.right,
                             &sub.clock,
-                            m.alpha(), sub.scale)?;
+                            m.alpha(), sub.scale, None)?;
                     }
                     if let Some(statuses) = &m.statuses {
                         let projection = crate::actor_view::status::Projection {
@@ -670,7 +683,7 @@ impl RoomCombat {
                             o.position(),
                             o.animation_right(),
                             clock,
-                            o.motion.opacity(), o.body_scale())?;
+                            o.motion.opacity(), o.body_scale(), o.layer_color(true))?;
                     }
                     for (j, sub) in o.object_layers().iter().enumerate() {
                         if sub.ground || (sub.layer < 0) != back {continue;}
@@ -686,13 +699,13 @@ impl RoomCombat {
                             o.position(),
                             o.motion.right,
                             &sub.clock,
-                            o.motion.opacity(), sub.scale * o.layer_scale(sub.layer))?;
+                            o.motion.opacity(), sub.scale * o.layer_scale(sub.layer), o.layer_color(false))?;
                     }
                 }
                 // 6BE4F0 的前景覆盖只复用同一帧，不能复制攻击物件。
                 if let Some(color)=o.native_overlay(){
                     let id=scene.add_control(Control::new(format!("mob-overlay-{owner}-{uid}-{}",o.id),
-                        world.screen_position(o.position(),Layer::Normal),Parameters::Animation{path:o.animation_path().to_owned()})?,assets)?;
+                        world.screen_position(o.position(),map_layer),Parameters::Animation{path:o.animation_path().to_owned()})?,assets)?;
                     scene.sync_game_animation(id,clock,!o.motion.right,o.body_scale())?;
                     scene.states[id.index()].animation_color=Some(color);
                 }
@@ -733,6 +746,10 @@ impl RoomCombat {
                 }
                 let [x, y] = world.screen_position(r.position(), Layer::Normal);
                 let head = [x, y - r.height];
+                // 练习对手的姓名和保护条与参战者一起排版，避免重复画 APC 姓名。
+                if a.is_practice_opponent() {
+                    return Ok(());
+                }
                 view.draw_apc_status(scene, assets, font, a, head)?;
                 view.balloon.draw(scene, assets, font, a.identity()[1], head)?;
             }
@@ -765,6 +782,11 @@ impl RoomCombat {
             })
         }).collect::<Vec<_>>();
         serde_json::json!({"paid_gold":self.window.as_ref().and_then(|w|w.paid_gold()),"paid_owners":self.window.as_ref().map(|w|w.paid),"card_cost":self.window.as_ref().map(|w|w.reward.cost),"owners":self.owners,"peer_hits":self.battle.received_hits,"object_hits":self.battle.received_object_hits,"result_stage":self.window.as_ref().map(crate::global::stage::GetResultState),"result_ms":self.window.as_ref().map(|w|w.elapsed),"party_exp":self.window.as_ref().map(|w|w.reward.party),"channel_exp":self.window.as_ref().map(|w|w.reward.channel),"impacts":self.impacts.len(),"open":self.battle.open(),"locked":self.passage.locked(),"gate_directions":self.passage.directions,"moving":self.moving,"clear":self.cleared,"result":self.result,"reward":self.reward,"claimed":self.claimed,
+        "avatar_exp":self.window.as_ref().map(|w|w.reward.avatar),
+        "mentor_exp":self.window.as_ref().map(|w|w.reward.mentor),
+        "pet_exp":self.window.as_ref().map(|w|w.reward.pet),
+        "chest":self.window.as_ref().map(super::result::ResultWindow::chest_state),
+        "tower_result":self.tower_window.as_ref().map(super::result::TowerWindow::inspect),
         "gauge":self.gauge.as_ref().map(super::gauge::MonsterGauge::inspect),
         "finale_ms":self.finale.elapsed,"death_particles":self.deaths.scene.particles.len(),
         "particle_frame":[frame.grade,frame.score,frame.room_start],
@@ -820,7 +842,7 @@ impl DungeonScene {
         }
         let room = self.entry.room().context("missing room")?;
         let start = &room.start;
-        let mut seats = [None; 4];
+        let mut seats = [None; 8];
         seats[usize::from(self.local_seat.unwrap_or_default())] = Some(local.actor_id);
         for m in &self.others {
             seats[usize::from(m.seat)] = Some(m.active.actor_id);
@@ -829,7 +851,7 @@ impl DungeonScene {
         let cell = if let Some(layout) = self.entry.layout() {
             self.entry.script().mazes[usize::from(layout.info.maze_index)].cell(start.position.map(i32::from))?
         } else {
-            ensure!(self.entry.tower_floor().is_some() && self.world.map.dungeon.special_passive_objects.is_empty(),
+            ensure!((self.entry.tower_floor().is_some() || self.war.is_some()) && self.world.map.dungeon.special_passive_objects.is_empty(),
                 "missing maze for special objects");
             0
         };
@@ -935,10 +957,18 @@ impl DungeonScene {
     ) -> Result<()> {
         let old = self.combat.position;
         let tower = self.entry.tower_floor().is_some();
-        let reuse = !tower && matches!(StartMap::parse(&frame.body)?.info, MapInfo::Reuse);
+        let (reuse, reload) = if tower {
+            (false, false)
+        } else {
+            match StartMap::parse(&frame.body)?.info {
+                MapInfo::Reuse => (true, false),
+                MapInfo::Recreate(_) => (false, true),
+                MapInfo::Create(_) => (false, false),
+            }
+        };
         self.entry.notify(&assets.pvf, maps, frame)?;
+        let mut world = MapScene::load_entry(assets, maps, &mut self.entry)?;
         let room = self.entry.loading_room()?;
-        let mut world = MapScene::load_dungeon(assets, maps, room)?;
         let mut combat = RoomCombat::load(assets, maps, room, reuse, now)?;
         combat.battle.enter_from(&self.combat.battle, now);
         if reuse && let Some(mut saved)=self.saved_objects.remove(&combat.position) {
@@ -1002,7 +1032,7 @@ impl DungeonScene {
         }
         self.impacts = Default::default();
         self.shake = Default::default();
-        self.npcs.clear();
+        self.npcs = super::npc::map_npcs(&assets.pvf, &world, now)?;
         self.equipment_state = None;
         self.equipment_dead = active.player.runtime.hp.dead;
         self.last_object_hit = None;
@@ -1010,7 +1040,13 @@ impl DungeonScene {
         self.materials.change_room(active)?;
         if !tower {
             self.ground.insert(old, std::mem::take(&mut self.combat.ground));
-            combat.ground = self.ground.remove(&combat.position).unwrap_or_default();
+            // 494579 的状态 2 重建机关和掉落。状态 0 才恢复上次离开时的记录。
+            if reload {
+                self.saved_objects.remove(&combat.position);
+                self.ground.remove(&combat.position);
+            } else if reuse {
+                combat.ground = self.ground.remove(&combat.position).unwrap_or_default();
+            }
         }
         for drop in combat.ground.values_mut() {
             drop.check_at = Some(now);
@@ -1032,10 +1068,11 @@ impl DungeonScene {
         self.combat = combat;
         self.previous = None;
         self.world = world;
+        for pet in self.creatures.values_mut() { pet.reset_position(); }
         self.confirmed_at = None;
         self.loaded_at = 0;
         self.sync_gates(assets)?;
-        if !reuse {
+        if !reuse && !reload {
             self.consume_room_fatigue(data);
         }
         Ok(())
@@ -1049,10 +1086,7 @@ impl DungeonScene {
     /// 领主控制者在 38 和 127 之间离开时，由当前房主补交本人校验。
     pub(super) fn resume_deaths(&mut self) {
         for m in &self.combat.battle.monsters {
-            if m.is_map_monster()
-                && m.acknowledged
-                && IsBoss(m.info.monster_type)
-                && m.master().is_none()
+            if m.clear_boss() && m.acknowledged && m.master().is_none()
             {
                 Self::report_boss(
                     &mut self.commands,
@@ -1247,9 +1281,20 @@ impl DungeonScene {
             let freeze_body = m.statuses.as_ref().filter(|s| s.needs_freeze_frame())
                 .and_then(|_| m.first_damage_body())
                 .map(|path| (path.to_owned(), m.motion_scale()));
+            // 52A3AB 对灼伤取 +394 的待机首帧，当前行动和受击动作均不参与。
+            let burn_body = m.statuses.as_ref().filter(|s| s.needs_burn_frame())
+                .map(|_| (m.idle_body().to_owned(), m.motion_scale()));
             if let Some(states) = &mut m.statuses {
+                use dnf_game::character::active_status::ActiveStatuses;
                 if let Some((path, scale)) = freeze_body {
-                    crate::actor_view::status::install_freeze_frame(assets, states, &path, scale)?;
+                    crate::actor_view::status::install_status_frame(
+                        assets, states, &path, scale, ActiveStatuses::set_freeze_frame,
+                    )?;
+                }
+                if let Some((path, scale)) = burn_body {
+                    crate::actor_view::status::install_status_frame(
+                        assets, states, &path, scale, ActiveStatuses::set_burn_frame,
+                    )?;
                 }
                 if m.hostile {
                     for kind in states.take_inflicted_by(local) {inflicted.push((target,position,kind));}
@@ -1287,11 +1332,11 @@ impl DungeonScene {
             );
         }
         if self.pvp.is_none() {
-            if !training {c.advance_finale(now);}
+            if !training && self.war.is_none() {c.advance_finale(now);}
             c.update_gauge(assets, now)?;
         }
         for m in &c.battle.monsters {
-            if !training && m.needs_boss_check() && c.boss_checks.insert(m.info.monster_unique_id) {
+            if !training && self.war.is_none() && m.needs_boss_check() && c.boss_checks.insert(m.info.monster_unique_id) {
                 Self::report_boss(&mut self.commands, id, m.info.monster_unique_id);
             }
         }
@@ -1334,7 +1379,7 @@ impl DungeonScene {
             return self.cast_apc_circles(active, now);
         }
         for delta in c.battle.score.pending.drain(..) {
-            if !targets.is_empty() {
+            if self.war.is_none() && !targets.is_empty() {
                 self.outgoing.push(delta.message());
             }
         }
@@ -1342,18 +1387,32 @@ impl DungeonScene {
             let uid = m.monster_unique_id;
             let cmd = c.battle.death_command(&m, killer, rand::random())?;
             self.commands.push((DIE_MONSTER, cmd.body()?));
-            if IsBoss(m.monster_type) && c.boss_checks.insert(uid) {
+            if self.war.is_none() && IsBoss(m.monster_type) && c.battle.has_clear_boss(uid) && c.boss_checks.insert(uid) {
                 Self::report_boss(&mut self.commands, id, uid);
             }
         }
         c.impacts.advance(c.battle.effects.drain(..), assets, now)?;
+        if let Some(w) = &mut self.war {
+            // 角色命中在 13h 回放登记。后续致命来源为场怪时不可把先前玩家当作击杀者。
+            if let Some(report) = player.runtime.damage.reports.iter().rev()
+                .find(|p| p.target == local && p.applied > 0)
+                && c.battle.has_object(report.attacker)
+            {
+                w.attacker = u16::MAX;
+            }
+        }
         // 本帧的新增敌人和死亡都已结算。席位召唤没有频道 38，不能只在收包时更新门。
         self.cast_apc_circles(active, now)?;
+        if self.war.is_some() {
+            // 战场无四人迷宫和领主开门确认。
+            return self.report_war_death(active);
+        }
         self.sync_gates(assets)?;
         let c = &mut self.combat;
         let player = &mut active.player;
         let [x, y, _] = player.runtime.position();
-        if player.runtime.hp.dead && !self.death_sent && !c.cleared {
+        // 4ED210…4ED285 状态五满一秒才由控制席报告，倒地中途还未取得使用资格。
+        if !self.death_sent && !c.cleared && player.runtime.death_report_due() {
             let mut body = (x as u16).to_le_bytes().to_vec();
             body.extend((y as u16).to_le_bytes());
             self.commands.push((DIE_CHARACTER, body));
@@ -1423,54 +1482,36 @@ impl DungeonScene {
                 r.finish()?;
                 local.effects.clear_holy_blessing();
             }
-            CHANGE_CHARAC_LIVE => {
+            CHANGE_CHARAC_LIVE if frame.kind == 0 => {
                 let actor = r.u16()?;
-                let alive = r.u8()?;
+                let state = r.u8()?;
                 r.finish()?;
-                ensure!(alive <= 2, "invalid character life state");
-                let own = actor == local.actor_id;
-                let target = if own {
-                    local
-                } else if let Some(m) = self.others.iter_mut().find(|m| m.active.actor_id == actor)
-                {
-                    &mut m.active
-                } else {
-                    return Ok(None);
-                };
-                let runtime = &mut target.player.runtime;
-                // 重复的复活通知不能清掉后来才登记的状态，也不应重复创建冲击波。
-                if alive != 0 && !runtime.hp.dead {
-                    return Ok(None);
-                }
-                if own {
-                    self.death_sent = alive == 0;
-                    self.status_hud.reset_life();
-                }
-                if alive == 0 {
-                    target.effects.clear_holy_blessing();
-                    runtime.assign_hp(0, true);
-                } else {
-                    // 42B5E8..42B651 的 2 为三分之一恢复，币复活为 1。
-                    if alive == 1 {
-                        self.revivals = self.revivals.saturating_add(1);
-                    }
-                    target.revive_in_dungeon(&assets.pvf, seat, if alive == 2 { 3 } else { 1 })?;
-                    target.projection.enter_dungeon(&mut target.player, &self.entry)?;
-                }
+                self.change_life(assets, local, actor, state)?;
             }
-            USE_COIN if frame.kind == 1 => {
-                self.coin_pending = false;
-                if r.u8()? == 1 {
-                    r.u16()?;
-                } else {
-                    r.u8()?;
-                }
-                r.padding()?;
+            USE_COIN if frame.kind == 1 => self.revival.reply(&mut r)?,
+            CITRIS_NOTIFICATION_50 if frame.kind == 0 => {
+                let marks = r.u8()?;
+                r.finish()?;
+                self.defeated.sync_marks(marks);
             }
             MONSTER_DIED => {
                 let death = MonsterDied::parse(&frame.body)?;
-                let [x,y,_]=if let Some(a)=c.battle.apcs.iter_mut().find(|a|a.hostile()&&a.info.monster_unique_id==death.uid){
+                let mut early = None;
+                if let Some(w) = &mut self.war {
+                    // 38 可在慢端下一帧出怪前到达，按原 91 定位掉落，不能在下一帧再装一只活怪。
+                    let Some(pos) = w.room.confirm_kill(death.uid, self.revival.wall)? else { return Ok(None) };
+                    w.pending.take(death.uid);
+                    if !c.battle.monsters.iter().any(|m| m.is_map_monster() && m.info.monster_unique_id == death.uid) {
+                        early = Some(pos);
+                    }
+                }
+                let [x,y,_]=if let Some(pos) = early {
+                    pos
+                } else if let Some((i, a))=c.battle.apcs.iter_mut().enumerate().find(|(_,a)|a.hostile()&&a.info.monster_unique_id==death.uid){
                     if a.acknowledged{return Ok(None)}
+                    if dnf_game::combat::is_boss(a.info.monster_type) {
+                        self.defeated.apc(&c.apc_views[i])?;
+                    }
                     if !self.death_sent {
                         quest = Some(QuestEvent::Killed {
                             dungeon: GetDuegonIndex(&self.entry)
@@ -1484,9 +1525,14 @@ impl DungeonScene {
                     a.player.runtime.assign_hp(0,true);
                     a.player.runtime.position()
                 }else{
-                    let m=c.battle.monsters.iter_mut().find(|m|m.is_map_monster()&&m.info.monster_unique_id==death.uid)
+                    let index=c.battle.monsters.iter().position(|m|m.is_map_monster()&&m.info.monster_unique_id==death.uid)
                         .context("unknown dead monster")?;
-                    if m.acknowledged{return Ok(None)}
+                    if c.battle.monsters[index].acknowledged{return Ok(None)}
+                    if let Some(next) = death.boss {
+                        c.battle.reveal_boss(&mut self.entry, death.uid, next)?;
+                    }
+                    let m = &mut c.battle.monsters[index];
+                    self.defeated.monster(assets, m, death.marks)?;
                     if m.hostile && !self.death_sent {
                         quest = Some(QuestEvent::Killed {
                             dungeon: GetDuegonIndex(&self.entry)
@@ -1496,10 +1542,14 @@ impl DungeonScene {
                             enemy_type: 1,
                         });
                     }
+                    if dnf_game::dungeon::battle::cold_heart(m.info.monster_index) {
+                        self.revival.failed = true;
+                    }
                     m.confirm_death()?;
                     if m.hostile { *self.gate_kills.entry(i32::from(m.info.monster_index)).or_default() += 1; }
                     m.drop_origin()
                 };
+                self.revival.check_hell_clear(&c.battle);
                 if let Some(n) = std::num::NonZeroU32::new(death.drops.len().try_into()?) {
                     let [x,y] = self.world.collision_map().drop_position([x,y], false).unwrap_or([x,y]);
                     for item in death.drops {
@@ -1507,9 +1557,13 @@ impl DungeonScene {
                             death.uid, n, &item, [x, y, 0], c.ground_time,
                         );
                         c.place_drop(assets, item, motion, c.ground_time)?;
+                        // 42DBA1 战场拾取按角色直接回执，不创建普通组队的掷骰窗口。
+                        if self.war.is_some() && let Some(drop) = c.ground.get_mut(&item.uid) {
+                            drop.choice = false;
+                        }
                     }
                 }
-                self.sync_gates(assets)?;
+                if self.war.is_none() { self.sync_gates(assets)?; } else { quest = None; }
             }
             DROP_ITEM => {
                 let (_, position, item) = GroundItem::read_drop(&frame.body)?;
@@ -1520,6 +1574,10 @@ impl DungeonScene {
                 c.confirm_pickup(&mut r, seat, assets)?;
             }
             BOSS_CHECK => {
+                // 4351D9 假领主检查被拒只记日志，不清场，也不使会话出错。
+                if frame.body == [0, 21] {
+                    return Ok(None);
+                }
                 ensure!(r.u8()? == 1, "boss check rejected");
                 let last = r.u8()?;
                 ensure!(last <= 1, "invalid last boss flag");
@@ -1537,11 +1595,16 @@ impl DungeonScene {
             DEATHTOWER_RANKING if self.entry.tower_floor().is_some() && !c.cleared => {
                 let ranking=TowerRanking::parse(&frame.body)?;
                 assets.mount("dungeon-tower.json")?;
-                c.tower_window=Some(result::TowerWindow::new(ranking));
+                c.tower_window=Some(result::TowerWindow::new(ranking, self.entry.script())?);
                 c.cleared=true;
             }
             DEATHTOWER_REWARD if c.tower_window.is_some() => {
-                c.tower_window.as_mut().unwrap().reward(TowerRewards::parse(&frame.body)?);
+                let mut present = [false; 4];
+                present[usize::from(seat)] = true;
+                for other in &self.others {
+                    present[usize::from(other.seat)] = true;
+                }
+                c.tower_window.as_mut().unwrap().reward(assets, TowerRewards::parse(&frame.body)?, present)?;
             }
             DEATHTOWER_EPLP if c.tower_window.is_some() => {
                 let remain=r.u8()?;
@@ -1579,10 +1642,13 @@ impl DungeonScene {
                 c.result=Some(bytes.try_into()?);
             }
             CLEAR_REWARD if c.reward.is_none() => {
-                let reward = ClearReward::parse(&frame.body)?;
+                let mut reward = ClearReward::parse(&frame.body)?;
+                // 42BB75 → 423030 和 AA6ACA。关闭黄金牌时不开放第二排的绘制及选择。
+                if !self.entry.is_arena() && !self.entry.script().gold_card_use() {
+                    reward.cost = 0;
+                }
                 ensure!(seat < 4, "invalid reward seat");
-                reward.total()?;
-                let window = result::ResultWindow::new(assets, reward, seat)?;
+                let window = result::ResultWindow::new(assets, reward, seat, std::mem::take(&mut self.defeated))?;
                 c.reward = Some((
                     window.reward.base,
                     window.reward.rank,

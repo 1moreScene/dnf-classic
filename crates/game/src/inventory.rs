@@ -1,6 +1,10 @@
 //! 物品库存实例与分配计划。原类型、槽段、容量及证据边界见 docs/resources/inventory-grant.md。
 use anyhow::{Context, Result, bail, ensure};
-use dnf_protocol::inventory::{EQUIPMENT_SLOTS, Item, QUICK_ITEM_SLOTS};
+use dnf_protocol::inventory::{
+    ARTIFACT_SLOTS, CREATURE_CONSUMABLE_SLOTS, CREATURE_SLOTS, EQUIPMENT_SLOTS, Item, QUICK_ITEM_SLOTS,
+};
+mod creature;
+pub use creature::{ArtifactBonuses, CreatureConsumable, allows_artifact};
 use dnf_pvf::{
     Archive,
     equipment::{Catalog, Equipment, Stackable},
@@ -25,7 +29,7 @@ pub fn upgrade_potion(id: u32, item: &Stackable) -> Option<i32> {
     (item.kind == "[expert town potion]" && id == UPGRADE_POTION).then_some(1_800_000)
 }
 
-/// 城镇使用时先查背包第一堆，永久道具使用 32，专业药剂从 47 开始。
+/// 永久道具和补充复活币使用 32，专业药剂从 47 开始。
 pub fn permanent_item(id: u32, item: &Stackable) -> bool {
     permanent_growth(id, item).is_some() || fatigue_recovery(id, item).is_some()
         || upgrade_potion(id, item).is_some()
@@ -72,19 +76,45 @@ pub fn disguise_target(item: dnf_pvf::equipment::DisguiseItem) -> dnf_protocol::
     if item.npc { Disguise::Npc(item.target) } else { Disguise::Monster(item.target) }
 }
 
-/// 4C73F0 的公共限制和 486370 的主背包首堆查找。锁定首堆时不能跳到后一堆。
+/// 486370 的主背包首堆查找。锁定首堆时不能跳到后一堆。
 pub fn permanent_item_source(
     data: &dnf_protocol::player::PlayerData,
     id: u32,
     item: &Stackable,
 ) -> Option<dnf_protocol::avatar::Cell> {
+    let slot = data.inventory.first_stack(id)?.slot;
+    checked_source(data, id, item, slot)
+}
+
+/// 47D902 → 48A57E → 489129 对补充复活币保留用户选中的槽。5AACD0 的城镇道具仍按首堆。
+pub fn increase_status_source(
+    data: &dnf_protocol::player::PlayerData,
+    id: u32,
+    item: &Stackable,
+    selected: u16,
+) -> Option<dnf_protocol::avatar::Cell> {
+    if permanent_growth(id, item).is_some_and(|(effect, _)| effect.is_revival_coin()) {
+        checked_source(data, id, item, selected)
+    } else {
+        permanent_item_source(data, id, item)
+    }
+}
+
+/// 4C73F0 的公共资格、主背包槽位、道具编号和实例锁在选择来源后统一检查。
+fn checked_source(
+    data: &dnf_protocol::player::PlayerData,
+    id: u32,
+    item: &Stackable,
+    slot: u16,
+) -> Option<dnf_protocol::avatar::Cell> {
     let actor = data.current.as_ref()?;
-    let source = data.inventory.first_stack(id)?;
-    (item.meets_level_and_enabled(actor.level.into())
+    let source = data.inventory.item(0, slot)?;
+    (source.id == id && source.additional > 0
+        && item.meets_level_and_enabled(actor.level.into())
         && item.usable_jobs.get(actor.job as usize) == Some(&true)
-        && stackable_destination(item).ok()?.accepts(0, source.slot)
-        && data.item_lock(0, source.slot).is_none())
-        .then_some(dnf_protocol::avatar::Cell { slot: source.slot, id })
+        && stackable_destination(item).ok()?.accepts(0, slot)
+        && data.item_lock(0, slot).is_none())
+        .then_some(dnf_protocol::avatar::Cell { slot, id })
 }
 
 /// 绝对到期日与频道库存统一使用 Unix 秒。客户端仅预检，频道仍以自己的时钟为准。
@@ -297,13 +327,14 @@ pub fn meets_equip_requirements(
     meets_required_skill(equipment, level)
 }
 
-/// 角色 +45C → 4C73F0 的本机资格和项目的损坏限制。独立于冷却、使用场所和交易限制。
+/// 角色 +45C → 4C73F0 的本机资格和项目的损坏限制。塔限制只作用于 STK，冷却和 +C4 另查。
 pub fn meets_item_requirements(
     catalog: &Catalog,
     instance: &Item,
     job: u8,
     level: u8,
     pause: crate::character::state::PauseKind,
+    tower: Option<bool>,
     has_creature: bool,
     skill_level: impl FnOnce(i32) -> Option<i32>,
 ) -> Result<bool> {
@@ -318,7 +349,8 @@ pub fn meets_item_requirements(
     }
     let item = catalog.1.stackables.get(&id).context("unregistered STK")?;
     // 4C7583..4C75EA 未穿戴宠物时排除 CNCreatureFeed 和编号 25 的 CNUsableStackable。
-    Ok(item.meets_level_and_enabled(i32::from(level))
+    Ok(dnf_pvf::equipment::meets_tower_item_limit(id, tower)
+        && item.meets_level_and_enabled(i32::from(level))
         && item.usable_jobs.get(job as usize) == Some(&true)
         && (has_creature || (item.kind != "[feed]" && id != 25)))
 }
@@ -343,12 +375,14 @@ pub enum ClaimCategory {
     ExpertMaterial,
     Avatar,
     Emblem,
+    Creature,
+    CreatureConsumable,
 }
 
 impl ClaimCategory {
     /// 领取窗口和频道共用可输入数量的页签范围，副职材料仍逐件领取。
     pub fn allows_quantity(self) -> bool {
-        matches!(self, Self::Consumable | Self::Material)
+        matches!(self, Self::Consumable | Self::Material | Self::CreatureConsumable)
     }
 }
 
@@ -377,6 +411,8 @@ impl Destination {
             (0, 169) => Some(Emblem),
             (0, 137) => Some(ExpertMaterial),
             (1, 0) => Some(Avatar),
+            (7, _) if self.slots == CREATURE_SLOTS || self.slots == ARTIFACT_SLOTS => Some(Creature),
+            (7, _) if self.slots == CREATURE_CONSUMABLE_SLOTS => Some(CreatureConsumable),
             _ => None,
         }
     }
@@ -438,7 +474,8 @@ pub fn template_with_sockets(
             return Ok((1, item));
         }
         ensure!(selection == 0, "普通装备没有装扮选择属性");
-        item.additional = additional;
+        // CharacterItem.ItemAdditionalInfo 在尚未分配宠物编号时使用单件数量。
+        item.additional = if equ.slot == 19 { 1 } else { additional };
         item.durability = equ.max_durability.unwrap_or_default().try_into()?;
         let fields = catalog.item_info(archive, id)?;
         item.sealed = u8::from(matches!(
@@ -456,17 +493,19 @@ pub fn template_with_sockets(
     Ok((dest.space, item))
 }
 
-/// 只接入已有证据的物品槽段；未知类型与宠物实例生命周期不以消耗品回退。
+/// 483B40 的空间与 97276F 的槽段。蛋、本体同栏，孵化时保留原槽号。
 pub fn destination(catalog: &Catalog, _archive: &Archive, id: u32) -> Result<Destination> {
     if let Some(equ) = catalog.0.get(&id) {
         let (space, slots) = if equ.avatar.is_some() {
             (1, 0..105)
         } else if (9..19).contains(&equ.slot) {
             (0, EQUIPMENT_SLOTS)
+        } else if equ.slot == 19 {
+            (7, CREATURE_SLOTS)
         } else if (20..=22).contains(&equ.slot) {
-            (7, 140..189)
+            (7, ARTIFACT_SLOTS)
         } else {
-            bail!("宠物本体发放需要宠物实例及专用通知支持");
+            bail!("未登记的装备槽位 {}", equ.slot);
         };
         return Ok(Destination {
             space,
@@ -488,7 +527,7 @@ pub fn stackable_destination(item: &Stackable) -> Result<Destination> {
         "[material expert job]" => (0, 137..169),
         "[quest]" => (0, 105..137),
         "[avatar jewel]" => (0, 169..232),
-        "[creature]" | "[feed]" => (7, 189..238),
+        "[creature]" | "[feed]" => (7, CREATURE_CONSUMABLE_SLOTS),
         "[waste]"
         | "[recipe]"
         | "[throw]"
@@ -629,7 +668,7 @@ pub fn transferable(info:&dnf_pvf::equipment::ItemFields,item:&Item)->bool {
         || (info.value("[attach type]") == "[sealing]" && item.sealed != 0)
 }
 
-/// 953540 先检查交易与封装状态。参考服拒绝的落地不能转成一次销毁。
+/// 9537CE 的普通地下城与塔共用交易和封装检查。频道拒绝的落地不能转成销毁。
 pub fn discard_kind(
     catalog: &Catalog,
     archive: &Archive,
@@ -637,7 +676,11 @@ pub fn discard_kind(
     dungeon: bool,
 ) -> Option<DiscardKind> {
     let dest = destination(catalog, archive, item.id).ok()?;
-    if !dest.accepts(0, item.slot) || matches!(item.id, 0 | 1199) {
+    // FitsMainBagSlot 只接受装备、消耗品、材料和副职业材料占用快捷槽。
+    if !dest.accepts(0, item.slot)
+        || (QUICK_ITEM_SLOTS.contains(&item.slot) && !matches!(dest.slots.start, 9 | 41 | 73 | 137))
+        || matches!(item.id, 0 | 1199)
+    {
         return None;
     }
     let info = catalog.item_info(archive, item.id).ok()?;
@@ -646,10 +689,10 @@ pub fn discard_kind(
         "" => "[free]",
         value => value,
     };
-    let transfer = transferable(&info,item);
-    if dungeon && transfer {
+    if dungeon && transferable(&info, item) {
+        // CanDropDungeonItem 允许堆叠品或具有有效类型的非称号装备。
         let allowed = info.number("[rarity]").unwrap_or_default() <= 2
-            && info.value("[equipment type]") != "[title name]";
+            && (dest.stackable || !matches!(info.value("[equipment type]"), "" | "[title name]"));
         return allowed.then_some(DiscardKind::Drop);
     }
     matches!(attach, "[free]" | "[trade]" | "[sealing]" | "[sealing trade]")

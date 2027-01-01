@@ -127,6 +127,8 @@ impl Menu {
             && !(self == Self::Community && ui.navigation.in_pvp_room)
             && match name {
                 "service:record" => false,
+                "contents:auction" => !dungeon && !ui.navigation.in_pvp_room && !ui.private_store.active()
+                    && !ui.exchange.open() && !ui.exchange.asking(),
                 "myinfo:expert" => {
                     !dungeon
                         && ui
@@ -364,4 +366,26 @@ impl GameUi {
         }
         Ok(())
     }
+}
+
+
+/// 9DE9E2..9DE9F7 的四个社区页签。成员页和其他社交页共用控件尺寸及切页行为。
+pub(super) fn community_tabs(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    prefix: &str,
+    [mut x, y]: [i32; 2],
+    selected: usize,
+) -> Result<()> {
+    let mut tabs = Vec::new();
+    for (index, id) in [21239, 21240, 21241, 21242].into_iter().enumerate() {
+        let button = layout::numbered_button(
+            scene, assets, font, &format!("{prefix}:tab:{index}"), id, [x, y + 17], 29,
+        )?;
+        x += assets.sprite(layout::COMMON, 29)?.canvas[0];
+        tabs.push(crate::tabs::Tab { button, controls: vec![] });
+    }
+    let group = scene.add_tab_group(tabs)?;
+    scene.select_tab(group, selected)
 }

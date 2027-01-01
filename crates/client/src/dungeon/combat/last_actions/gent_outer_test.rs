@@ -5,6 +5,7 @@ use dnf_game::passive_object::ObjectDefinition;
 /// 6B82A0 显示独立的 RedOil。6CB8E0 前两层在地面队列，闪光在普通队列。碰撞主体无图像。
 #[test]
 fn antberr_gent_outer_pixels() -> Result<()> {
+    crate::town::mobile::configure_desktop();
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
     let mut assets = Assets::open(&root)?;
     let mut font = Font::new(assets.font()?)?;
@@ -13,7 +14,7 @@ fn antberr_gent_outer_pixels() -> Result<()> {
     let [owner, uid] = m.identity();
     let point = m.position();
     dungeon.world.follow_world([point[0], point[1]]);
-    for index in [50755, 50756, 30008] {
+    for index in [50755, 50756, 30322, 30008] {
         let definition = std::sync::Arc::new(ObjectDefinition::load(&assets.pvf, index)?);
         for right in [true, false] {
             let objects = &mut dungeon.combat.battle.monsters[2].objects;
@@ -21,13 +22,14 @@ fn antberr_gent_outer_pixels() -> Result<()> {
             let o = objects.instances.iter().find(|o| o.id == id).unwrap();
             let layer_count = if index == 30008 { 3 } else { 1 };
             assert_eq!(o.object_layers().len(), layer_count);
+            let submissions = if index == 30008 { 3 } else { 2 };
             let end = if index == 30008 {
                 o.animation.as_ref().unwrap().clip.duration_ms()
             } else {
                 o.object_layers()[0].clock.clip.duration_ms()
             };
-            let mut visible = vec![false; layer_count];
-            let mut cached = Canvas::mobile()?;
+            let mut visible = vec![false; submissions];
+            let mut cached = Canvas::desktop()?;
             let mut times = [0, 40, 80, end / 2, end - 1, end + 1];
             times.sort();
             let mut earlier = 0;
@@ -38,9 +40,13 @@ fn antberr_gent_outer_pixels() -> Result<()> {
                 assert_eq!(o.is_some(), now < end, "{index} {now}");
                 let layers = o
                     .into_iter()
-                    .flat_map(|o| o.object_layers())
+                    .flat_map(|o| o.object_layers().iter().chain(o.ground_overlay()))
                     .map(|a| (a.path.clone(), a.clock.clone()))
                     .collect::<Vec<_>>();
+                // 爆弹的三层各自按 ANI 提前退场，只有油迹的两次绘制共用结束时刻。
+                if index != 30008 {
+                    assert_eq!(layers.len(), if now < end { submissions } else { 0 });
+                }
                 let mut scene = dungeon.scene(&mut assets, &mut font, &mut actor)?;
                 for state in &mut scene.states {
                     state.visible = false;
@@ -58,7 +64,7 @@ fn antberr_gent_outer_pixels() -> Result<()> {
                     }
                     nodes.push((node, path));
                 }
-                let mut full = Canvas::mobile()?;
+                let mut full = Canvas::desktop()?;
                 scene.render_frame(&mut assets, &mut font, &mut full)?;
                 cached.begin_frame();
                 scene.render_frame(&mut assets, &mut font, &mut cached)?;
@@ -68,9 +74,9 @@ fn antberr_gent_outer_pixels() -> Result<()> {
                     "{index} {right} {earlier}→{now}"
                 );
                 earlier = now;
-                if now == 0 || now == 40 {
+                if now == 0 || now == 40 || now == end - 1 {
                     for (i, (node, path)) in nodes.into_iter().enumerate() {
-                        let mut without = Canvas::mobile()?;
+                        let mut without = Canvas::desktop()?;
                         scene.states[node.index()].visible = false;
                         scene.render_frame(&mut assets, &mut font, &mut without)?;
                         scene.states[node.index()].visible = true;

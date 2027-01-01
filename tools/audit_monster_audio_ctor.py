@@ -57,7 +57,7 @@ def assignment(code, index, following):
     return None, False
 
 
-def scan(machine, database):
+def scan(machine, database, *, dispatch=None):
     """复用构造器读取器。只沿本版怪物区的直接调用，保留原顺序，不对条件分支作可达性推断。"""
     @cache
     def text(pointer):
@@ -72,6 +72,9 @@ def scan(machine, database):
         chain = (*previous, entry)
         code = machine.code(entry)
         for index, (site, op, args) in enumerate(code):
+            if dispatch and site in dispatch:
+                # 仅在构造时的虚表、跳转指令和目标均已核实后沿间接调用继续。
+                yield from walk(dispatch[site], chain)
             if op == 'call' and args.startswith('0x'):
                 target = int(args, 16)
                 if 0x7af000 <= target < 0x880000:
@@ -107,7 +110,7 @@ def scan(machine, database):
     return walk
 
 
-def collect():
+def collect(*, dispatch=None):
     """按已核实的 7C22C0 工厂表逐号检查实例槽。末次写入只表示静态顺序。"""
     classes = json.loads((ROOT / 'docs/pvf-script/evidence/monster-native-types.json').read_bytes())
     client = load_sources()['client']
@@ -115,7 +118,7 @@ def collect():
         if classes[key] != hashlib.sha256(path.read_bytes()).hexdigest():
             raise ValueError(f'怪物工厂证据与当前版本不符 {path}')
     machine = Constructors()
-    walk = scan(machine, registered_tags((client / 'audio.xml').read_bytes()))
+    walk = scan(machine, registered_tags((client / 'audio.xml').read_bytes()), dispatch=dispatch)
     rust = literals()
     rows = []
     for idx, cls in sorted(classes['monsters'].items(), key=lambda pair: int(pair[0])):

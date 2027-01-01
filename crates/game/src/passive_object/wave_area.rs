@@ -477,6 +477,11 @@ impl PassiveObject {
 
     /// 6486D0 对绑定目标沿用第一组武器百分比，其他目标取第二组固定伤害。
     pub(crate) fn shock_attack(&self, id: Identity) -> Option<AttackInfo> {
+        self.attack_by_hit_count(id).or_else(|| self.attack_by_phase(id))
+    }
+
+    /// 首击与各受体次数上限依赖先前已处理的命中，延迟交付时仍须按原顺序判断。
+    pub(crate) fn attack_by_hit_count(&self, id: Identity) -> Option<AttackInfo> {
         // 653720 → 652B80、697180 → 697200 只在当前受体回调期间清零固伤和反应。
         // 使用单次 ATK 副本，保留 13h、声音、STUCK 及原始武器和绝对伤害字段。
         if self.additional.fighter_hits.as_ref().is_some_and(|g| g.at_damage_limit(id)) {
@@ -490,6 +495,11 @@ impl PassiveObject {
             attack.active_status[0].probability=100.;
             return Some(attack);
         }
+        None
+    }
+
+    /// 命中时的动作阶段和指定受体决定本段攻击，排队期间施放者可能已收招或切到末击。
+    pub(crate) fn attack_by_phase(&self, id: Identity) -> Option<AttackInfo> {
         if self.mage_device.is_some() {return self.attack.clone();}
         if self.additional.typhoon.is_some() {return self.typhoon_attack(id);}
         if self.additional.spike.is_some() {return self.spike_attack(id);}

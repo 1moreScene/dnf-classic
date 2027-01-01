@@ -218,9 +218,6 @@ impl Monster {
                 .sound_groups
                 .push((16, t.walking.then_some("DENDROID_01_LOOP")));
         }
-        if state == State::Down {
-            self.native.sounds.push("DENDROID_DIE");
-        }
         if t.fire
             && (state == State::Down || state == State::Waiting && self.info.monster_index == 501)
         {

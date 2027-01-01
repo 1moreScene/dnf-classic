@@ -20,6 +20,8 @@ impl CharacterFlow {
             || self.comic.is_some()
             || self.worldmap.is_some()
             || self.fullscreen_result()
+            || self.war.blocked()
+            || (self.war.joined() && !self.pad.editing() && self.war_covered())
             || GetStateCashShop(ui)
             || ui.options.hidden
         {
@@ -47,7 +49,18 @@ impl CharacterFlow {
                 }
                 let job = self.state.characters.get(self.state.selected?)?.job;
                 job::playable(job).then(|| {
-                    if room.pvp_waiting() { Mode::Reserve(job) } else { Mode::Battle(job) }
+                    if scene.touch_war.as_ref().and_then(|w| w.scores)
+                        .is_some_and(|r| !scene.touch_clear_of_controls(r))
+                    {
+                        // 自定义按键占满可用区时，在玩家查看成绩期间撤下手柄，点面板即恢复。
+                        Mode::Idle
+                    } else if let Some(mode) = room.war_touch_mode(job) {
+                        mode
+                    } else if room.pvp_waiting() {
+                        Mode::Reserve(job)
+                    } else {
+                        Mode::Battle(job)
+                    }
                 })
             }
             _ => None,
@@ -62,6 +75,7 @@ impl CharacterFlow {
             || self.state.modal.is_some()
             || self.party.blocked()
             || self.pvp.blocked()
+            || self.war.blocked()
             || ui.chatting.editing()
             || ui.options.captures_keys()
             || !ui.manager.accepts_gameplay_input()
@@ -103,6 +117,10 @@ impl CharacterFlow {
             self.pad.sync_context(
                 scene, &mut active.player, self.game_ui.hud.extended_skill_slots,
             );
+            let pet = self.dungeon.as_ref().and_then(|room| {
+                room.creature_key(active, &self.game_ui.data)
+            });
+            self.pad.sync_creature(pet);
             self.pad.feedback();
         }
     }
@@ -110,6 +128,11 @@ impl CharacterFlow {
     /// 在公共指令采样之前缓存本帧触点，同一事件只消费一次。
     pub(super) fn sample_touch(&mut self, scene: &Scene) {
         self.sync_touch_layout(scene);
+        if let Some(room) = &self.dungeon && room.can_request_self_revival()
+            && self.pad.take_revival_attack()
+        {
+            self.request_revival(room.revival_seat());
+        }
         let mut input = self.pad.sample();
         if let Some(town) = &mut self.town {
             town.touch_input = if self.state.page == Page::Town {

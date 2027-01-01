@@ -4124,6 +4124,11 @@
     "id": "M_TAVERN_01"
    },
    {
+    "path": "Music/town_ghost.ogg",
+    "sha256": "ec0765ee188e485c6bbb044d0ef3c8844f17b3e21ad4829a1b5e5a76d1adb956",
+    "id": "M_TOWN_GHOST"
+   },
+   {
     "path": "Music/westcoast.ogg",
     "sha256": "fe2459e66566b1ba37f5fc8042030b518a2e5f23c1e20489c24c918ec41b16d2",
     "id": "M_WESTCOAST"
@@ -4155,6 +4160,7 @@
    "M_SKYSTAIR",
    "M_STORMPASS",
    "M_TAVERN_01",
+   "M_TOWN_GHOST",
    "M_WESTCOAST",
    "PR_4ATK0",
    "PR_DIE",
@@ -4226,6 +4232,7 @@
    "M_SKYSTAIR",
    "M_STORMPASS",
    "M_TAVERN_01",
+   "M_TOWN_GHOST",
    "M_WESTCOAST",
    "PR_4ATK0",
    "PR_DIE",
@@ -22630,7 +22637,7 @@
   "files": [
    {
     "path": "native/cash-shop-zh.json",
-    "sha256": "dd0eacc235f577f957c2b8057451c4858f58bc910b6b99594828f42e75f1094a"
+    "sha256": "f7b3ea46bd2d990502fc09c331e56b8cff3a7cca9872bf824fc745b5618057fd"
    }
   ]
  },
@@ -22664,6 +22671,82 @@
     }
    ]
   },
+  "scripts": []
+ },
+ "cash-shop-preview.json": {
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "files": [],
+  "image_candidates": {
+   "sprite/interface/cashshop/2008_choosuk_avatar.img": [
+    {
+     "sha256": "509d727de07c245bfc47551eb4dd0c7cd36f82131acba13df6803cd7a1ddea02",
+     "source": "ImagePacks2/sprite_interface_cashshop.NPK"
+    }
+   ],
+   "sprite/interface/cashshop/2008_christmas_avatar.img": [
+    {
+     "sha256": "db6f0812a0cbcb0bb9906e1e8f75240f05dfa247758a7f914e4b437256dfa8bd",
+     "source": "ImagePacks2/sprite_interface_cashshop.NPK"
+    }
+   ],
+   "sprite/interface/cashshop/2008childrensdayeventavatar.img": [
+    {
+     "sha256": "ebf3d763e10021dfcdbb8ac0e9d6e8c5d9e9015c2b9ea2ad479956bf77c5794e",
+     "source": "ImagePacks2/sprite_interface_cashshop.NPK"
+    }
+   ],
+   "sprite/interface/cashshop/2009_newyear_avatar.img": [
+    {
+     "sha256": "7f40b0c32a2b5cf790a9fbb4e6fe1ec6e80da0bdad88112cb530384f49cd6226",
+     "source": "ImagePacks2/sprite_interface_cashshop.NPK"
+    }
+   ],
+   "sprite/interface/cashshop/2009_wedding_avatar.img": [
+    {
+     "sha256": "882bb11b4dd6aac527fcd8a217dac737bf852b43be5f5a2eddfb4af564b71aac",
+     "source": "ImagePacks2/sprite_interface_cashshop.NPK"
+    }
+   ],
+   "sprite/interface/cashshop/choosukavatar.img": [
+    {
+     "sha256": "cd0454d5ddb88ce46d27c04e757bd4789e9e2634c6347f592596759733a9a299",
+     "source": "ImagePacks2/sprite_interface_cashshop.NPK"
+    }
+   ],
+   "sprite/interface/cashshop/citris_pkg_preview.img": [
+    {
+     "sha256": "122f9174f1494c36190e648984bbf40230b4fe70be633ce0d6da8d026469355f",
+     "source": "ImagePacks2/sprite_interface_cashshop_citris_preview.NPK"
+    }
+   ]
+  },
+  "packages": [
+   {
+    "entries": {
+     "mode": "rows",
+     "columns": [
+      "bytes",
+      "index",
+      "offset",
+      "path",
+      "sha256",
+      "source"
+     ],
+     "sources": [
+      "sprite_interface_cashshop.NPK",
+      "sprite_interface_cashshop.NPK",
+      "sprite_interface_cashshop.NPK",
+      "sprite_interface_cashshop.NPK",
+      "sprite_interface_cashshop.NPK",
+      "sprite_interface_cashshop.NPK",
+      "sprite_interface_cashshop_citris_preview.NPK"
+     ]
+    },
+    "output": "ImagePacks2/cash_preview.npk",
+    "sha256": null
+   }
+  ],
+  "schema_version": 1,
   "scripts": []
  },
  "cash-shop-resources.json": {
@@ -22744,17 +22827,28 @@
      "mode": "names",
      "sort": false
     }
+   },
+   {
+    "path": "SoundPacks/chatting_sounds_ui.npk",
+    "sha256": null,
+    "source_sha256": "6f3863f4797d1def4a3e71cabe3245efc118db14d27f23ddd99cc05a32601cc2",
+    "entries": {
+     "mode": "names",
+     "sort": false
+    }
    }
   ],
   "music": [],
   "roots": [
    "BUTTON_02",
    "BUTTON_04",
+   "CHAT_MESSAGE",
    "CLICK_BUTTON1"
   ],
   "tags": [
    "BUTTON_02",
    "BUTTON_04",
+   "CHAT_MESSAGE",
    "CLICK_BUTTON1"
   ],
   "sample_overrides": {}
@@ -25145,6 +25239,395 @@
     }
    ]
   }
+ },
+ "creature-attack-audio.json": {
+  "database": {
+   "path": "audio.xml",
+   "sha256": "bbdb4aa8f37593ed597f2752840f2a298dcbb0309852abec98fc2f08b2e202fb"
+  },
+  "packages": [
+   {
+    "path": "SoundPacks/creature_attack_sounds_creature_effect.npk",
+    "sha256": null,
+    "source_sha256": "3ad75d5d48f14989191b13ca72a3ae0f7cba00843d70a930032c831015a67054",
+    "entries": {
+     "mode": "names",
+     "sort": false
+    }
+   },
+   {
+    "path": "SoundPacks/creature_attack_sounds_pet.npk",
+    "sha256": null,
+    "source_sha256": "23d60994528cd3b316128a9389cb1285b4f8bbb678cc676e3a54d9f0351e2aff",
+    "entries": {
+     "mode": "names",
+     "sort": false
+    }
+   }
+  ],
+  "music": [],
+  "roots": [
+   "BANGSIL_BEEF",
+   "BANGSIL_BEEF_VO",
+   "BANGSIL_CHEESE",
+   "BANGSIL_CHEESE_VO",
+   "BANGSIL_PEPPER",
+   "BANGSIL_PEPPER_VO",
+   "BANGSIL_SUPER",
+   "BANGSIL_SUPER_VO",
+   "BELZEBE_OVERSKILL",
+   "BELZEBE_SKILL",
+   "BELZEBUITE_SKILL_01",
+   "BELZEBUITE_SKILL_021",
+   "BELZEBUITE_SKILL_022",
+   "BELZEBUITE_SKILL_CRASH",
+   "BELZ_BREATH",
+   "BELZ_SKILL_01",
+   "BRONZEPIG_CRASH",
+   "BRONZEPIG_OVERKILL",
+   "BRONZEPIG_SKILL",
+   "CLAW_DMG_01",
+   "CLAW_DMG_03",
+   "CREATURE_HIT_FIRE",
+   "EARTHQUAKE_HIT",
+   "EARTHQUAKE_LAUNCH",
+   "ELBON_RAIN",
+   "ELBON_WIND",
+   "ENERGY_EXPLOSION_01",
+   "ENERGY_EXPLOSION_02",
+   "ENERGY_EXPLOSION_03",
+   "FALCON_HIT",
+   "FIRE_EXPLOSION_CREATE",
+   "KNIFE_HIT",
+   "LASER_HIT_02",
+   "MONGSIL_CHEESE_VO",
+   "MONGSIL_PATAL",
+   "MONGSIL_PATAL_VO",
+   "MONGSIL_PEPPER_VO",
+   "MONGSIL_SUPER_VO",
+   "MON_CREATURE_CHANGE",
+   "NAZARL_LIGHTING",
+   "NAZARL_SKILL_01",
+   "NAZARL_SKILL_02",
+   "POISON_RAIN",
+   "R_BELZ_SMOKE",
+   "R_CREATURE_HIT_01",
+   "SPIRAL_NEN_HIT",
+   "VALEFOR_SKILL_01",
+   "WATER_FLOAT_LOOP",
+   "WATER_HIT",
+   "WATER_PRE_TRAP",
+   "WATER_RISE",
+   "WATER_TRAP",
+   "WING_FLAP_02",
+   "WING_FLAP_03",
+   "WING_FLAP_05",
+   "WING_RIFFLE_FIRE"
+  ],
+  "tags": [
+   "BANGSIL_BEEF",
+   "BANGSIL_BEEF_VO",
+   "BANGSIL_CHEESE",
+   "BANGSIL_CHEESE_VO",
+   "BANGSIL_PEPPER",
+   "BANGSIL_PEPPER_VO",
+   "BANGSIL_SUPER",
+   "BANGSIL_SUPER_VO",
+   "BELZEBE_OVERSKILL",
+   "BELZEBE_SKILL",
+   "BELZEBUITE_SKILL_01",
+   "BELZEBUITE_SKILL_021",
+   "BELZEBUITE_SKILL_022",
+   "BELZEBUITE_SKILL_CRASH",
+   "BELZ_BREATH",
+   "BELZ_SKILL_01",
+   "BELZ_SMOKE_01",
+   "BELZ_SMOKE_02",
+   "BRONZEPIG_CRASH",
+   "BRONZEPIG_OVERKILL",
+   "BRONZEPIG_SKILL",
+   "CLAW_DMG_01",
+   "CLAW_DMG_03",
+   "CREATURE_HIT_01",
+   "CREATURE_HIT_02",
+   "CREATURE_HIT_FIRE",
+   "EARTHQUAKE_HIT",
+   "EARTHQUAKE_LAUNCH",
+   "ELBON_RAIN",
+   "ELBON_WIND",
+   "ENERGY_EXPLOSION_01",
+   "ENERGY_EXPLOSION_02",
+   "ENERGY_EXPLOSION_03",
+   "FALCON_HIT",
+   "FIRE_EXPLOSION_CREATE",
+   "KNIFE_HIT",
+   "LASER_HIT_02",
+   "MONGSIL_CHEESE_VO",
+   "MONGSIL_PATAL",
+   "MONGSIL_PATAL_VO",
+   "MONGSIL_PEPPER_VO",
+   "MONGSIL_SUPER_VO",
+   "MON_CREATURE_CHANGE",
+   "NAZARL_LIGHTING",
+   "NAZARL_SKILL_01",
+   "NAZARL_SKILL_02",
+   "POISON_RAIN",
+   "R_BELZ_SMOKE",
+   "R_CREATURE_HIT_01",
+   "SPIRAL_NEN_HIT",
+   "VALEFOR_SKILL_01",
+   "WATER_FLOAT_LOOP",
+   "WATER_HIT",
+   "WATER_PRE_TRAP",
+   "WATER_RISE",
+   "WATER_TRAP",
+   "WING_FLAP_02",
+   "WING_FLAP_03",
+   "WING_FLAP_05",
+   "WING_RIFFLE_FIRE"
+  ],
+  "sample_overrides": {}
+ },
+ "creature-attack-resources.json": {
+  "schema_version": 1,
+  "files": [],
+  "packages": [
+   {
+    "output": "ImagePacks2/creature_attack.npk",
+    "sha256": null,
+    "entries": {
+     "mode": "rows",
+     "columns": [
+      "path",
+      "sha256"
+     ]
+    }
+   }
+  ]
+ },
+ "creature-audio.json": {
+  "database": {
+   "path": "audio.xml",
+   "sha256": "bbdb4aa8f37593ed597f2752840f2a298dcbb0309852abec98fc2f08b2e202fb"
+  },
+  "packages": [
+   {
+    "path": "SoundPacks/creature_sounds_creature_effect.npk",
+    "sha256": null,
+    "source_sha256": "3ad75d5d48f14989191b13ca72a3ae0f7cba00843d70a930032c831015a67054",
+    "entries": {
+     "mode": "names",
+     "sort": false
+    }
+   }
+  ],
+  "music": [],
+  "roots": [
+   "BANGSIL_CALL",
+   "BANGSIL_DRINK",
+   "BANGSIL_EAT",
+   "BANGSIL_FOOD",
+   "BELZEBE_CRY",
+   "BELZEBUITE_CRY",
+   "BELZ_CRY",
+   "BETTI_HUNTER",
+   "BETTI_ICETIGER",
+   "BETTI_SKELETON",
+   "BETTI_SPIDER",
+   "BETTI_TAU",
+   "BRONZEPIG_CRY",
+   "B_CREATURE_CRY",
+   "CASILLAS_FLASH",
+   "CLAW_SNAP",
+   "COWCREATURE_CALL",
+   "CREATURE_CRY_01",
+   "CREATURE_CRY_02",
+   "C_CREATURE_CRY",
+   "DRAGONCREATURE_CALL",
+   "D_CREATURE_CRY",
+   "E_CREATURE_CRY",
+   "F_CREATURE_CRY",
+   "G_CREATURE_CRY",
+   "H_CREATURE_CRY",
+   "I_CREATURE_CRY",
+   "MONGSIL_CALL",
+   "MON_CREATURE_MOVE",
+   "ROODOL_CALL",
+   "R_BIRD_CRY_A",
+   "R_BIRD_CRY_B",
+   "R_BIRD_CRY_C",
+   "R_BIRD_CRY_F",
+   "R_BIRD_CRY_G",
+   "WING_FLAP_01",
+   "WING_FLAP_02",
+   "WING_FLAP_04",
+   "WING_FLAP_06",
+   "WING_FLAP_FIRE"
+  ],
+  "tags": [
+   "A_BIRD_CRY_01",
+   "A_BIRD_CRY_02",
+   "BANGSIL_CALL",
+   "BANGSIL_DRINK",
+   "BANGSIL_EAT",
+   "BANGSIL_FOOD",
+   "BELZEBE_CRY",
+   "BELZEBUITE_CRY",
+   "BELZ_CRY",
+   "BETTI_HUNTER",
+   "BETTI_ICETIGER",
+   "BETTI_SKELETON",
+   "BETTI_SPIDER",
+   "BETTI_TAU",
+   "BRONZEPIG_CRY",
+   "B_BIRD_CRY_01",
+   "B_BIRD_CRY_02",
+   "B_CREATURE_CRY",
+   "CASILLAS_FLASH",
+   "CLAW_SNAP",
+   "COWCREATURE_CALL",
+   "CREATURE_CRY_01",
+   "CREATURE_CRY_02",
+   "C_BIRD_CRY_01",
+   "C_BIRD_CRY_02",
+   "C_CREATURE_CRY",
+   "DRAGONCREATURE_CALL",
+   "D_CREATURE_CRY",
+   "E_CREATURE_CRY",
+   "F_BIRD_CRY_01",
+   "F_BIRD_CRY_02",
+   "F_CREATURE_CRY",
+   "G_BIRD_CRY_01",
+   "G_BIRD_CRY_02",
+   "G_CREATURE_CRY",
+   "H_CREATURE_CRY",
+   "I_CREATURE_CRY",
+   "MONGSIL_CALL",
+   "MON_CREATURE_MOVE",
+   "ROODOL_CALL",
+   "R_BIRD_CRY_A",
+   "R_BIRD_CRY_B",
+   "R_BIRD_CRY_C",
+   "R_BIRD_CRY_F",
+   "R_BIRD_CRY_G",
+   "WING_FLAP_01",
+   "WING_FLAP_02",
+   "WING_FLAP_04",
+   "WING_FLAP_06",
+   "WING_FLAP_FIRE"
+  ],
+  "sample_overrides": {}
+ },
+ "creature-hud-resources.json": {
+  "schema_version": 1,
+  "files": [],
+  "packages": [
+   {
+    "output": "ImagePacks2/creature_hud.npk",
+    "sha256": null,
+    "entries": {
+     "mode": "rows",
+     "columns": [
+      "path",
+      "sha256"
+     ]
+    }
+   }
+  ]
+ },
+ "creature-resources.json": {
+  "schema_version": 1,
+  "files": [],
+  "packages": [
+   {
+    "output": "ImagePacks2/creature.npk",
+    "sha256": null,
+    "entries": {
+     "mode": "rows",
+     "columns": [
+      "path",
+      "sha256"
+     ]
+    }
+   },
+   {
+    "output": "ImagePacks2/creature_demo.npk",
+    "sha256": null,
+    "entries": {
+     "mode": "rows",
+     "columns": [
+      "path",
+      "sha256"
+     ]
+    }
+   }
+  ]
+ },
+ "creature-skill-audio.json": {
+  "database": {
+   "path": "audio.xml",
+   "sha256": "bbdb4aa8f37593ed597f2752840f2a298dcbb0309852abec98fc2f08b2e202fb"
+  },
+  "packages": [
+   {
+    "path": "SoundPacks/creature_skill_sounds_creature_effect.npk",
+    "sha256": null,
+    "source_sha256": "3ad75d5d48f14989191b13ca72a3ae0f7cba00843d70a930032c831015a67054",
+    "entries": {
+     "mode": "names",
+     "sort": false
+    }
+   }
+  ],
+  "music": [],
+  "roots": [
+   "CLAW_DASH_ATK",
+   "CLAW_DMG_01",
+   "CLAW_SWING",
+   "CREATURE_HIT_FIRE",
+   "DASH_01",
+   "DASH_02",
+   "DASH_FIRE",
+   "QUICK_TURN",
+   "R_CREATURE_HIT_01",
+   "THROW_BOMB",
+   "THROW_STONE",
+   "WING_RIFFLE_01"
+  ],
+  "tags": [
+   "CLAW_DASH_ATK",
+   "CLAW_DMG_01",
+   "CLAW_SWING",
+   "CREATURE_HIT_01",
+   "CREATURE_HIT_02",
+   "CREATURE_HIT_FIRE",
+   "DASH_01",
+   "DASH_02",
+   "DASH_FIRE",
+   "QUICK_TURN",
+   "R_CREATURE_HIT_01",
+   "THROW_BOMB",
+   "THROW_STONE",
+   "WING_RIFFLE_01"
+  ],
+  "sample_overrides": {}
+ },
+ "creature-skill-resources.json": {
+  "schema_version": 1,
+  "files": [],
+  "packages": [
+   {
+    "output": "ImagePacks2/creature_skill.npk",
+    "sha256": null,
+    "entries": {
+     "mode": "rows",
+     "columns": [
+      "path",
+      "sha256"
+     ]
+    }
+   }
+  ]
  },
  "crusader-attacks-audio.json": {
   "database": {
@@ -41498,6 +41981,9 @@
     "map/villigeoftemptation/b6416.map",
     "map/villigeoftemptation/b6422.map",
     "map/villigeoftemptation/b6423.map",
+    "map/villigeoftemptation/d6418.map",
+    "map/villigeoftemptation/d6420.map",
+    "map/villigeoftemptation/d6424.map",
     "map/villigeoftemptation/e6404.map",
     "map/villigeoftemptation/e6412.map",
     "map/villigeoftemptation/e6414.map",
@@ -48351,6 +48837,7 @@
     "monster/peterthepiper/biteratanimation/riseup.ani",
     "monster/peterthepiper/biteratanimation/sit.ani",
     "monster/peterthepiper/biteratanimation/stay1.ani",
+    "monster/peterthepiper/fake_peterthepiper.mob",
     "monster/peterthepiper/peterthepiper.mob",
     "monster/peterthepiper/peterthepiperanimation/attack.ani",
     "monster/peterthepiper/peterthepiperanimation/blueeffect.ani",
@@ -48367,6 +48854,7 @@
     "monster/peterthepiper/peterthepiperanimation/playpipe_superarmor.ani",
     "monster/peterthepiper/peterthepiperanimation/redeffect.ani",
     "monster/peterthepiper/peterthepiperanimation/redeffect_dodge.ani",
+    "monster/peterthepiper/peterthepiperanimation/remove.ani",
     "monster/peterthepiper/peterthepiperanimation/rhythm.ani",
     "monster/peterthepiper/peterthepiperanimation/sit.ani",
     "monster/peterthepiper/peterthepiperanimation/stay.ani",
@@ -54495,6 +54983,15 @@
   },
   "packages": [
    {
+    "path": "SoundPacks/finale_sounds_effect.npk",
+    "sha256": null,
+    "source_sha256": "4af8ce0bd9f6de53e265b07f2edd2dad72c74e2adec8da9c637f609ee79f9bac",
+    "entries": {
+     "mode": "names",
+     "sort": false
+    }
+   },
+   {
     "path": "SoundPacks/finale_sounds_ui.npk",
     "sha256": null,
     "source_sha256": "6f3863f4797d1def4a3e71cabe3245efc118db14d27f23ddd99cc05a32601cc2",
@@ -54506,26 +55003,47 @@
   ],
   "music": [],
   "roots": [
+   "EVILTOWER_UI_FLASH",
+   "EVILTOWER_UI_NEW",
+   "ICON_KEY",
+   "M_RESULT",
    "RESULT_CHARACTER",
+   "RESULT_FLASH",
    "RESULT_RANK1",
    "RESULT_RANK2",
    "RESULT_SCORE_UP_LOOP",
    "REWARD_BOX_GLITTER",
    "REWARD_DIVIDE",
+   "REWARD_ICON_OFF",
+   "R_EVILTOWER_UI_OPEN",
    "R_STAGE_FINALE"
   ],
   "tags": [
+   "EVILTOWER_UI_FLASH",
+   "EVILTOWER_UI_NEW",
+   "EVILTOWER_UI_OPEN_01",
+   "EVILTOWER_UI_OPEN_02",
+   "EVILTOWER_UI_OPEN_03",
+   "ICON_KEY",
+   "M_RESULT",
    "RESULT_CHARACTER",
+   "RESULT_FLASH",
    "RESULT_RANK1",
    "RESULT_RANK2",
    "RESULT_SCORE_UP_LOOP",
    "REWARD_BOX_GLITTER",
    "REWARD_DIVIDE",
+   "REWARD_ICON_OFF",
+   "R_EVILTOWER_UI_OPEN",
    "R_STAGE_FINALE",
    "STAGE_FINALE_01",
    "STAGE_FINALE_02"
   ],
-  "sample_overrides": {}
+  "sample_overrides": {},
+  "missing_roots": [
+   "REWARD_BOX_SET",
+   "REWARD_DIVIDE_SET"
+  ]
  },
  "dungeon-finale-resources.json": {
   "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
@@ -76606,6 +77124,12 @@
      "source": "ImagePacks2/sprite_monster_golem_particle.NPK"
     }
    ],
+   "sprite/monster/golem/passiveobject/bullet.img": [
+    {
+     "sha256": "df5358972446b316aba5abea73b1049fd786f709346d993486b0869ebb0e7a6c",
+     "source": "ImagePacks2/sprite_monster_golem_passiveobject.NPK"
+    }
+   ],
    "sprite/monster/golem/passiveobject/golembullet.img": [
     {
      "sha256": "123c7dfb57958cf2a42a2a842c0b21593ac2fa992b1b13c7194f901e95a399a3",
@@ -78568,6 +79092,18 @@
      "source": "ImagePacks2/sprite_monster_zealotrebirth.NPK"
     }
    ],
+   "sprite/monster/zepplin/bulletblast.img": [
+    {
+     "sha256": "3293a759d71f1b7d3c7cd50e2762ae2ca3102dfa2262ec11116d9332ee25a053",
+     "source": "ImagePacks2/sprite_monster_zepplin.NPK"
+    }
+   ],
+   "sprite/monster/zepplin/bulletsmoke.img": [
+    {
+     "sha256": "1d3f5719c8e10f9bdb2898dd37e03483e7db16f511b571ec2fc2a34abc240faa",
+     "source": "ImagePacks2/sprite_monster_zepplin.NPK"
+    }
+   ],
    "sprite/monster/zepplin/cannon.img": [
     {
      "sha256": "1382ced0a4216b378a47a5c8388ee9d3175b1f39171c666435918c275f376d5a",
@@ -78577,6 +79113,18 @@
    "sprite/monster/zepplin/fireeffect.img": [
     {
      "sha256": "b1c96eb6ef8a93ca98d2cd759b3dbb87a83e155493ca314c5dac6fb547d41a3d",
+     "source": "ImagePacks2/sprite_monster_zepplin.NPK"
+    }
+   ],
+   "sprite/monster/zepplin/zepplinparticle.img": [
+    {
+     "sha256": "9f0d7336ba9837e15ccfaad643f4bcc89f459b35d151241be68c0b8ae01afd48",
+     "source": "ImagePacks2/sprite_monster_zepplin.NPK"
+    }
+   ],
+   "sprite/monster/zepplin/zepplinparticle2.img": [
+    {
+     "sha256": "acdf20b10d8102fe0bbe3e96670bf4162badf6ae2fd9c5616619bc49f30dedcd",
      "source": "ImagePacks2/sprite_monster_zepplin.NPK"
     }
    ],
@@ -79378,6 +79926,28 @@
      ]
     },
     "output": "ImagePacks2/dungeon_monster_objects_a28e4f519ff5f840cb4c6ab909428ce66ad1768cdc78d07f55308309dc9ac26e.npk",
+    "sha256": null
+   },
+   {
+    "entries": {
+     "mode": "rows",
+     "columns": [
+      "bytes",
+      "index",
+      "offset",
+      "path",
+      "sha256",
+      "source"
+     ],
+     "sources": [
+      "sprite_monster_golem_passiveobject.NPK",
+      "sprite_monster_zepplin.NPK",
+      "sprite_monster_zepplin.NPK",
+      "sprite_monster_zepplin.NPK",
+      "sprite_monster_zepplin.NPK"
+     ]
+    },
+    "output": "ImagePacks2/dungeon_monster_objects_4270ed8fe8df6d74a9346e672634383ef076272aa4127051c64ccf6e5a9daf36.npk",
     "sha256": null
    }
   ],
@@ -92276,14 +92846,47 @@
     "monster/zepplin/maczepani/fireeffectb.ani",
     "monster/zepplin/maczepani/fireeffectf.ani",
     "monster/zepplin/maczepani/move.ani",
+    "monster/zepplin/maczepani/particle0.ani",
+    "monster/zepplin/maczepani/particle1.ani",
+    "monster/zepplin/maczepani/particle10.ani",
+    "monster/zepplin/maczepani/particle11.ani",
+    "monster/zepplin/maczepani/particle12.ani",
+    "monster/zepplin/maczepani/particle13.ani",
+    "monster/zepplin/maczepani/particle2.ani",
+    "monster/zepplin/maczepani/particle3.ani",
+    "monster/zepplin/maczepani/particle4.ani",
+    "monster/zepplin/maczepani/particle5.ani",
+    "monster/zepplin/maczepani/particle6.ani",
+    "monster/zepplin/maczepani/particle7.ani",
+    "monster/zepplin/maczepani/particle8.ani",
+    "monster/zepplin/maczepani/particle9.ani",
     "monster/zepplin/maczepani/press.ani",
     "monster/zepplin/maczepani/readytopress.ani",
     "monster/zepplin/maczepani/stay.ani",
+    "monster/zepplin/particle/bomb.ptl",
+    "monster/zepplin/particle/bullet.ptl",
+    "monster/zepplin/particle/zepplindestroydrop.ptl",
+    "monster/zepplin/particle/zepplindestroyfly.ptl",
+    "monster/zepplin/particle/zepplinexdestroydrop.ptl",
+    "monster/zepplin/particle/zepplinexdestroyfly.ptl",
     "monster/zepplin/tower_zepplin.mob",
     "monster/zepplin/zepplin.mob",
     "monster/zepplin/zepplinani/damage1.ani",
     "monster/zepplin/zepplinani/damage2.ani",
     "monster/zepplin/zepplinani/move.ani",
+    "monster/zepplin/zepplinani/particle0.ani",
+    "monster/zepplin/zepplinani/particle1.ani",
+    "monster/zepplin/zepplinani/particle10.ani",
+    "monster/zepplin/zepplinani/particle11.ani",
+    "monster/zepplin/zepplinani/particle13.ani",
+    "monster/zepplin/zepplinani/particle2.ani",
+    "monster/zepplin/zepplinani/particle3.ani",
+    "monster/zepplin/zepplinani/particle4.ani",
+    "monster/zepplin/zepplinani/particle5.ani",
+    "monster/zepplin/zepplinani/particle6.ani",
+    "monster/zepplin/zepplinani/particle7.ani",
+    "monster/zepplin/zepplinani/particle8.ani",
+    "monster/zepplin/zepplinani/particle9.ani",
     "monster/zepplin/zepplinani/press.ani",
     "monster/zepplin/zepplinani/readytopress.ani",
     "monster/zepplin/zepplinani/stay.ani",
@@ -94413,6 +95016,20 @@
     "passiveobject/monster/zealotrebirth/ani/nenguardfloor.ani",
     "passiveobject/monster/zealotrebirth/attackinfo/nenguard.atk",
     "passiveobject/monster/zealotrebirth/nenguard_1.obj",
+    "passiveobject/monster/zepplin/ani/bombfly.ani",
+    "passiveobject/monster/zepplin/ani/bombland.ani",
+    "passiveobject/monster/zepplin/ani/bombsub.ani",
+    "passiveobject/monster/zepplin/ani/bullet.ani",
+    "passiveobject/monster/zepplin/ani/bulletblast.ani",
+    "passiveobject/monster/zepplin/ani/bulletsmoke.ani",
+    "passiveobject/monster/zepplin/ani/bulletsmokel.ani",
+    "passiveobject/monster/zepplin/ani/bulletsmoker.ani",
+    "passiveobject/monster/zepplin/attackinfo/bomb.atk",
+    "passiveobject/monster/zepplin/attackinfo/bombsub.atk",
+    "passiveobject/monster/zepplin/attackinfo/bullet.atk",
+    "passiveobject/monster/zepplin/bomb.obj",
+    "passiveobject/monster/zepplin/bombsub.obj",
+    "passiveobject/monster/zepplin/zepplinbullet.obj",
     "passiveobject/monster/zombie/ani/zeyeball.ani",
     "passiveobject/monster/zombie/ani/zeyeballglow.ani",
     "passiveobject/monster/zombie/ani/zeyeexplode.ani",
@@ -111443,6 +112060,182 @@
   },
   "scripts": []
  },
+ "emoticon-audio.json": {
+  "database": {
+   "path": "audio.xml",
+   "sha256": "bbdb4aa8f37593ed597f2752840f2a298dcbb0309852abec98fc2f08b2e202fb"
+  },
+  "packages": [
+   {
+    "path": "SoundPacks/emoticon_sounds_ui.npk",
+    "sha256": null,
+    "source_sha256": "6f3863f4797d1def4a3e71cabe3245efc118db14d27f23ddd99cc05a32601cc2",
+    "entries": {
+     "mode": "names",
+     "sort": false
+    }
+   }
+  ],
+  "music": [],
+  "roots": [
+   "R_DNFRADIO_TITLE",
+   "R_SOSI_HYOYEON",
+   "R_SOSI_JESICA",
+   "R_SOSI_SEOHYUN",
+   "R_SOSI_SOOYOUNG",
+   "R_SOSI_SUNNY",
+   "R_SOSI_TAEYEON",
+   "R_SOSI_TIFFANY",
+   "R_SOSI_YOONA",
+   "R_SOSI_YOORI"
+  ],
+  "tags": [
+   "DNFRADIO_TITLE_01",
+   "DNFRADIO_TITLE_02",
+   "R_DNFRADIO_TITLE",
+   "R_SOSI_HYOYEON",
+   "R_SOSI_JESICA",
+   "R_SOSI_SEOHYUN",
+   "R_SOSI_SOOYOUNG",
+   "R_SOSI_SUNNY",
+   "R_SOSI_TAEYEON",
+   "R_SOSI_TIFFANY",
+   "R_SOSI_YOONA",
+   "R_SOSI_YOORI",
+   "SOSI_ALL_BASIC_01",
+   "SOSI_ALL_BASIC_02",
+   "SOSI_ALL_S_01",
+   "SOSI_HYOYEON_01",
+   "SOSI_HYOYEON_02",
+   "SOSI_HYOYEON_S",
+   "SOSI_JESICA_01",
+   "SOSI_JESICA_02",
+   "SOSI_JESICA_S",
+   "SOSI_SEOHYUN_01",
+   "SOSI_SEOHYUN_02",
+   "SOSI_SEOHYUN_S",
+   "SOSI_SOOYOUNG_01",
+   "SOSI_SOOYOUNG_02",
+   "SOSI_SOOYOUNG_S",
+   "SOSI_SUNNY_01",
+   "SOSI_SUNNY_02",
+   "SOSI_SUNNY_S",
+   "SOSI_TAEYEON_01",
+   "SOSI_TAEYEON_02",
+   "SOSI_TAEYEON_S",
+   "SOSI_TIFFANY_01",
+   "SOSI_TIFFANY_02",
+   "SOSI_TIFFANY_S",
+   "SOSI_YOONA_01",
+   "SOSI_YOONA_S",
+   "SOSI_YOORI_01",
+   "SOSI_YOORI_02",
+   "SOSI_YOORI_S"
+  ],
+  "sample_overrides": {}
+ },
+ "emoticon-resources.json": {
+  "schema_version": 1,
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "packages": [
+   {
+    "source": "ImagePacks2/sprite_interface_emoticon.NPK",
+    "output": "ImagePacks2/emoticon_sprite_interface_emoticon.npk",
+    "source_sha256": "45a975371931505ff60aa1dfeeda754c2437563df9c26b19338452fbc4c04e0a",
+    "sha256": null,
+    "entries": {
+     "mode": "rows",
+     "columns": [
+      "index",
+      "path",
+      "offset",
+      "bytes",
+      "sha256"
+     ]
+    }
+   }
+  ],
+  "files": [],
+  "image_candidates": {
+   "sprite/interface/emoticon/emoballoon.img": [
+    {
+     "source": "ImagePacks2/sprite_interface_emoticon.NPK",
+     "sha256": "e45c2a9759f336867f1f9a53fc0529610d8499b21ca1498455926e6cb3d76362"
+    }
+   ],
+   "sprite/interface/emoticon/sosihyoyeon.img": [
+    {
+     "source": "ImagePacks2/sprite_interface_emoticon.NPK",
+     "sha256": "a50752d60b994940011c4e793c00125f14e6849abb4f2c27c60e4e56b5f22725"
+    }
+   ],
+   "sprite/interface/emoticon/sosijesica.img": [
+    {
+     "source": "ImagePacks2/sprite_interface_emoticon.NPK",
+     "sha256": "f85f4ba22f0e8ff2126a26e14d95f6125ef9e2e7aa98943df7ce56c51e3f1223"
+    }
+   ],
+   "sprite/interface/emoticon/sosiseohyun.img": [
+    {
+     "source": "ImagePacks2/sprite_interface_emoticon.NPK",
+     "sha256": "4ec242f39af6d859aefe4d514b5500459eae3c4b4b289ec1db25143e32ff3da2"
+    }
+   ],
+   "sprite/interface/emoticon/sosisooyoung.img": [
+    {
+     "source": "ImagePacks2/sprite_interface_emoticon.NPK",
+     "sha256": "8c44516a59f970fa93c0ae7bbb01bc230c6aa0cf7e8157d6fe85f2174544c1b8"
+    }
+   ],
+   "sprite/interface/emoticon/sosisunny.img": [
+    {
+     "source": "ImagePacks2/sprite_interface_emoticon.NPK",
+     "sha256": "dfc435e50dfe40bbee6f7847415ea840d5d4bbba841b4a4d1ee644a46a9262cb"
+    }
+   ],
+   "sprite/interface/emoticon/sositaeyeon.img": [
+    {
+     "source": "ImagePacks2/sprite_interface_emoticon.NPK",
+     "sha256": "b007ab6ef1b58a0615e181e207d10f9bc69ced506df43a4c5722f5826703b5aa"
+    }
+   ],
+   "sprite/interface/emoticon/sositiffany.img": [
+    {
+     "source": "ImagePacks2/sprite_interface_emoticon.NPK",
+     "sha256": "f419245dd950a3a6c9804bba113e94a526cf16d8578ae0fc597184bea4642386"
+    }
+   ],
+   "sprite/interface/emoticon/sosiyoona.img": [
+    {
+     "source": "ImagePacks2/sprite_interface_emoticon.NPK",
+     "sha256": "fe348f878962df3a5a1a37bf5df85acc39152596d15e5f45552c0ea056e2b884"
+    }
+   ],
+   "sprite/interface/emoticon/sosiyoori.img": [
+    {
+     "source": "ImagePacks2/sprite_interface_emoticon.NPK",
+     "sha256": "dcd204e8a0fa13b38db0cd78940a5faa4e48b991f26050fd16f505ed4cd92876"
+    }
+   ]
+  },
+  "scripts": {
+   "paths": [
+    "common/emoticon/emoballoons.ani",
+    "common/emoticon/sosihyoyeon.ani",
+    "common/emoticon/sosijesica.ani",
+    "common/emoticon/sosiseohyun.ani",
+    "common/emoticon/sosisooyoung.ani",
+    "common/emoticon/sosisunny.ani",
+    "common/emoticon/sositaeyeon.ani",
+    "common/emoticon/sositiffany.ani",
+    "common/emoticon/sosiyoona.ani",
+    "common/emoticon/sosiyoori.ani",
+    "etc/emoticontypetags.etc"
+   ],
+   "columns": null,
+   "wide": []
+  }
+ },
  "equipment-apc-resources.json": {
   "schema_version": 1,
   "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
@@ -116945,6 +117738,91 @@
   ],
   "sample_overrides": {}
  },
+ "exchange-audio.json": {
+  "database": {
+   "path": "audio.xml",
+   "sha256": "bbdb4aa8f37593ed597f2752840f2a298dcbb0309852abec98fc2f08b2e202fb"
+  },
+  "packages": [
+   {
+    "path": "SoundPacks/exchange_sounds_ui.npk",
+    "sha256": null,
+    "source_sha256": "6f3863f4797d1def4a3e71cabe3245efc118db14d27f23ddd99cc05a32601cc2",
+    "entries": {
+     "mode": "names",
+     "sort": false
+    }
+   }
+  ],
+  "music": [],
+  "roots": [
+   "CHANGE_ALERT",
+   "TRADE_OK"
+  ],
+  "tags": [
+   "CHANGE_ALERT",
+   "TRADE_OK"
+  ],
+  "sample_overrides": {}
+ },
+ "exchange-resources.json": {
+  "schema_version": 1,
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "packages": [
+   {
+    "source": "ImagePacks2/sprite_interface.NPK",
+    "output": "ImagePacks2/exchange_sprite_interface.npk",
+    "source_sha256": "e0952968d54f50fc4d79b69d64ed2a78cb53f32037089231c872fb068be9bda1",
+    "sha256": null,
+    "entries": {
+     "mode": "rows",
+     "columns": [
+      "index",
+      "path",
+      "offset",
+      "bytes",
+      "sha256"
+     ]
+    }
+   },
+   {
+    "source": "ImagePacks2/sprite_interface1.NPK",
+    "output": "ImagePacks2/exchange_sprite_interface1.npk",
+    "source_sha256": "c2d65045de63e82f65921ff0a162397c5b0b488749024c00acde70cb1e518555",
+    "sha256": null,
+    "entries": {
+     "mode": "rows",
+     "columns": [
+      "index",
+      "path",
+      "offset",
+      "bytes",
+      "sha256"
+     ]
+    }
+   }
+  ],
+  "files": [],
+  "image_candidates": {
+   "sprite/interface/itemtradetrustwarning.img": [
+    {
+     "source": "ImagePacks2/sprite_interface.NPK",
+     "sha256": "d381a05aa9da6c4b59b4cc05d03f34584f648c0de7676f8c8dc8316213216d0b"
+    }
+   ],
+   "sprite/interface/tradewindow.img": [
+    {
+     "source": "ImagePacks2/sprite_interface.NPK",
+     "sha256": "cda3ce089b8998e4ec98536485ba2a1af51e8ffa29ef1706a85b5a10fda6ce77"
+    },
+    {
+     "source": "ImagePacks2/sprite_interface1.NPK",
+     "sha256": "d56f6ba59336ff50f204d39ab3f5d60fde0a15d37b9c072f02359cd2877ceb9e"
+    }
+   ]
+  },
+  "scripts": []
+ },
  "exorcist-audio.json": {
   "database": {
    "path": "audio.xml",
@@ -119736,6 +120614,12 @@
   ],
   "files": [],
   "image_candidates": {
+   "sprite/interface/danjin_gambling_window.img": [
+    {
+     "source": "ImagePacks2/sprite_interface.NPK",
+     "sha256": "066e7a8c145398c7468a935de22323b6f3f24e4e908b9b47e5bf203d1917df0b"
+    }
+   ],
    "sprite/interface/iteminventorywindow.img": [
     {
      "source": "ImagePacks2/sprite_interface.NPK",
@@ -122073,6 +122957,20 @@
    ],
    "wide": []
   }
+ },
+ "guild-rank-resources.json": {
+  "schema_version": 1,
+  "packages": [
+   {
+    "source": "ImagePacks2/sprite_interface.NPK",
+    "source_sha256": "e0952968d54f50fc4d79b69d64ed2a78cb53f32037089231c872fb068be9bda1",
+    "output": "ImagePacks2/guild_rank.npk",
+    "sha256": null,
+    "image": "sprite/interface/guild_rank.img",
+    "image_sha256": "9092a328358e7f8c3e22b248ecf9c1f1b3b3bffafbd50fdf56ae368df4c3d663"
+   }
+  ],
+  "files": []
  },
  "gunner-launcher-audio.json": {
   "database": {
@@ -133638,6 +134536,831 @@
    "RIKU_ORDER "
   ]
  },
+ "monster-apc-audio.json": {
+  "database": {
+   "path": "audio.xml",
+   "sha256": "bbdb4aa8f37593ed597f2752840f2a298dcbb0309852abec98fc2f08b2e202fb"
+  },
+  "packages": [
+   {
+    "path": "SoundPacks/monster-apc_sounds_char_fighter_weapon.npk",
+    "sha256": null,
+    "source_sha256": "09e2a24a7459bb6f6a32d7a9e5194ef4667fc2025649d49f9cd58767deadb8b0",
+    "entries": {
+     "mode": "names",
+     "sort": false
+    }
+   },
+   {
+    "path": "SoundPacks/monster-apc_sounds_char_gunner_effect.npk",
+    "sha256": null,
+    "source_sha256": "7b869cac89f5b32386e3108c1d17e136b0202d15e4b68e160894c167ff0a1d3a",
+    "entries": {
+     "mode": "names",
+     "sort": false
+    }
+   },
+   {
+    "path": "SoundPacks/monster-apc_sounds_char_gunner_weapon.npk",
+    "sha256": null,
+    "source_sha256": "0dbc0f39e2562fa67cb0965bb9a7e5ca6441a4cb4f7893dfa7c62bc5ca5eb6c1",
+    "entries": {
+     "mode": "names",
+     "sort": false
+    }
+   },
+   {
+    "path": "SoundPacks/monster-apc_sounds_char_swordman_weapon.npk",
+    "sha256": null,
+    "source_sha256": "582ff43484fec6f952b71916ee025fa0348f7d6b205827e14835fdef6353a313",
+    "entries": {
+     "mode": "names",
+     "sort": false
+    }
+   },
+   {
+    "path": "SoundPacks/monster-apc_sounds_creature_effect.npk",
+    "sha256": null,
+    "source_sha256": "3ad75d5d48f14989191b13ca72a3ae0f7cba00843d70a930032c831015a67054",
+    "entries": {
+     "mode": "names",
+     "sort": false
+    }
+   },
+   {
+    "path": "SoundPacks/monster-apc_sounds_effect.npk",
+    "sha256": null,
+    "source_sha256": "4af8ce0bd9f6de53e265b07f2edd2dad72c74e2adec8da9c637f609ee79f9bac",
+    "entries": {
+     "mode": "names",
+     "sort": false
+    }
+   },
+   {
+    "path": "SoundPacks/monster-apc_sounds_effect_amb.npk",
+    "sha256": null,
+    "source_sha256": "17a461546cd1c7a96eebea3977533c2e446fcfe9dc9c98d7c21bdceffcc61c89",
+    "entries": {
+     "mode": "names",
+     "sort": false
+    }
+   },
+   {
+    "path": "SoundPacks/monster-apc_sounds_effect_magic.npk",
+    "sha256": null,
+    "source_sha256": "e93d4474f57254f6d2f561afc5ccb3a059790cd83bf7085d8f016bed9c2218cd",
+    "entries": {
+     "mode": "names",
+     "sort": false
+    }
+   },
+   {
+    "path": "SoundPacks/monster-apc_sounds_mon_act1.npk",
+    "sha256": null,
+    "source_sha256": "a56fc1b6844aadf1ef9ec010b3106cf64caa903e12dba3ab55b84d7285189198",
+    "entries": {
+     "mode": "names",
+     "sort": false
+    }
+   },
+   {
+    "path": "SoundPacks/monster-apc_sounds_mon_act2.npk",
+    "sha256": null,
+    "source_sha256": "7fdb2c9990c9660e72900d9b94b12a735e0a5fc9910833441a30ab7e37eec029",
+    "entries": {
+     "mode": "names",
+     "sort": false
+    }
+   },
+   {
+    "path": "SoundPacks/monster-apc_sounds_mon_act3.npk",
+    "sha256": null,
+    "source_sha256": "cd8e4cdda4fb4a5894c1852e32e7e9158b9fbf7395313981e3a88de3ce8d8bc9",
+    "entries": {
+     "mode": "names",
+     "sort": false
+    }
+   },
+   {
+    "path": "SoundPacks/monster-apc_sounds_mon_act4.npk",
+    "sha256": null,
+    "source_sha256": "7427c3a937810d098bfe6ba68cb7bc384666c2679b15f5a39591433fd3e681fc",
+    "entries": {
+     "mode": "names",
+     "sort": false
+    }
+   },
+   {
+    "path": "SoundPacks/monster-apc_sounds_mon_act5.npk",
+    "sha256": null,
+    "source_sha256": "4f1dc1771488410fa2aeaf7455187bb4f45af438a99f8479feac104e9870e260",
+    "entries": {
+     "mode": "names",
+     "sort": false
+    }
+   },
+   {
+    "path": "SoundPacks/monster-apc_sounds_mon_act6.npk",
+    "sha256": null,
+    "source_sha256": "5306f88c206720fabcecbdc37a05b7ae34ff76d52e6a755f3d1aca0abaddac81",
+    "entries": {
+     "mode": "names",
+     "sort": false
+    }
+   },
+   {
+    "path": "SoundPacks/monster-apc_sounds_mon_act7.npk",
+    "sha256": null,
+    "source_sha256": "936e6de1bb9eb6c82efa9f360ab5f57ca29a03d18afc92a286cb0ec088607207",
+    "entries": {
+     "mode": "names",
+     "sort": false
+    }
+   },
+   {
+    "path": "SoundPacks/monster-apc_sounds_mon_actx.npk",
+    "sha256": null,
+    "source_sha256": "fd67823ecc95a85d894804da15843b9e5455039639c8386bb264a22d6c120681",
+    "entries": {
+     "mode": "names",
+     "sort": false
+    }
+   },
+   {
+    "path": "SoundPacks/monster-apc_sounds_mon_hellmon.npk",
+    "sha256": null,
+    "source_sha256": "ab612dfcef71abcb91dda4864057bd903e69ce8a9473fcfa4f55d33a18709bdc",
+    "entries": {
+     "mode": "names",
+     "sort": false
+    }
+   },
+   {
+    "path": "SoundPacks/monster-apc_sounds_mon_impossible.npk",
+    "sha256": null,
+    "source_sha256": "00bb1e9473e9802655428cf6b11b2e1a00c9fe7e8684266e440945f3ee64de30",
+    "entries": {
+     "mode": "names",
+     "sort": false
+    }
+   },
+   {
+    "path": "SoundPacks/monster-apc_sounds_stak_throw.npk",
+    "sha256": null,
+    "source_sha256": "137bb2685c53da6d469833d944937c027ac18ba637619f263c4485c08e6b953a",
+    "entries": {
+     "mode": "names",
+     "sort": false
+    }
+   }
+  ],
+  "music": [],
+  "roots": [
+   "AIRPLANE_01",
+   "AIRSHIP_01_LOOP",
+   "AIRSHIP_BREAK",
+   "AIRSHIP_SHOOT",
+   "AIRSHIP_UNLOAD",
+   "AURA_SLOW_SET",
+   "BARMY_SKILL_07",
+   "BAT_FLAP",
+   "BELZEBUITE_SKILL_CRASH",
+   "BERITH_SKILL_02",
+   "BIGGOLEM_ATK_01",
+   "BOGUS_SKILL_01",
+   "BOGUS_SKILL_02",
+   "BRONZEPIG_CRASH",
+   "BUFF_TAKE",
+   "B_BULLSEYE_01",
+   "B_FLYDRAGON_FLAP",
+   "B_ROBBER_DIE",
+   "CLAWC_02",
+   "CULAD_SKELETON",
+   "DINGO_01",
+   "DIRE_THOUGHT",
+   "DOG_BITE",
+   "DOG_HIT",
+   "DOG_MINDCONTROL",
+   "EXPENTOY",
+   "EXPENTOY_DIE",
+   "FAGARU_FIREATK",
+   "FIRAN_GETFIRE",
+   "FIRAN_SKILL",
+   "FLYDRAGON_FIRE",
+   "FT_AVATAR_HORROR_03",
+   "GSEEKERWOMAN_FIRE",
+   "GUN_LOAD",
+   "HAKUDO_CATCH",
+   "HEDGEHOG_HIT",
+   "HUMFRI_01",
+   "HYDE_SKELETON",
+   "HYDRACLE_SPIN_S",
+   "INCANTATION",
+   "INVASION_ALERT",
+   "JACO_MEET",
+   "KMACHINE_GUN",
+   "KNIFE_SPIN",
+   "KSPIDER_ATK",
+   "KSPIDER_DIE",
+   "KSUPPLY_SKILL",
+   "KUNGFUMANN_GET",
+   "KUNGFUMANN_SKILL_01_1",
+   "KUNGFUMANN_SKILL_01_2",
+   "KUNGFUMANN_SKILL_02_1",
+   "KUNGFUMANN_SKILL_02_2",
+   "KUNGFUMANN_SKILL_02_3",
+   "MADDOG_OUT",
+   "MATEO_FLY",
+   "MOUSE_ATK_01",
+   "MOUSE_ATK_02",
+   "MOUSE_DIE",
+   "MOUSE_RUSH",
+   "MOUSE_WAVE",
+   "MYOJIN_CATCH",
+   "MYOJIN_DIE",
+   "MYOJIN_LAUGH",
+   "MYOJIN_WHISTLE",
+   "NORMALTOY_ATK",
+   "PETER_DIE",
+   "PETER_MEET",
+   "PIPE_01",
+   "PIPE_02",
+   "PIPE_03",
+   "PSPIDER_DIE",
+   "RIZARD_SKILL_01",
+   "ROBOT_BUTTING_ACT",
+   "ROCKSHA_DIE",
+   "R_ATI_STICK",
+   "R_BANTU_AMB",
+   "R_BANTU_ATK",
+   "R_BANTU_DIE",
+   "R_BANTU_DMG",
+   "R_BARMY_SKILL_08",
+   "R_BLOODGARU_DMG",
+   "R_BOGUS_ATK",
+   "R_CAPTAIN_TAU_DMG",
+   "R_CHEAPTOY",
+   "R_CHEAPTOY_DIE",
+   "R_CHEAPTOY_DMG",
+   "R_CRAZYSOUL_ATK",
+   "R_CRAZYSOUL_DMG",
+   "R_DEFEN_GUARD_ALIVE",
+   "R_DEFEN_GUARD_AMB",
+   "R_DEFEN_GUARD_DIE",
+   "R_DEFEN_GUARD_DMG",
+   "R_DINGO_DMG",
+   "R_DOG_ATK_V",
+   "R_DOG_DIE",
+   "R_DOG_MEET",
+   "R_DOLL_AMB",
+   "R_EXPENTOY_DMG",
+   "R_FIRAN_ATK",
+   "R_GSEEKERWOMAN_ATK",
+   "R_HEARTNECK_DMG",
+   "R_HUMFRI_DIE",
+   "R_HUMFRI_DMG",
+   "R_HYPER_TAU_DIE",
+   "R_HYPER_TAU_DMG",
+   "R_JACO_DIE",
+   "R_JACO_DMG",
+   "R_KATANAC",
+   "R_KERA_ATK",
+   "R_KERA_DIE",
+   "R_KERA_DMG",
+   "R_KSPIDER",
+   "R_KSPIDER_DMG",
+   "R_KUNGFUMANN_ATK",
+   "R_KUNGFUMAN_ATK",
+   "R_KUNGFUMAN_KICK",
+   "R_KUNGFUMAN_PUNCH",
+   "R_LABINA",
+   "R_LABINA_ATK",
+   "R_LABINA_DIE",
+   "R_LABINA_DMG",
+   "R_LARVA",
+   "R_LOOGER",
+   "R_LOOGER_DMG",
+   "R_MAD_THIEF_MEET",
+   "R_MOUSE_HIT",
+   "R_MYOJIN_HIT",
+   "R_MYOJIN_MEET",
+   "R_NORMALTOY",
+   "R_NORMALTOY_DIE",
+   "R_PETER_HIT",
+   "R_PIPE_ATK",
+   "R_PSPIDER",
+   "R_ROCKSHA",
+   "R_ROCKSHA_DMG",
+   "R_SHAKI_HIT",
+   "R_SHAKI_MEET",
+   "R_SHU",
+   "R_SHU_ATK",
+   "R_SHU_THROW",
+   "R_SKEL_ATK",
+   "R_SPIDER",
+   "R_SPIDER_ATK",
+   "R_SPIDER_DMG",
+   "R_STATUE_HIT",
+   "R_STATUE_HIT_V",
+   "R_STONE_SKELETON",
+   "R_STONE_SKELETON_ATK",
+   "R_STONE_SKELETON_DIE",
+   "R_STONE_SKELETON_DMG",
+   "R_SUICIDAL_GOBLIN_DMG",
+   "R_TEYMER_ATK",
+   "R_THIEF_DIE",
+   "R_THIEF_HIT",
+   "R_THIEF_LANDING",
+   "R_VINO_ATK",
+   "R_VINO_DIE",
+   "R_VINO_DMG",
+   "R_WHIM_CIEL_DMG",
+   "R_WRAITH",
+   "R_WRAITH_DIE",
+   "R_WRAITH_DMG",
+   "R_WRAITH_KISS",
+   "R_WTHIEF_HIT",
+   "R_WTHIEF_MEET",
+   "R_YOKSHER_ATK",
+   "R_YOKSHER_SKILL_01_1",
+   "R_YOKSHER_SKILL_01_2",
+   "SFISH_BITE",
+   "SFISH_BUG_FIRE",
+   "SFISH_DIE",
+   "SFISH_DMG",
+   "SFISH_FIND",
+   "SHAKI_DIE",
+   "SPIDER_DIE",
+   "SPIDER_ROLLING_LOOP",
+   "STATUE_ATK",
+   "STATUE_CRASH",
+   "STATUE_DIE",
+   "STATUE_MEET",
+   "STATUE_MOVE",
+   "SZAK_SKELETON",
+   "TAU_EQUAKE_CAST",
+   "TEYMER_SKILL",
+   "TEYMER_WHIP",
+   "THIEF_JUMP",
+   "THIEF_LANDING_01",
+   "THROW_SHURIKEN",
+   "VINO",
+   "WRAITH_ATK",
+   "WTHIEF_DIE",
+   "ZAKASIYA_SKELETON"
+  ],
+  "tags": [
+   "AIRPLANE_01",
+   "AIRSHIP_01_LOOP",
+   "AIRSHIP_BREAK",
+   "AIRSHIP_SHOOT",
+   "AIRSHIP_UNLOAD",
+   "ATI_STICK_01",
+   "ATI_STICK_02",
+   "AURA_SLOW_SET",
+   "BANTU_AMB_01",
+   "BANTU_AMB_02",
+   "BANTU_ATK_01",
+   "BANTU_ATK_02",
+   "BANTU_ATK_03",
+   "BANTU_ATK_04",
+   "BANTU_ATK_05",
+   "BANTU_DIE_01",
+   "BANTU_DIE_02",
+   "BANTU_DIE_03",
+   "BANTU_DMG_01",
+   "BANTU_DMG_02",
+   "BANTU_DMG_03",
+   "BANTU_DMG_04",
+   "BARMY_SKILL_07",
+   "BARMY_SKILL_08_1",
+   "BARMY_SKILL_08_2",
+   "BAT_FLAP",
+   "BELZEBUITE_SKILL_CRASH",
+   "BERITH_SKILL_02",
+   "BIGGOLEM_ATK_01",
+   "BLOODGARU_DMG_01",
+   "BOGUS_ATK_01",
+   "BOGUS_ATK_02",
+   "BOGUS_ATK_03",
+   "BOGUS_SKILL_01",
+   "BOGUS_SKILL_02",
+   "BRONZEPIG_CRASH",
+   "BUFF_TAKE",
+   "B_BULLSEYE_01",
+   "B_FLYDRAGON_FLAP",
+   "B_ROBBER_DIE",
+   "CAPTAIN_TAU_DMG_01",
+   "CAPTAIN_TAU_DMG_02",
+   "CAPTAIN_TAU_DMG_03",
+   "CHEAPTOY_01",
+   "CHEAPTOY_02",
+   "CHEAPTOY_03",
+   "CHEAPTOY_DIE_01",
+   "CHEAPTOY_DIE_02",
+   "CHEAPTOY_DMG_01",
+   "CHEAPTOY_DMG_02",
+   "CHEAPTOY_DMG_03",
+   "CLAWC_02",
+   "CRAZYSOUL_ATK_01",
+   "CRAZYSOUL_ATK_02",
+   "CRAZYSOUL_DMG_01",
+   "CRAZYSOUL_DMG_02",
+   "CRAZYSOUL_DMG_03",
+   "CULAD_SKELETON",
+   "DEFEN_GUARD_ALIVE_01",
+   "DEFEN_GUARD_ALIVE_02",
+   "DEFEN_GUARD_AMB_01",
+   "DEFEN_GUARD_AMB_02",
+   "DEFEN_GUARD_DIE_01",
+   "DEFEN_GUARD_DIE_02",
+   "DEFEN_GUARD_DMG_01",
+   "DEFEN_GUARD_DMG_02",
+   "DEFEN_GUARD_DMG_03",
+   "DINGO_01",
+   "DINGO_DMG_01",
+   "DINGO_DMG_02",
+   "DINGO_DMG_03",
+   "DINGO_DMG_04",
+   "DIRE_THOUGHT",
+   "DOG_ATK_V_01",
+   "DOG_ATK_V_02",
+   "DOG_BITE",
+   "DOG_DIE_01",
+   "DOG_DIE_02",
+   "DOG_DIE_03",
+   "DOG_DIE_04",
+   "DOG_HIT",
+   "DOG_MEET",
+   "DOG_MEET_02",
+   "DOG_MINDCONTROL",
+   "DOLL_AMB_01",
+   "DOLL_AMB_02",
+   "EXPENTOY",
+   "EXPENTOY_DIE",
+   "EXPENTOY_DMG_01",
+   "EXPENTOY_DMG_02",
+   "FAGARU_FIREATK",
+   "FIRAN_ATK_01",
+   "FIRAN_ATK_02",
+   "FIRAN_GETFIRE",
+   "FIRAN_SKILL",
+   "FLYDRAGON_FIRE",
+   "FT_AVATAR_HORROR_03",
+   "GSEEKERWOMAN_ATK_01",
+   "GSEEKERWOMAN_ATK_02",
+   "GSEEKERWOMAN_FIRE",
+   "GUN_LOAD",
+   "HAKUDO_CATCH",
+   "HEARTNECK_DMG_01",
+   "HEARTNECK_DMG_02",
+   "HEARTNECK_DMG_03",
+   "HEDGEHOG_HIT",
+   "HUMFRI_01",
+   "HUMFRI_DIE_01",
+   "HUMFRI_DIE_02",
+   "HUMFRI_DMG_01",
+   "HUMFRI_DMG_02",
+   "HUMFRI_DMG_03",
+   "HUMFRI_DMG_04",
+   "HYDE_SKELETON",
+   "HYDRACLE_SPIN_S",
+   "HYPER_TAU_DIE_01",
+   "HYPER_TAU_DIE_02",
+   "HYPER_TAU_DMG_01",
+   "HYPER_TAU_DMG_02",
+   "HYPER_TAU_DMG_03",
+   "HYPER_TAU_DMG_04",
+   "INCANTATION",
+   "INVASION_ALERT",
+   "JACO_DIE_01",
+   "JACO_DIE_02",
+   "JACO_DIE_03",
+   "JACO_DMG_01",
+   "JACO_DMG_02",
+   "JACO_DMG_03",
+   "JACO_DMG_04",
+   "JACO_MEET",
+   "KATANAC_01",
+   "KATANAC_02",
+   "KERA_ATK_01",
+   "KERA_ATK_02",
+   "KERA_DIE_01",
+   "KERA_DMG_01",
+   "KERA_DMG_02",
+   "KMACHINE_GUN",
+   "KNIFE_SPIN",
+   "KSPIDER_01",
+   "KSPIDER_02",
+   "KSPIDER_ATK",
+   "KSPIDER_DIE",
+   "KSPIDER_DMG_01",
+   "KSPIDER_DMG_02",
+   "KSUPPLY_SKILL",
+   "KUNGFUMANN_ATK_01",
+   "KUNGFUMANN_ATK_02",
+   "KUNGFUMANN_ATK_03",
+   "KUNGFUMANN_GET",
+   "KUNGFUMANN_SKILL_01_1",
+   "KUNGFUMANN_SKILL_01_2",
+   "KUNGFUMANN_SKILL_02_1",
+   "KUNGFUMANN_SKILL_02_2",
+   "KUNGFUMANN_SKILL_02_3",
+   "KUNGFUMAN_ATK_01",
+   "KUNGFUMAN_ATK_02",
+   "KUNGFUMAN_ATK_03",
+   "KUNGFUMAN_KICK_01",
+   "KUNGFUMAN_KICK_02",
+   "KUNGFUMAN_PUNCH_01",
+   "KUNGFUMAN_PUNCH_02",
+   "LABINA_01",
+   "LABINA_02",
+   "LABINA_03",
+   "LABINA_ATK_01",
+   "LABINA_ATK_02",
+   "LABINA_ATK_03",
+   "LABINA_DIE_01",
+   "LABINA_DIE_02",
+   "LABINA_DIE_03",
+   "LABINA_DMG_01",
+   "LABINA_DMG_02",
+   "LABINA_DMG_03",
+   "LARVA_01",
+   "LARVA_02",
+   "LOOGER_01",
+   "LOOGER_02",
+   "LOOGER_DMG_01",
+   "LOOGER_DMG_02",
+   "LOOGER_DMG_03",
+   "MADDOG_OUT",
+   "MAD_THIEF_MEET_01",
+   "MAD_THIEF_MEET_02",
+   "MAD_THIEF_MEET_03",
+   "MATEO_FLY",
+   "MOUSE_ATK_01",
+   "MOUSE_ATK_02",
+   "MOUSE_DIE",
+   "MOUSE_HIT_01",
+   "MOUSE_HIT_02",
+   "MOUSE_RUSH",
+   "MOUSE_WAVE",
+   "MYOJIN_CATCH",
+   "MYOJIN_DIE",
+   "MYOJIN_HIT_01",
+   "MYOJIN_HIT_02",
+   "MYOJIN_LAUGH",
+   "MYOJIN_MEET",
+   "MYOJIN_MEET_02",
+   "MYOJIN_MEET_03",
+   "MYOJIN_WHISTLE",
+   "NORMALTOY_01",
+   "NORMALTOY_02",
+   "NORMALTOY_ATK",
+   "NORMALTOY_DIE_01",
+   "NORMALTOY_DIE_02",
+   "PETER_DIE",
+   "PETER_HIT_01",
+   "PETER_HIT_02",
+   "PETER_HIT_03",
+   "PETER_HIT_04",
+   "PETER_MEET",
+   "PIPE_01",
+   "PIPE_02",
+   "PIPE_03",
+   "PIPE_ATK_01",
+   "PIPE_ATK_02",
+   "PSPIDER_01",
+   "PSPIDER_02",
+   "PSPIDER_DIE",
+   "RIZARD_SKILL_01",
+   "ROBOT_BUTTING_ACT",
+   "ROCKSHA_01",
+   "ROCKSHA_02",
+   "ROCKSHA_03",
+   "ROCKSHA_DIE",
+   "ROCKSHA_DMG_01",
+   "ROCKSHA_DMG_02",
+   "R_ATI_STICK",
+   "R_BANTU_AMB",
+   "R_BANTU_ATK",
+   "R_BANTU_DIE",
+   "R_BANTU_DMG",
+   "R_BARMY_SKILL_08",
+   "R_BLOODGARU_DMG",
+   "R_BOGUS_ATK",
+   "R_CAPTAIN_TAU_DMG",
+   "R_CHEAPTOY",
+   "R_CHEAPTOY_DIE",
+   "R_CHEAPTOY_DMG",
+   "R_CRAZYSOUL_ATK",
+   "R_CRAZYSOUL_DMG",
+   "R_DEFEN_GUARD_ALIVE",
+   "R_DEFEN_GUARD_AMB",
+   "R_DEFEN_GUARD_DIE",
+   "R_DEFEN_GUARD_DMG",
+   "R_DINGO_DMG",
+   "R_DOG_ATK_V",
+   "R_DOG_DIE",
+   "R_DOG_MEET",
+   "R_DOLL_AMB",
+   "R_EXPENTOY_DMG",
+   "R_FIRAN_ATK",
+   "R_GSEEKERWOMAN_ATK",
+   "R_HEARTNECK_DMG",
+   "R_HUMFRI_DIE",
+   "R_HUMFRI_DMG",
+   "R_HYPER_TAU_DIE",
+   "R_HYPER_TAU_DMG",
+   "R_JACO_DIE",
+   "R_JACO_DMG",
+   "R_KATANAC",
+   "R_KERA_ATK",
+   "R_KERA_DIE",
+   "R_KERA_DMG",
+   "R_KSPIDER",
+   "R_KSPIDER_DMG",
+   "R_KUNGFUMANN_ATK",
+   "R_KUNGFUMAN_ATK",
+   "R_KUNGFUMAN_KICK",
+   "R_KUNGFUMAN_PUNCH",
+   "R_LABINA",
+   "R_LABINA_ATK",
+   "R_LABINA_DIE",
+   "R_LABINA_DMG",
+   "R_LARVA",
+   "R_LOOGER",
+   "R_LOOGER_DMG",
+   "R_MAD_THIEF_MEET",
+   "R_MOUSE_HIT",
+   "R_MYOJIN_HIT",
+   "R_MYOJIN_MEET",
+   "R_NORMALTOY",
+   "R_NORMALTOY_DIE",
+   "R_PETER_HIT",
+   "R_PIPE_ATK",
+   "R_PSPIDER",
+   "R_ROCKSHA",
+   "R_ROCKSHA_DMG",
+   "R_SHAKI_HIT",
+   "R_SHAKI_MEET",
+   "R_SHU",
+   "R_SHU_ATK",
+   "R_SHU_THROW",
+   "R_SKEL_ATK",
+   "R_SPIDER",
+   "R_SPIDER_ATK",
+   "R_SPIDER_DMG",
+   "R_STATUE_HIT",
+   "R_STATUE_HIT_V",
+   "R_STONE_SKELETON",
+   "R_STONE_SKELETON_ATK",
+   "R_STONE_SKELETON_DIE",
+   "R_STONE_SKELETON_DMG",
+   "R_SUICIDAL_GOBLIN_DMG",
+   "R_TEYMER_ATK",
+   "R_THIEF_DIE",
+   "R_THIEF_HIT",
+   "R_THIEF_LANDING",
+   "R_VINO_ATK",
+   "R_VINO_DIE",
+   "R_VINO_DMG",
+   "R_WHIM_CIEL_DMG",
+   "R_WRAITH",
+   "R_WRAITH_DIE",
+   "R_WRAITH_DMG",
+   "R_WRAITH_KISS",
+   "R_WTHIEF_HIT",
+   "R_WTHIEF_MEET",
+   "R_YOKSHER_ATK",
+   "R_YOKSHER_SKILL_01_1",
+   "R_YOKSHER_SKILL_01_2",
+   "SFISH_BITE",
+   "SFISH_BUG_FIRE",
+   "SFISH_DIE",
+   "SFISH_DMG",
+   "SFISH_FIND",
+   "SHAKI_DIE",
+   "SHAKI_HIT_01",
+   "SHAKI_HIT_02",
+   "SHAKI_MEET_01",
+   "SHAKI_MEET_02",
+   "SHU_01",
+   "SHU_02",
+   "SHU_03",
+   "SHU_ATK_01",
+   "SHU_ATK_02",
+   "SHU_ATK_03",
+   "SHU_THROW_01",
+   "SHU_THROW_02",
+   "SKEL_ATK_01",
+   "SKEL_ATK_02",
+   "SKEL_ATK_03",
+   "SKEL_ATK_04",
+   "SPIDER_01",
+   "SPIDER_02",
+   "SPIDER_03",
+   "SPIDER_ATK_01",
+   "SPIDER_ATK_02",
+   "SPIDER_DIE",
+   "SPIDER_DMG_01",
+   "SPIDER_DMG_02",
+   "SPIDER_DMG_03",
+   "SPIDER_ROLLING_LOOP",
+   "STATUE_ATK",
+   "STATUE_CRASH",
+   "STATUE_DIE",
+   "STATUE_HIT_01",
+   "STATUE_HIT_02",
+   "STATUE_HIT_V01",
+   "STATUE_HIT_V02",
+   "STATUE_MEET",
+   "STATUE_MOVE",
+   "STONE_SKELETON_01",
+   "STONE_SKELETON_02",
+   "STONE_SKELETON_ATK_01",
+   "STONE_SKELETON_ATK_02",
+   "STONE_SKELETON_DIE_01",
+   "STONE_SKELETON_DIE_02",
+   "STONE_SKELETON_DMG_01",
+   "STONE_SKELETON_DMG_02",
+   "STONE_SKELETON_DMG_03",
+   "SUICIDAL_GOBLIN_DMG_01",
+   "SUICIDAL_GOBLIN_DMG_02",
+   "SUICIDAL_GOBLIN_DMG_03",
+   "SZAK_SKELETON",
+   "TAU_EQUAKE_CAST",
+   "TEYMER_ATK_01",
+   "TEYMER_ATK_02",
+   "TEYMER_SKILL",
+   "TEYMER_WHIP",
+   "THIEF_DIE_01",
+   "THIEF_DIE_02",
+   "THIEF_HIT_01",
+   "THIEF_HIT_02",
+   "THIEF_JUMP",
+   "THIEF_LANDING_01",
+   "THIEF_LANDING_02",
+   "THROW_SHURIKEN",
+   "VINO",
+   "VINO_ATK_01",
+   "VINO_ATK_02",
+   "VINO_DIE_01",
+   "VINO_DMG_01",
+   "VINO_DMG_02",
+   "WHIM_CIEL_DMG_01",
+   "WHIM_CIEL_DMG_02",
+   "WHIM_CIEL_DMG_03",
+   "WRAITH_01",
+   "WRAITH_02",
+   "WRAITH_03",
+   "WRAITH_ATK",
+   "WRAITH_ATK_01",
+   "WRAITH_ATK_02",
+   "WRAITH_DIE_01",
+   "WRAITH_DIE_02",
+   "WRAITH_DMG_01",
+   "WRAITH_DMG_02",
+   "WRAITH_KISS_01",
+   "WRAITH_KISS_02",
+   "WTHIEF_DIE",
+   "WTHIEF_HIT_01",
+   "WTHIEF_HIT_02",
+   "WTHIEF_MEET",
+   "WTHIEF_MEET_02",
+   "WTHIEF_MEET_03",
+   "YOKSHER_ATK_01",
+   "YOKSHER_ATK_02",
+   "YOKSHER_ATK_03",
+   "YOKSHER_SKILL_01_1",
+   "YOKSHER_SKILL_01_2",
+   "YOKSHER_SKILL_01_3",
+   "ZAKASIYA_SKELETON"
+  ],
+  "sample_overrides": {},
+  "missing_roots": [
+   "BKWALKER_01",
+   "BOMB_O2",
+   "FDRG_DIE",
+   "KVINE",
+   "MYOJIN_ORDER",
+   "NEX_VOID_LOOP",
+   "PRAG_01",
+   "ROBBER_MEET",
+   "ROBOT_CLICK",
+   "ROCKMOUDE_01",
+   "R_DINGO_DIE",
+   "R_LOOGER_DIE ",
+   "R_SUE_DIE",
+   "R_SUE_DMG",
+   "R_THIEF_MEET",
+   "THUNDERC_ELEC",
+   "VINRASEN_SKILL_01",
+   "VINRASEN_SKILL_02"
+  ],
+  "missing_children": [
+   "LOOGER_03"
+  ]
+ },
  "monster-hit-audio.json": {
   "database": {
    "path": "audio.xml",
@@ -139000,6 +140723,128 @@
   },
   "scripts": []
  },
+ "powerwar-ghost-resources.json": {
+  "schema_version": 1,
+  "packages": [
+   {
+    "output": "ImagePacks2/powerwar_ghost.npk",
+    "sha256": null,
+    "entries": {
+     "mode": "rows",
+     "columns": [
+      "index",
+      "path",
+      "offset",
+      "bytes",
+      "sha256",
+      "source"
+     ],
+     "sources": [
+      "sprite_character_swordman_effect.NPK",
+      "sprite_character_fighter_effect.NPK",
+      "sprite_character_gunner_effect.NPK",
+      "sprite_character_gunner_effect.NPK",
+      "sprite_character_mage_effect.NPK",
+      "sprite_character_priest_effect.NPK"
+     ]
+    }
+   }
+  ],
+  "files": []
+ },
+ "powerwar-party-bar-resources.json": {
+  "schema_version": 1,
+  "packages": [
+   {
+    "source": "ImagePacks2/sprite_interface_powerwar.NPK",
+    "source_sha256": "c42d8998f7da5c9dcc90451772befd847f1b2ef08db88061d8289845a410127a",
+    "output": "ImagePacks2/powerwar_party_bar.npk",
+    "sha256": null,
+    "image": "sprite/interface/powerwar/poweruppartymark.img",
+    "image_sha256": "8905ea50b34cf5f442ffc2a23bc6ca2470a57c78861b1b81c3287d4c1012d44a"
+   }
+  ],
+  "files": []
+ },
+ "powerwar-party-resources.json": {
+  "schema_version": 1,
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "packages": [
+   {
+    "source": "ImagePacks2/sprite_common_commoneffect.NPK",
+    "source_sha256": "d76cc029833b91c45636770f9eb3fef4cd61f6ad8fc4431192549afd6225a977",
+    "output": "ImagePacks2/powerwar_party_effect.npk",
+    "sha256": null,
+    "entries": {
+     "mode": "rows",
+     "columns": [
+      "index",
+      "path",
+      "offset",
+      "bytes",
+      "sha256"
+     ]
+    }
+   },
+   {
+    "source": "ImagePacks2/sprite_interface_powerwar.NPK",
+    "source_sha256": "c42d8998f7da5c9dcc90451772befd847f1b2ef08db88061d8289845a410127a",
+    "output": "ImagePacks2/powerwar_party_mark.npk",
+    "sha256": null,
+    "entries": {
+     "mode": "rows",
+     "columns": [
+      "index",
+      "path",
+      "offset",
+      "bytes",
+      "sha256"
+     ]
+    }
+   }
+  ],
+  "files": [],
+  "scripts": {
+   "paths": [
+    "common/commoneffect/animation/poweruppartyeffectnormal.ani",
+    "common/commoneffect/animation/poweruppartyeffectdodge.ani"
+   ],
+   "columns": [
+    "path",
+    "sha256",
+    "bytes"
+   ],
+   "wide": []
+  }
+ },
+ "powerwar-result-resources.json": {
+  "schema_version": 1,
+  "packages": [
+   {
+    "source": "ImagePacks2/sprite_interface_powerwar.NPK",
+    "source_sha256": "c42d8998f7da5c9dcc90451772befd847f1b2ef08db88061d8289845a410127a",
+    "output": "ImagePacks2/powerwar_result.npk",
+    "sha256": null,
+    "image": "sprite/interface/powerwar/powerwarresult.img",
+    "image_sha256": "89c92b43085af502a87e79f55d71fe8146bd6c4a9aa1cad66dc4b2769a3f434e"
+   }
+  ],
+  "files": []
+ },
+ "powerwar-statue-resources.json": {
+  "schema_version": 1,
+  "packages": [
+   {
+    "source": "ImagePacks2/sprite_interface_powerwar.NPK",
+    "source_sha256": "c42d8998f7da5c9dcc90451772befd847f1b2ef08db88061d8289845a410127a",
+    "output": "ImagePacks2/powerwar_statue.npk",
+    "sha256": null,
+    "image": "sprite/interface/powerwar/powerwarstatue.img",
+    "image_sha256": "f3fa833f919d7704102f15f0437895b454db81f841d24c8b7742bafd42906e83"
+   }
+  ],
+  "files": []
+ },
  "premium-resources.json": {
   "schema_version": 1,
   "packages": [
@@ -141175,6 +143020,97 @@
    "wide": []
   }
  },
+ "private-store-resources.json": {
+  "schema_version": 1,
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "packages": [
+   {
+    "source": "ImagePacks2/sprite_character_common_privatestore_donkey.NPK",
+    "output": "ImagePacks2/private_store_sprite_character_common_privatestore_donkey.npk",
+    "source_sha256": "bcae7a7daf3eb3addd94214353f10e000ab87a48a7842393b019c0c97f62d8e1",
+    "sha256": null,
+    "entries": {
+     "mode": "rows",
+     "columns": [
+      "index",
+      "path",
+      "offset",
+      "bytes",
+      "sha256"
+     ]
+    }
+   },
+   {
+    "source": "ImagePacks2/sprite_interface1.NPK",
+    "output": "ImagePacks2/private_store_sprite_interface1.npk",
+    "source_sha256": "c2d65045de63e82f65921ff0a162397c5b0b488749024c00acde70cb1e518555",
+    "sha256": null,
+    "entries": {
+     "mode": "rows",
+     "columns": [
+      "index",
+      "path",
+      "offset",
+      "bytes",
+      "sha256"
+     ]
+    }
+   }
+  ],
+  "files": [],
+  "image_candidates": {
+   "sprite/character/common/privatestore/donkey/donkey_bite.img": [
+    {
+     "source": "ImagePacks2/sprite_character_common_privatestore_donkey.NPK",
+     "sha256": "4fa237af551ab283c4c68311f2a77d868c8eefa0a6afcc26d4337326fd5689b8"
+    }
+   ],
+   "sprite/character/common/privatestore/donkey/donkey_eat.img": [
+    {
+     "source": "ImagePacks2/sprite_character_common_privatestore_donkey.NPK",
+     "sha256": "9c2cf4a6cd5e7e8c2698a0277dbc92632e5527e8ec3c08b54f02eb406c1db701"
+    }
+   ],
+   "sprite/character/common/privatestore/donkey/donkey_stay.img": [
+    {
+     "source": "ImagePacks2/sprite_character_common_privatestore_donkey.NPK",
+     "sha256": "6d42ba6f654e852a70bf759cb114f899c61010f41ded3166d1423447a7bedbf3"
+    }
+   ],
+   "sprite/character/common/privatestore/donkey/donkey_walk.img": [
+    {
+     "source": "ImagePacks2/sprite_character_common_privatestore_donkey.NPK",
+     "sha256": "ffd967e477446aa389a6fd2d34ea51a366569ae2a69f7ab118d79a316e552c9e"
+    }
+   ],
+   "sprite/interface/privatestorewindow2.img": [
+    {
+     "source": "ImagePacks2/sprite_interface.NPK",
+     "sha256": "057a69613e961aeb10e1dea191a49ca92d13530f14c0fd9632154437d1757552"
+    },
+    {
+     "source": "ImagePacks2/sprite_interface1.NPK",
+     "sha256": "057a69613e961aeb10e1dea191a49ca92d13530f14c0fd9632154437d1757552"
+    }
+   ]
+  },
+  "scripts": {
+   "paths": [
+    "character/common/privatestore/donkey/store.ani",
+    "character/common/privatestore/donkey/donkey_stay.ani",
+    "character/common/privatestore/donkey/donkey_eat.ani",
+    "character/common/privatestore/donkey/donkey_bite.ani",
+    "character/common/privatestore/donkey/donkey_walk.ani",
+    "character/common/privatestore/donkey/donkey_run.ani"
+   ],
+   "columns": [
+    "path",
+    "sha256",
+    "bytes"
+   ],
+   "wide": []
+  }
+ },
  "pvp-audio.json": {
   "database": {
    "path": "audio.xml",
@@ -141493,6 +143429,43 @@
    "WALK_SWAMP_02"
   ],
   "sample_overrides": {}
+ },
+ "pvp-practice-resources.json": {
+  "schema_version": 1,
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "packages": [
+   {
+    "source": "ImagePacks2/sprite_interface_pvp.NPK",
+    "output": "ImagePacks2/pvp_practice_sprite_interface_pvp.npk",
+    "source_sha256": "4090b989e475714be3baf3ca258ce347374d3593e5e1ad6f0ceea70cce06ac56",
+    "sha256": null,
+    "entries": {
+     "mode": "rows",
+     "columns": [
+      "index",
+      "path",
+      "offset",
+      "bytes",
+      "sha256"
+     ]
+    }
+   }
+  ],
+  "files": [],
+  "image_candidates": {
+   "sprite/interface/pvp/newpvp_practice.img": [
+    {
+     "source": "ImagePacks2/sprite_interface_pvp.NPK",
+     "sha256": "95c54cb20ec56ef2686ac0d404053c047c358968c8198a8ff9619396fdf1ffd7"
+    }
+   ],
+   "sprite/interface/pvp/pvp_practice_apc.img": [
+    {
+     "source": "ImagePacks2/sprite_interface_pvp.NPK",
+     "sha256": "ef1019f8268afbd7123b8827426b16d1e3ef8b02754dca3f5f7d8165603ce40d"
+    }
+   ]
+  }
  },
  "pvp-room-resources.json": {
   "schema_version": 1,
@@ -141941,10 +143914,12 @@
   ],
   "music": [],
   "roots": [
-   "COIN_INSERT"
+   "COIN_INSERT",
+   "COUNT_DOWN"
   ],
   "tags": [
-   "COIN_INSERT"
+   "COIN_INSERT",
+   "COUNT_DOWN"
   ],
   "sample_overrides": {}
  },
@@ -145875,6 +147850,7 @@
    "S_LAND",
    "S_SWAMP",
    "S_SWAMP_CREATION",
+   "THRUST_BEAMS",
    "UPPER_SLASH_02",
    "WAVE_CARVING",
    "WAVE_CARVING_END",
@@ -146080,6 +148056,7 @@
    "S_LAND",
    "S_SWAMP",
    "S_SWAMP_CREATION",
+   "THRUST_BEAMS",
    "TSLASH_01",
    "TSLASH_02",
    "TSLASH_03",
@@ -146383,6 +148360,461 @@
     "sha256",
     "bytes"
    ],
+   "wide": []
+  }
+ },
+ "title-extra-resources.json": {
+  "schema_version": 1,
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "packages": [
+   {
+    "source": "ImagePacks2/sprite_item_title.NPK",
+    "output": "ImagePacks2/title_extra_sprite_item_title.npk",
+    "source_sha256": "c59b5f9c636fd8dddbbf1f071421ce8283be9c0a2995e3d298f956f00fac2d9b",
+    "sha256": null,
+    "entries": {
+     "mode": "rows",
+     "columns": [
+      "index",
+      "path",
+      "offset",
+      "bytes",
+      "sha256"
+     ]
+    }
+   }
+  ],
+  "files": [],
+  "image_candidates": {
+   "sprite/item/title/2009childrendanjinmove.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "17e19c3b57a8856592b45482d9d5fa06f31b2a6d9d635d7d319ed9701d69d910"
+    }
+   ],
+   "sprite/item/title/2009childrendanjinmoveplatinum.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "cf19ad3b70f39370ddbce936594ab30357f6c9ecb3ebb33a446370ac14c6641c"
+    }
+   ],
+   "sprite/item/title/2009childrendanjinstay.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "a1a281a6dec88e179159b5b137cc9c78e8eb1025981dc9414efa9c9ed9708bae"
+    }
+   ],
+   "sprite/item/title/2009childrendanjinstayplatinum.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "8adea552ec807c780fc5c444fe52961518a87627a3849a729d7208c0d1acdeb3"
+    }
+   ],
+   "sprite/item/title/2009childrenkannamove.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "aea2a640cdc0065f5fe1ce6cfa35e8c2e28f8ab302a7f1b6e4ede00cf631c364"
+    }
+   ],
+   "sprite/item/title/2009childrenkannamoveplatinum.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "9cebaf9954450f4c164a0c1d1cfb6c9a93e7afaff74ced795d9a37a3344126a8"
+    }
+   ],
+   "sprite/item/title/2009childrenkannastay.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "13f8c783764861f2b5c4702d8d78eb7e9f3ad0d355ffd0e6f069a4b46f65a553"
+    }
+   ],
+   "sprite/item/title/2009childrenkannastayplatinum.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "34f90bb88cc7be36c3d49946ffb9b92ea27759c9cef6904b4b312f0e3a403d89"
+    }
+   ],
+   "sprite/item/title/2009childrenseriamove.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "57e283f80adb6bb957238263931f80a20b1446e71535b0ada87e4a592aa69379"
+    }
+   ],
+   "sprite/item/title/2009childrenseriamoveplatinum.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "fb9742ef74b5648e514d49928555818c77ebf3954e64a34ceb7e9e2a4f2dbf63"
+    }
+   ],
+   "sprite/item/title/2009childrenseriastay.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "ce464cadda0ff1c3112c16c0c86d55a6c4928fd1b60548b8b7763cc4ebfafa44"
+    }
+   ],
+   "sprite/item/title/2009childrenseriastayplatinum.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "cbc03ef48c1235dbb120064fdeb73288095e334c41a89fa63144c53c396c1577"
+    }
+   ],
+   "sprite/item/title/2009childrenshusiamove.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "f6be01e63deb754cbf95f808772202259d5cc1b8359aa85b642d67f7ced9125e"
+    }
+   ],
+   "sprite/item/title/2009childrenshusiamoveplatinum.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "e54b15fdb74d5b28591b5cad04bb561e75bba9675798ff28f5cfe68813df616a"
+    }
+   ],
+   "sprite/item/title/2009childrenshusiastay.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "c2e1fb74eb6efeacdf349c328706b8d1483394f983b608069b3959453151137d"
+    }
+   ],
+   "sprite/item/title/2009childrenshusiastayplatinum.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "de89b8073bf0740455fc688c3865dd0d2e2360d6d3f2aadab257906804425348"
+    }
+   ],
+   "sprite/item/title/2009childrenshylockmove.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "c2c38a712655166f4c080e2ad7a6518716eae7e9cd5d29ae289a9df9ac8f751c"
+    }
+   ],
+   "sprite/item/title/2009childrenshylockmoveplatinum.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "f8060837095082328d0943d3d17dfb6f90be28ac29e348ca89bf58e6fd42fce6"
+    }
+   ],
+   "sprite/item/title/2009childrenshylockstay.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "77ad8206b42f534a7da92e438bd334436b467dd0094ac0aac691a52d02f1f2f5"
+    }
+   ],
+   "sprite/item/title/2009childrenshylockstayplatinum.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "d0afa20a3f7dcfe4fc8e5adfe5c0d6b56e7cd36e7f11041a54d80e477f248a41"
+    }
+   ],
+   "sprite/item/title/animal_balloon1.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "f257fd769e9dd6a6ed38be365b176068dbf9ad56d193947a1ac2a0edc9e52cea"
+    }
+   ],
+   "sprite/item/title/animal_balloon2.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "c57109ce3a66db13092ad9d49099710f080ccc877309e7a9255b809cfd51ec02"
+    }
+   ],
+   "sprite/item/title/animal_balloon3.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "169e4734ab5e0a2b070607a053a5a7011e200c4005962cd64e884cf4b9f469eb"
+    }
+   ],
+   "sprite/item/title/animal_balloon4.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "ad58542cb9d7840871d880e6d5ff1f11cbdc397528c3cee710b0db684f017d21"
+    }
+   ],
+   "sprite/item/title/animal_balloon5.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "f44e0f037844ccbaffbb7b8118a97f8586f5ff012351ec7fdbd48955c94af3e4"
+    }
+   ],
+   "sprite/item/title/cat.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "27dde8e660e5749e831cbd975b164fac032ee3f32dcbd1566321b0127c9e7da5"
+    }
+   ],
+   "sprite/item/title/fairy.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "f8b2f5f725175fd578efbb819c7deb86523a8887711068780b0aee76341debbf"
+    }
+   ],
+   "sprite/item/title/gradeb.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "21160e93df075472fc7b6398e123d860542b25125f6e44e87f50304bde4185b4"
+    }
+   ],
+   "sprite/item/title/gradec.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "e39235e82dab0e041f92bdb1583fcb87a1fe815df9e773225726646c09860cc2"
+    }
+   ],
+   "sprite/item/title/graded.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "1604ca9b2749f29fbc27ee4c4ac20790a62b2d9b7057fa6dcb428fd7b5ce0e03"
+    }
+   ],
+   "sprite/item/title/limit_breakthoguh.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "ea3c8466f057e14a67b07b06af390c616dd40601c55364295a054fad538c1e08"
+    }
+   ],
+   "sprite/item/title/minifigurefightermove.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "5f0dd7080bdc61bb2f1407cedb94dfa6486c39b6ac9d6174bd7b847091d934f0"
+    }
+   ],
+   "sprite/item/title/minifigurefighterstay.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "0fb9fccd28707ed8a574ee9c20c70cba88c964be07d32138a4ea77e390ca81e2"
+    }
+   ],
+   "sprite/item/title/minifiguregunnermove.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "4693ec0b7dd6a2197258a36abde8165984c79d8a3a7f1d1ea7d1745881ec6d0b"
+    }
+   ],
+   "sprite/item/title/minifiguregunnerstay.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "6982cb5d756ab64656538ba1d39453ef4e8729c8aa224417af0edd7a13f4eff2"
+    }
+   ],
+   "sprite/item/title/minifiguremagemove.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "32259391dbf399d146852d87ca0eedaa0e7dd881575376a25af594c3bd3fbb70"
+    }
+   ],
+   "sprite/item/title/minifiguremagestay.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "2a223bb85bd5d5a2e38aaa86de6d8477115fb289c4f37063fcb8057d5d4bd541"
+    }
+   ],
+   "sprite/item/title/minifigurepriestmove.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "25897bca3719ee4ab78f4661644b93f1cd5b54d44deedb55b89575881cdaadf8"
+    }
+   ],
+   "sprite/item/title/minifigureprieststay.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "629028d028d47bc1477a577a4dd026567b66849868d89e3f86daf074c3cae38e"
+    }
+   ],
+   "sprite/item/title/minifigureswordmanmove.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "3fae0a4d175d31a5e2e8b0e38d0e3f184388aa3f55ff1945370b6c516004fd14"
+    }
+   ],
+   "sprite/item/title/minifigureswordmanstay.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "f5e364d17ef8cde13b7db29a7352b820145e98e30930c80fb7ea908bfecd122f"
+    }
+   ],
+   "sprite/item/title/npcballoon_grandis.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "1ec49d1a43096d2733f56eb34314f095d85b5e14a76939491fd98a5808020d70"
+    }
+   ],
+   "sprite/item/title/npcballoon_gsd.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "0ba005f32ef26b7c628b53df41fe83e76c2e0a0d7f0f1053856905216cf614c2"
+    }
+   ],
+   "sprite/item/title/npcballoon_kiri.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "a60f9dff606ab44735a14e72e3c3d2368ba7484eee175e198a2de4ea0b797efb"
+    }
+   ],
+   "sprite/item/title/npcballoon_poongjin.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "cb6ad036e24debebdddc552b9365d36ab6c62c59faf2874a870d5405ef2d3ed9"
+    }
+   ],
+   "sprite/item/title/npcballoon_sharan.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "88fc770a141090b30e1086fa11010bf951789de36cca61f9b5916bec044212cf"
+    }
+   ],
+   "sprite/item/title/octopus.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "d675b17cd84b33f3aa344daacd8533e78bf3619886d7dce0c6e7fca793b4b26a"
+    }
+   ],
+   "sprite/item/title/poweruppartytitle.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "6f96285c77440b28b1907f50e330e303e43e4e67ffc081422e601cdbf63cbe0c"
+    }
+   ],
+   "sprite/item/title/rainbow_hope_balloon.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "68ff60662c1f1312f77c9bf4685914066c279df2940d01a7d99a39f9b8b41992"
+    }
+   ],
+   "sprite/item/title/seahorse.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "954036681f913a69c6310988b8cffb3d7237da21a22fc12188b419bee2100817"
+    }
+   ],
+   "sprite/item/title/shark.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "1ec208f3a1b66c55d8b40c9fe4455d5a08119ef4c52dcf4477082156ff36c788"
+    }
+   ],
+   "sprite/item/title/sosi_candy.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "3e1630b1dc87a587b3b3b82951fc8a32022c26a81a3d516c7d66443cc579b550"
+    }
+   ],
+   "sprite/item/title/star.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "bd783059c253fb0b989f4cf38e3ea64346f4529d19cf6a342c0d49067a451ff5"
+    }
+   ],
+   "sprite/item/title/tropicalfish.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "b3ab8cedddc075d77510fdbd1d9d4f484438b3ebc75ea8230a80181b889a6cd8"
+    }
+   ],
+   "sprite/item/title/turtle.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "67379ed9eb597fa6ba4af6a9bdb9bbbb7c9db4bcf66cae74e1c298b9ef84390f"
+    }
+   ],
+   "sprite/item/title/witch.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "cbe434b33e5356c8790eac13e8bb094ec3a627cec78f155aa12a01783ae1e586"
+    }
+   ],
+   "sprite/item/title/wolf.img": [
+    {
+     "source": "ImagePacks2/sprite_item_title.NPK",
+     "sha256": "9dc7b4add5294ffdf768492cf7a77e4adfe8aca14c82f8fbee1c821e5c9b016c"
+    }
+   ]
+  },
+  "image_aliases": {
+   "sprite/item/title/limit_breakthrough.img": "sprite/item/title/limit_breakthoguh.img"
+  },
+  "scripts": {
+   "paths": [
+    "equipment/character/common/title/etcanimation/2009childrendanjinmove.ani",
+    "equipment/character/common/title/etcanimation/2009childrendanjinmoveplatinum.ani",
+    "equipment/character/common/title/etcanimation/2009childrendanjinstay.ani",
+    "equipment/character/common/title/etcanimation/2009childrendanjinstayplatinum.ani",
+    "equipment/character/common/title/etcanimation/2009childrenkannamove.ani",
+    "equipment/character/common/title/etcanimation/2009childrenkannamoveplatinum.ani",
+    "equipment/character/common/title/etcanimation/2009childrenkannastay.ani",
+    "equipment/character/common/title/etcanimation/2009childrenkannastayplatinum.ani",
+    "equipment/character/common/title/etcanimation/2009childrenseriamove.ani",
+    "equipment/character/common/title/etcanimation/2009childrenseriamoveplatinum.ani",
+    "equipment/character/common/title/etcanimation/2009childrenseriastay.ani",
+    "equipment/character/common/title/etcanimation/2009childrenseriastayplatinum.ani",
+    "equipment/character/common/title/etcanimation/2009childrenshusiamove.ani",
+    "equipment/character/common/title/etcanimation/2009childrenshusiamoveplatinum.ani",
+    "equipment/character/common/title/etcanimation/2009childrenshusiastay.ani",
+    "equipment/character/common/title/etcanimation/2009childrenshusiastayplatinum.ani",
+    "equipment/character/common/title/etcanimation/2009childrenshylockmove.ani",
+    "equipment/character/common/title/etcanimation/2009childrenshylockmoveplatinum.ani",
+    "equipment/character/common/title/etcanimation/2009childrenshylockstay.ani",
+    "equipment/character/common/title/etcanimation/2009childrenshylockstayplatinum.ani",
+    "equipment/character/common/title/etcanimation/animalballoon1move.ani",
+    "equipment/character/common/title/etcanimation/animalballoon1stay.ani",
+    "equipment/character/common/title/etcanimation/animalballoon2move.ani",
+    "equipment/character/common/title/etcanimation/animalballoon2stay.ani",
+    "equipment/character/common/title/etcanimation/animalballoon3move.ani",
+    "equipment/character/common/title/etcanimation/animalballoon3stay.ani",
+    "equipment/character/common/title/etcanimation/animalballoon4move.ani",
+    "equipment/character/common/title/etcanimation/animalballoon4stay.ani",
+    "equipment/character/common/title/etcanimation/animalballoon5move.ani",
+    "equipment/character/common/title/etcanimation/animalballoon5stay.ani",
+    "equipment/character/common/title/etcanimation/childballoon_cat_move.ani",
+    "equipment/character/common/title/etcanimation/childballoon_cat_stay.ani",
+    "equipment/character/common/title/etcanimation/childballoon_fair_move.ani",
+    "equipment/character/common/title/etcanimation/childballoon_fair_stay.ani",
+    "equipment/character/common/title/etcanimation/childballoon_star_move.ani",
+    "equipment/character/common/title/etcanimation/childballoon_star_stay.ani",
+    "equipment/character/common/title/etcanimation/childballoon_witch_move.ani",
+    "equipment/character/common/title/etcanimation/childballoon_witch_stay.ani",
+    "equipment/character/common/title/etcanimation/childballoon_wolf_move.ani",
+    "equipment/character/common/title/etcanimation/childballoon_wolf_stay.ani",
+    "equipment/character/common/title/etcanimation/minifigure_fighter_move.ani",
+    "equipment/character/common/title/etcanimation/minifigure_fighter_stay.ani",
+    "equipment/character/common/title/etcanimation/minifigure_gunner_move.ani",
+    "equipment/character/common/title/etcanimation/minifigure_gunner_stay.ani",
+    "equipment/character/common/title/etcanimation/minifigure_mage_move.ani",
+    "equipment/character/common/title/etcanimation/minifigure_mage_stay.ani",
+    "equipment/character/common/title/etcanimation/minifigure_priest_move.ani",
+    "equipment/character/common/title/etcanimation/minifigure_priest_stay.ani",
+    "equipment/character/common/title/etcanimation/minifigure_swordman_move.ani",
+    "equipment/character/common/title/etcanimation/minifigure_swordman_stay.ani",
+    "equipment/character/common/title/etcanimation/npcballoon_grandis_move.ani",
+    "equipment/character/common/title/etcanimation/npcballoon_grandis_stay.ani",
+    "equipment/character/common/title/etcanimation/npcballoon_gsd_move.ani",
+    "equipment/character/common/title/etcanimation/npcballoon_gsd_stay.ani",
+    "equipment/character/common/title/etcanimation/npcballoon_kiri_move.ani",
+    "equipment/character/common/title/etcanimation/npcballoon_kiri_stay.ani",
+    "equipment/character/common/title/etcanimation/npcballoon_poongjin_move.ani",
+    "equipment/character/common/title/etcanimation/npcballoon_poongjin_stay.ani",
+    "equipment/character/common/title/etcanimation/npcballoon_sharan_move.ani",
+    "equipment/character/common/title/etcanimation/npcballoon_sharan_stay.ani",
+    "equipment/character/common/title/etcanimation/rainbowhopeballoonmove.ani",
+    "equipment/character/common/title/etcanimation/rainbowhopeballoonstay.ani",
+    "equipment/character/common/title/etcanimation/seaballoonoctopusmove.ani",
+    "equipment/character/common/title/etcanimation/seaballoonoctopusstay.ani",
+    "equipment/character/common/title/etcanimation/seaballoonseahorsemove.ani",
+    "equipment/character/common/title/etcanimation/seaballoonseahorsestay.ani",
+    "equipment/character/common/title/etcanimation/seaballoonsharkmove.ani",
+    "equipment/character/common/title/etcanimation/seaballoonsharkstay.ani",
+    "equipment/character/common/title/etcanimation/seaballoontropicalfishmove.ani",
+    "equipment/character/common/title/etcanimation/seaballoontropicalfishstay.ani",
+    "equipment/character/common/title/etcanimation/seaballoonturtlemove.ani",
+    "equipment/character/common/title/etcanimation/seaballoonturtlestay.ani",
+    "equipment/character/common/title/etcanimation/sosi_candy.ani",
+    "equipment/character/common/title/titleanimation/gradeb.ani",
+    "equipment/character/common/title/titleanimation/gradec.ani",
+    "equipment/character/common/title/titleanimation/graded.ani",
+    "equipment/character/common/title/titleanimation/limit_breakthrough.ani",
+    "equipment/character/common/title/titleanimation/powerupparty.ani",
+    "etc/titleballooninfo.etc"
+   ],
+   "columns": null,
    "wide": []
   }
  },
@@ -151942,6 +154374,86 @@
    "TAU_RUSH_LOOP"
   ],
   "sample_overrides": {}
+ },
+ "warroom-resources.json": {
+  "schema_version": 1,
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "packages": [
+   {
+    "source": "ImagePacks2/sprite_interface_battledungeon.NPK",
+    "output": "ImagePacks2/warroom_sprite_interface_battledungeon.npk",
+    "source_sha256": "65659fe5a870e5f20ac0012094ccb6ba34b32470215265a2d4e1a6dc9a15f0da",
+    "sha256": null,
+    "entries": {
+     "mode": "rows",
+     "columns": [
+      "index",
+      "path",
+      "offset",
+      "bytes",
+      "sha256"
+     ]
+    }
+   }
+  ],
+  "files": [],
+  "image_candidates": {
+   "sprite/interface/battledungeon/battledungeon.img": [
+    {
+     "source": "ImagePacks2/sprite_interface_battledungeon.NPK",
+     "sha256": "025caed9f87b1a8ac56b19d39421e7ad2ef5569f8fb0e7acab91134787938755"
+    }
+   ],
+   "sprite/interface/battledungeon/battledungeon_lankinglist.img": [
+    {
+     "source": "ImagePacks2/sprite_interface_battledungeon.NPK",
+     "sha256": "b21f7af66ce084e0639404a1707074c13ae0d5d15d1d9909f6a7a34f2680d691"
+    }
+   ],
+   "sprite/interface/battledungeon/battledungeon_result.img": [
+    {
+     "source": "ImagePacks2/sprite_interface_battledungeon.NPK",
+     "sha256": "6a2962829e38c79233c4dbe57fc4bc37007dc08d7225c2d897ed63cd166d1cdb"
+    }
+   ],
+   "sprite/interface/battledungeon/battledungeon_resultbg.img": [
+    {
+     "source": "ImagePacks2/sprite_interface_battledungeon.NPK",
+     "sha256": "cf66c2f9190a996189465109aec343b69298734f48fc8ed03e5f695aa130ba87"
+    }
+   ]
+  }
+ },
+ "warroom-talk-resources.json": {
+  "schema_version": 1,
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "packages": [
+   {
+    "source": "ImagePacks2/sprite_interface_battledungeon.NPK",
+    "output": "ImagePacks2/warroom_talk_sprite_interface_battledungeon.npk",
+    "source_sha256": "65659fe5a870e5f20ac0012094ccb6ba34b32470215265a2d4e1a6dc9a15f0da",
+    "sha256": null,
+    "entries": {
+     "mode": "rows",
+     "columns": [
+      "index",
+      "path",
+      "offset",
+      "bytes",
+      "sha256"
+     ]
+    }
+   }
+  ],
+  "files": [],
+  "image_candidates": {
+   "sprite/interface/battledungeon/battledungeon_battlestep.img": [
+    {
+     "source": "ImagePacks2/sprite_interface_battledungeon.NPK",
+     "sha256": "661cf923c33813962b7ed7ff0788ff168dc5645cea01904caa43a1e8ba2b2105"
+    }
+   ]
+  }
  },
  "wavearea-resources.json": {
   "schema_version": 1,

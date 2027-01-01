@@ -115,29 +115,38 @@ fn near(weight: i32, distance: i32, limit: i32) -> i32 {
 impl Apc {
     /// 546650 的二十二列。索引 2 直接跳至公共尾部，18 查询霸体覆盖和当前主体。
     pub(super) fn score(&self, t: Target<'_>) -> Result<i32> {
+        Target::Actor(&self.player).score(t, &self.ai.scripts.character.profile.targeting, self.last_attacker)
+    }
+}
+
+impl Target<'_> {
+    /// 54762D 共用 546650。4BB120 分别从怪物 +2434 和 APC 的 AI +2B4 取得最近攻击者。
+    pub(in crate::dungeon::battle) fn score(
+        self, t: Target<'_>, profile: &Targeting, last_attacker: Option<[u16; 2]>,
+    ) -> Result<i32> {
         let Targeting {
             weights,
             states,
             statuses,
             ..
-        } = &self.ai.scripts.character.profile.targeting;
+        } = profile;
         if weights[0] == -1 {
             return Ok(0);
         }
-        let from = self.player.runtime.position();
+        let from = self.position();
         let to = t.position();
         let mut total = 0i32;
         let mut compared = None;
         for (i, &weight) in weights.iter().enumerate().filter(|(_, w)| **w != 0) {
             let bonus = match i {
                 0 => near(weight, crate::global::motion::GetDistanceObject(from, to, false), 640),
-                1 if self.last_attacker.is_some() && self.last_attacker == t.id() => weight,
+                1 if last_attacker.is_some() && last_attacker == t.id() => weight,
                 3 | 4 if t.kind() == i as i32 - 3 => weight,
                 5..=12 => {
                     let (a, b) = if let Some(pair) = compared {
                         pair
                     } else {
-                        let pair = (stats(&self.player.runtime.attributes)?, t.stats()?);
+                        let pair = (self.stats()?, t.stats()?);
                         compared = Some(pair);
                         pair
                     };

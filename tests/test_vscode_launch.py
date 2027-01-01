@@ -10,7 +10,6 @@ import os
 from pathlib import Path
 import shutil
 import socket
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -171,11 +170,8 @@ class VscodeLaunchTests(unittest.TestCase):
         contribution = json.loads(manifest.read_text('utf-8'))
         terminal = next(x for x in contribution['contributes']['debuggers'] if x['type']=='node-terminal')
         self.assertIn('command', terminal['configurationAttributes']['launch']['properties'])
-        state = Path(os.environ['APPDATA'])/'Code/User/globalStorage/state.vscdb'
-        if state.exists():
-            with closing(sqlite3.connect(state.as_uri()+'?mode=ro', uri=True)) as database:
-                row = database.execute('select value from ItemTable where key=?', ('extensionsIdentifiers/disabled',)).fetchone()
-                self.assertNotIn('ms-vscode.js-debug', [x['id'] for x in json.loads(row[0])] if row else [])
+        # 只核对启动配置引用的内置调试器与清单，不读取开发者个人的编辑器状态库。
+        self.assertEqual((contribution['publisher'], contribution['name']), ('ms-vscode', 'js-debug'))
 
     def run_pair(self, folder, listen):
         """直接执行调试面板调用的同一脚本，使用隔离监听地址与带空格的数据库路径。"""

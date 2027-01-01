@@ -33,6 +33,31 @@ impl GameUi {
         Ok((rate != 1.).then_some(((f64::from(rate) - 1.) * 100.) as i32))
     }
 
+    /// 535250、48A100 按宠物消耗品的真实槽序查找可用饲料，复用角色物品冷却和锁定表。
+    pub(crate) fn creature_feed_slot(&self, assets: &Assets, now: i32) -> Result<Option<u16>> {
+        let Some(pet) = self.data.active_creature().filter(|p| p.alive() && !p.no_charge) else {
+            return Ok(None);
+        };
+        let Some(bag) = self.data.inventory.spaces.get(&7) else { return Ok(None) };
+        if pet.stomach > dnf_pvf::equipment::CreatureGrowth::load(&assets.pvf)?.feed_threshold {
+            return Ok(None);
+        }
+        let catalog = assets.equipped_catalog()?;
+        for (&slot, item) in bag.range(dnf_protocol::inventory::CREATURE_CONSUMABLE_SLOTS) {
+            let Some(food) = catalog.1.stackables.get(&item.id).filter(|s| s.kind == "[feed]") else {
+                continue;
+            };
+            if item.additional > 0 && self.data.item_lock(7, slot).is_none()
+                && !self.stackable_cool_times.cooling(item.id, food.cool_time, now)
+                && catalog.item_info(&assets.pvf, item.id)?.creature_feed()?
+                    .is_some_and(|rule| pet.level >= rule.minimum_level)
+            {
+                return Ok(Some(slot));
+            }
+        }
+        Ok(None)
+    }
+
     /// 437093 到 47FCF0，既接收进城前的同步，也接收场景内的后续通知。
     pub(crate) fn restore_item_cool_times(
         &mut self,
@@ -44,7 +69,16 @@ impl GameUi {
         if (frame.kind, frame.opcode) == (0, dnf_protocol::inventory::EFFECT_ITEM_INFO) {
             let rows = cooltime_item_info(&frame.body)?;
             self.item_effects.clear();
+            self.data.creature_feed = None;
             for (id, seconds) in rows {
+                if seconds > 0 && let Some(uid) = self.data.active_creature_uid()
+                    && assets.equipment()?.1.stackables.get(&id).is_some_and(|s| s.kind == "[feed]")
+                    && let Some(rule) = assets.equipment()?.item_info(&assets.pvf, id)?.creature_feed()?
+                {
+                    let until = std::time::Instant::now() + std::time::Duration::from_secs(seconds as u64);
+                    self.data.creature_feed = Some((uid, rule.charge_rate, until));
+                    continue;
+                }
                 if seconds > 0
                     && assets
                         .equipment()?

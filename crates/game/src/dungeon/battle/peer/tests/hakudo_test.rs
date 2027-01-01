@@ -131,9 +131,10 @@ fn hakudo_dog_lifecycle() -> Result<()> {
                 assert_eq!(m.statuses.as_ref().unwrap().outgoing.len(), 1);
             } else {
                 m.advance_equipment(start + 100, true)?;
-                if id == 50084 {
-                    assert!(!m.statuses.as_ref().unwrap().has(ActiveStatus::Burn));
-                }
+                // 5280AA 的抗性分支保留状态计时，受击主动解除另走上面的分支。
+                assert!(m.statuses.as_ref().unwrap().has(ActiveStatus::Burn));
+                m.advance_equipment(start + 3000, true)?;
+                assert!(!m.statuses.as_ref().unwrap().has(ActiveStatus::Burn));
                 m.advance_hakudo(
                     &mut player,
                     &[],

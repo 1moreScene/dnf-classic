@@ -1,4 +1,9 @@
 {
+  "[guild agit entrance info]": "公会基地出入口。每组为矩形左上坐标、宽高和两个目标值。4902D0 找不到反向通路时，取该表首组矩形中心。见[公会基地](../../power.md#公会通知和换区)。",
+  "[/guild agit entrance info]": "结束公会基地出入口表。",
+  "[town movable area]": "城镇通路。每组为矩形左上坐标、宽高、目标城镇和区域。48FDA0 取包含角色原点的首个矩形，目标城镇为 -2 时走公会基地入口，-1 时进入地下城选图。见[公会基地](../../power.md#公会通知和换区)。",
+  "[/town movable area]": "结束城镇通路表。",
+  "[type]": "MAP 的用途。地下城按所属编号、通路图形和用途选房。[normal] 为普通房，[boss] 为最终领主房，8EE439 将 [dummy] 读为 2。假领主摆放保留领主类型，跳过通关校验。见[迷乱之村](../../hameln.md)。",
   "[apc random point]": "地图随机 APC 可用总点数。频道按 AIC 出场点数从小到大划区间，逐次选取并扣除，使用从 64 开始的摆放行。",
   "[monster specific AI]": "8EED27 按怪物行读取。8EED85 的 [zone defence] 保存类型 1 和两个坐标，495806 经 +5E0 将其安装到实例。失去目标按模式 27 返回指定点。见[斯顿雪域](../../charnak.md)。",
   "[/special passive object]": "结束 special passive object 表",

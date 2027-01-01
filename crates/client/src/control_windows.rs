@@ -1,10 +1,20 @@
 //! 公共 CNWindow 容器：子控件所有权、窗口本体命中、标题拖动和输入捕获生命周期。
 use crate::{
     input::contains,
-    scene::{Action, ControlId, EventKind, Scene},
+    scene::{Action, ControlId, EventKind, Scene, UiEvent},
 };
 use anyhow::{Result, ensure};
 use serde::Serialize;
+
+/// 管理器 +68h 的 CNRDPopupMenu 单独持有命令目标，不占用常驻侧槽或弹窗池。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CNRDPopupMenu {
+    Npc(u32),
+    Player(u16),
+    /// 社区每次选中角色时登记新一代菜单，黑名单记录不含角色号。
+    Community(u64),
+    Auction(u64),
+}
 
 #[derive(Clone, Debug, Serialize)]
 pub struct ControlWindow {
@@ -14,6 +24,8 @@ pub struct ControlWindow {
     /// 固定面板不向窗口管理器申请键盘焦点，按钮仍可跨帧保持按下。
     #[serde(skip)]
     fixed_panel: bool,
+    #[serde(skip)]
+    popup_menu: Option<CNRDPopupMenu>,
     pub rect: [i32; 4],
     pub title_rect: [i32; 4],
     /// 只随悬停显示的边框和标题，后续任务行保持可见。
@@ -54,6 +66,7 @@ impl Scene {
             end: self.states.len(),
             generation,
             fixed_panel: false,
+            popup_menu: None,
             rect,
             title_rect,
             hover_frame_end: None,
@@ -62,6 +75,47 @@ impl Scene {
             self.control_window_focus = Some(index);
         }
         Ok(())
+    }
+
+    /// A70DC1 将命令按钮挂到同一父控件。重建时仅同一类目标可续接按下状态。
+    pub(crate) fn register_popup_menu(
+        &mut self,
+        target: CNRDPopupMenu,
+        rect: [i32; 4],
+    ) -> Result<()> {
+        let generation = match target {
+            CNRDPopupMenu::Npc(id) => u64::from(id),
+            CNRDPopupMenu::Player(id) => u64::from(id),
+            CNRDPopupMenu::Community(generation) => generation,
+            CNRDPopupMenu::Auction(id) => id,
+        };
+        let index = self.control_windows.len();
+        self.register_window(self.id(self.modal_start)?, generation, rect, [0; 4], true)?;
+        self.control_windows[index].popup_menu = Some(target);
+        Ok(())
+    }
+
+    /// A6F28B 按本菜单的实际按钮编号消费释放。更上层的确认框或同代的其他窗口都不能代发。
+    pub(crate) fn popup_menu_command<'a>(
+        &self,
+        target: CNRDPopupMenu,
+        events: &'a [UiEvent],
+    ) -> Option<&'a str> {
+        let menu = self.control_windows.iter().rev().find(|w| {
+            w.first == self.modal_start && w.popup_menu == Some(target)
+        })?;
+        events.iter().find_map(|event| {
+            let index = event.control.index();
+            if !matches!(event.kind, EventKind::Clicked)
+                || event.window_generation != Some(menu.generation)
+                || !(menu.first..menu.end).contains(&index)
+                || self.document.controls[index].name != event.name
+            {
+                return None;
+            }
+            let state = &self.states[index];
+            (state.alive && state.IsVisible() && state.IsEnable()).then_some(event.name.as_str())
+        })
     }
     /// 由地图绘制的常驻面板保留本体命中与子按钮，不参与弹窗焦点和标题拖动。
     pub(crate) fn register_fixed_panel(
@@ -202,7 +256,7 @@ impl Scene {
     }
     /// 只续接同地图同代固定面板的同一按钮。弹窗、禁用、身份或按钮用途变动时取消旧按压。
     fn fixed_panel_button(&self, previous: &Self, id: usize) -> Option<usize> {
-        use dnf_pvf::ui::Parameters::Button;
+        use dnf_pvf::ui::Parameters::{Button, TextButton};
         let old = &previous.control_windows[previous.control_window(id)?];
         if !old.fixed_panel
             || previous.path != self.path
@@ -213,9 +267,6 @@ impl Scene {
         {
             return None;
         }
-        let Button(before) = &previous.specs[id] else {
-            return None;
-        };
         let panel = self.control_windows.iter().find(|w| {
             w.fixed_panel
                 && w.generation == old.generation
@@ -223,9 +274,27 @@ impl Scene {
         })?;
         (panel.first..panel.end).find(|&i| {
             let state = &self.states[i];
-            state.alive && state.IsVisible() && state.IsEnable()
+            // 文本按钮与普通按钮共用四态帧，切换词条或运行时文字时必须取消旧按压。
+            let (before, now) = match (&previous.specs[id], &self.specs[i]) {
+                (Button(before), Button(now)) => (before, now),
+                (
+                    TextButton {
+                        button: before,
+                        string_id: old_id,
+                    },
+                    TextButton {
+                        button: now,
+                        string_id: new_id,
+                    },
+                ) if old_id == new_id && previous.states[id].text == state.text => (before, now),
+                _ => return false,
+            };
+            state.alive
+                && state.IsVisible()
+                && state.IsEnable()
                 && self.document.controls[i].name == previous.document.controls[id].name
-                && matches!(&self.specs[i], Button(now) if now.path == before.path && now.frames == before.frames)
+                && now.path == before.path
+                && now.frames == before.frames
         })
     }
 
@@ -242,6 +311,7 @@ impl Scene {
                 new.first >= self.modal_start
                     && old.first >= previous.modal_start
                     && new.generation == old.generation
+                    && new.popup_menu == old.popup_menu
                     && self.document.controls[new.first].name
                         == previous.document.controls[old.first].name
             });

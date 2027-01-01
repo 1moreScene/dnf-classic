@@ -7,6 +7,7 @@ use crate::{
     scene::{ControlId, Scene},
 };
 use anyhow::{Context, Result};
+use dnf_game::dungeon::worldmap_difficulty;
 use dnf_pvf::{
     town::{Dungeon, WorldMap},
     ui::{Control, Parameters, parameters::Button},
@@ -291,14 +292,15 @@ impl Selection {
         let Some(d) = self.selected.and_then(|i| self.dungeons.get(i)) else {
             return false;
         };
-        if !d.tower_maps.is_empty() {return false;}
+        let Some(old) = worldmap_difficulty(d.id, self.difficulty) else {
+            return false;
+        };
         let max = self
             .permissions
             .get(&d.id)
             .copied()
             .unwrap_or_default()
             .min(dnf_protocol::dungeon::MAX_DIFFICULTY);
-        let old = self.difficulty;
         self.difficulty = if next {
             old.saturating_add(1).min(max)
         } else {
@@ -355,16 +357,16 @@ impl Selection {
         true
     }
 
-    /// 开放登记表内已准备好首房资源的普通地下城，保留等级和材料限制。
+    /// 普通、势力战及塔分别核对入口，势力战不进入地狱模式。
     pub fn request(&self) -> Option<dnf_protocol::dungeon::SelectDungeon> {
         let dungeon = self.dungeons.get(self.selected?)?;
         let id = u16::try_from(dungeon.id).ok()?;
-        ((dungeon.normal_entry || !dungeon.tower_maps.is_empty())
+        ((dungeon.normal_entry || dungeon.power_entry || !dungeon.tower_maps.is_empty())
             && (!self.hell || dungeon.hell_entry)
             && dungeon.minimum_required_level <= i32::from(self.level))
         .then_some(dnf_protocol::dungeon::SelectDungeon {
             dungeon_index: id,
-            dungeon_difficulty: if dungeon.tower_maps.is_empty() {self.difficulty} else {0},
+            dungeon_difficulty: worldmap_difficulty(dungeon.id, self.difficulty).unwrap_or_default(),
             mode: self.hell.into(),
         })
     }
@@ -488,13 +490,14 @@ impl Selection {
             )?;
             layout::image(scene, assets, "worldmap-selected", &d.image, 0, [0, 0])?;
             // B25396..B253DA：普通难度无遮罩，其余难度从当前地下城图集取帧。
-            if self.difficulty != 0 {
+            let difficulty = worldmap_difficulty(d.id, self.difficulty);
+            if let Some(level @ 1..) = difficulty {
                 layout::image(
                     scene,
                     assets,
                     "worldmap-difficulty",
                     &d.image,
-                    4 + i32::from(self.difficulty),
+                    4 + i32::from(level),
                     [x, y],
                 )?;
             }
@@ -512,14 +515,14 @@ impl Selection {
                 )?;
             }
             // B07940 排除塔。B23060 只启用未到边界的按钮。
-            if !(11000..=11999).contains(&d.id) {
+            if let Some(level) = difficulty {
                 button(
                     scene,
                     assets,
                     "worldmap-prev",
                     [x + 61, y + 65],
                     [10, 11, 12, 23],
-                    self.difficulty == 0,
+                    level == 0,
                 )?;
                 button(
                     scene,
@@ -527,7 +530,7 @@ impl Selection {
                     "worldmap-next",
                     [x + 84, y + 65],
                     [13, 14, 15, 24],
-                    self.difficulty
+                    level
                         >= self
                             .permissions
                             .get(&d.id)

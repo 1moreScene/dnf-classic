@@ -36,6 +36,81 @@ CREATE TABLE characters (
     FOREIGN KEY (account_id) REFERENCES accounts (account_id)
 ) ENGINE=InnoDB;
 
+CREATE TABLE character_presence (
+    character_id BIGINT PRIMARY KEY,
+    login_at BIGINT NOT NULL DEFAULT 0,
+    logout_at BIGINT NOT NULL DEFAULT 0,
+    FOREIGN KEY (character_id) REFERENCES characters (character_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE mentor_activity (
+    character_id BIGINT PRIMARY KEY,
+    registered_at BIGINT NOT NULL DEFAULT 0,
+    deleted_at BIGINT NOT NULL DEFAULT 0,
+    FOREIGN KEY (character_id) REFERENCES characters (character_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE mentor_relations (
+    student_id BIGINT PRIMARY KEY,
+    mentor_id BIGINT NOT NULL,
+    experience BIGINT NOT NULL DEFAULT 0 CHECK(experience BETWEEN 0 AND 2147483647),
+    joined_at BIGINT NOT NULL DEFAULT (UNIX_TIMESTAMP()),
+    CHECK(student_id<>mentor_id),
+    INDEX mentor_relations_parent(mentor_id),
+    FOREIGN KEY (student_id) REFERENCES characters (character_id) ON DELETE CASCADE,
+    FOREIGN KEY (mentor_id) REFERENCES characters (character_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE mentor_contributions (
+    student_id BIGINT PRIMARY KEY,
+    mentor_id BIGINT NOT NULL,
+    gold BIGINT NOT NULL DEFAULT 0 CHECK(gold BETWEEN 0 AND 2147483647),
+    fatigue BIGINT NOT NULL DEFAULT 0 CHECK(fatigue BETWEEN 0 AND 2147483647),
+    FOREIGN KEY (student_id) REFERENCES mentor_relations (student_id) ON DELETE CASCADE,
+    FOREIGN KEY (mentor_id) REFERENCES characters (character_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE mentor_daily_fatigue (
+    character_id BIGINT PRIMARY KEY,
+    day BIGINT NOT NULL,
+    amount BIGINT NOT NULL DEFAULT 0,
+    FOREIGN KEY (character_id) REFERENCES characters (character_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE mentor_account_fatigue (
+    account_id BIGINT PRIMARY KEY,
+    day BIGINT NOT NULL,
+    amount BIGINT NOT NULL DEFAULT 0,
+    FOREIGN KEY (account_id) REFERENCES accounts (account_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE character_friends (
+    character_id BIGINT NOT NULL,
+    friend_id BIGINT NOT NULL,
+    PRIMARY KEY(character_id,friend_id),
+    CHECK(character_id<>friend_id),
+    INDEX friends_by_target(friend_id),
+    FOREIGN KEY (character_id) REFERENCES characters (character_id) ON DELETE CASCADE,
+    FOREIGN KEY (friend_id) REFERENCES characters (character_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE account_blacklist (
+    account_id BIGINT NOT NULL,
+    target_character BIGINT NOT NULL,
+    created_at BIGINT NOT NULL,
+    PRIMARY KEY(account_id,target_character),
+    FOREIGN KEY (account_id) REFERENCES accounts (account_id) ON DELETE CASCADE,
+    FOREIGN KEY (target_character) REFERENCES characters (character_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE character_blacklist_reputation (
+    character_id BIGINT PRIMARY KEY,
+    black_point BIGINT NOT NULL DEFAULT 0,
+    offset_point BIGINT NOT NULL DEFAULT 0,
+    problem_child_time BIGINT NOT NULL DEFAULT 0,
+    FOREIGN KEY (character_id) REFERENCES characters (character_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 CREATE TABLE game_options (
     account_id BIGINT PRIMARY KEY,
     settings BLOB CHECK(length(settings)=84),
@@ -123,8 +198,7 @@ CREATE TABLE character_expert_recipes (
 
 CREATE TABLE guilds (
     guild_id BIGINT PRIMARY KEY AUTO_INCREMENT,
-    name VARCHAR(255) UNIQUE NOT NULL,
-    address VARCHAR(255) UNIQUE NOT NULL
+    name VARCHAR(255) UNIQUE NOT NULL
 ) ENGINE=InnoDB;
 
 CREATE TABLE guild_state (
@@ -145,16 +219,139 @@ CREATE TABLE guild_power (
     FOREIGN KEY (guild_id) REFERENCES guilds (guild_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
+CREATE TABLE power_war_rounds (
+    channel BIGINT PRIMARY KEY,
+    starts_at BIGINT NOT NULL,
+    ends_at BIGINT NOT NULL,
+    phase BIGINT NOT NULL CHECK(phase BETWEEN 0 AND 2),
+    winner BIGINT NOT NULL DEFAULT 0 CHECK(winner BETWEEN 0 AND 2),
+    CHECK(ends_at>starts_at)
+) ENGINE=InnoDB;
+
+CREATE TABLE power_war_members (
+    channel BIGINT NOT NULL,
+    character_id BIGINT NOT NULL,
+    guild_id BIGINT NOT NULL,
+    side BIGINT NOT NULL CHECK(side IN (1,2)),
+    kills BIGINT NOT NULL DEFAULT 0 CHECK(kills>=0),
+    streak BIGINT NOT NULL DEFAULT 0 CHECK(streak>=0),
+    PRIMARY KEY(channel,character_id),
+    FOREIGN KEY (channel) REFERENCES power_war_rounds (channel) ON DELETE CASCADE,
+    FOREIGN KEY (character_id) REFERENCES characters (character_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE power_war_hp (
+    channel BIGINT NOT NULL,
+    character_id BIGINT NOT NULL,
+    hp_percent BIGINT NOT NULL CHECK(hp_percent BETWEEN 0 AND 100),
+    PRIMARY KEY(channel,character_id),
+    FOREIGN KEY (channel,character_id) REFERENCES power_war_members (channel,character_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE power_war_ranking (
+    channel BIGINT PRIMARY KEY,
+    winner BIGINT NOT NULL CHECK(winner BETWEEN 0 AND 2),
+    first_id BIGINT NOT NULL,
+    second_id BIGINT NOT NULL,
+    third_id BIGINT NOT NULL,
+    appearance BLOB NOT NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE power_war_messages (
+    channel BIGINT NOT NULL,
+    place TINYINT UNSIGNED NOT NULL CHECK(place BETWEEN 1 AND 3),
+    message VARCHAR(255) NOT NULL,
+    PRIMARY KEY(channel, place),
+    FOREIGN KEY (channel) REFERENCES power_war_ranking (channel) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE power_war_bonus (
+    channel BIGINT PRIMARY KEY,
+    kind TINYINT UNSIGNED NOT NULL CHECK(kind BETWEEN 0 AND 7),
+    grade TINYINT UNSIGNED NOT NULL CHECK(grade BETWEEN 1 AND 4)
+) ENGINE=InnoDB;
+
+CREATE TABLE character_power (
+    character_id BIGINT PRIMARY KEY,
+    points BIGINT NOT NULL DEFAULT 0 CHECK(points>=0),
+    rejoin_at BIGINT NOT NULL DEFAULT 0,
+    FOREIGN KEY (character_id) REFERENCES characters (character_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE power_war_guild_ranks (
+    channel BIGINT NOT NULL,
+    guild_id BIGINT NOT NULL,
+    place TINYINT UNSIGNED NOT NULL CHECK(place BETWEEN 1 AND 100),
+    PRIMARY KEY(channel,guild_id),
+    FOREIGN KEY (channel) REFERENCES power_war_ranking (channel) ON DELETE CASCADE,
+    FOREIGN KEY (guild_id) REFERENCES guilds (guild_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE power_war_ghosts (
+    character_id BIGINT PRIMARY KEY,
+    channel BIGINT NOT NULL,
+    revive_at BIGINT NOT NULL,
+    FOREIGN KEY (character_id) REFERENCES characters (character_id) ON DELETE CASCADE,
+    FOREIGN KEY (channel) REFERENCES power_war_rounds (channel) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE character_power_status (
+    character_id BIGINT PRIMARY KEY,
+    banned_until BIGINT NOT NULL DEFAULT 0,
+    points_day BIGINT NOT NULL DEFAULT 0,
+    FOREIGN KEY (character_id) REFERENCES characters (character_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 CREATE TABLE guild_agit (
     guild_id BIGINT PRIMARY KEY,
     stage BIGINT NOT NULL CHECK(stage>0),
     FOREIGN KEY (guild_id) REFERENCES guilds (guild_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
+CREATE TABLE guild_storage (
+    guild_id BIGINT PRIMARY KEY,
+    stage BIGINT NOT NULL DEFAULT 0 CHECK(stage BETWEEN 0 AND 5),
+    gold BIGINT NOT NULL DEFAULT 0 CHECK(gold BETWEEN 0 AND 4294967295),
+    revision BIGINT NOT NULL DEFAULT 0 CHECK(revision BETWEEN 0 AND 4294967295),
+    FOREIGN KEY (guild_id) REFERENCES guilds (guild_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE guild_storage_items (
+    guild_id BIGINT NOT NULL,
+    slot BIGINT NOT NULL,
+    item_id BIGINT NOT NULL,
+    additional BIGINT NOT NULL,
+    attribute BIGINT NOT NULL,
+    durability BIGINT NOT NULL,
+    sealed BIGINT NOT NULL,
+    enchant BIGINT NOT NULL,
+    enhance_type BIGINT NOT NULL,
+    enhance_value BIGINT NOT NULL,
+    avatar_sockets BLOB NOT NULL,
+    expires_at BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY(guild_id,slot),
+    FOREIGN KEY (guild_id) REFERENCES guild_storage (guild_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE guild_storage_log (
+    guild_id BIGINT NOT NULL,
+    revision BIGINT NOT NULL,
+    recorded_at BIGINT NOT NULL,
+    character_id BIGINT NOT NULL,
+    name VARCHAR(255) NOT NULL,
+    deposit BIGINT NOT NULL CHECK(deposit IN (0,1)),
+    item_id BIGINT NOT NULL,
+    amount BIGINT NOT NULL CHECK(amount>0),
+    PRIMARY KEY(guild_id,revision),
+    FOREIGN KEY (guild_id) REFERENCES guild_storage (guild_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 CREATE TABLE guild_members (
     character_id BIGINT PRIMARY KEY,
     guild_id BIGINT NOT NULL,
-    grade BIGINT NOT NULL,
+    grade BIGINT NOT NULL CHECK(grade BETWEEN 0 AND 4),
+    joined_at BIGINT NOT NULL DEFAULT 0 INVISIBLE,
+    memo VARCHAR(20) NOT NULL DEFAULT '' INVISIBLE,
     FOREIGN KEY (guild_id) REFERENCES guilds (guild_id) ON DELETE CASCADE,
     FOREIGN KEY (character_id) REFERENCES characters (character_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
@@ -197,6 +394,14 @@ CREATE TABLE character_daily_refresh (
     FOREIGN KEY (character_id) REFERENCES characters (character_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
+CREATE TABLE character_daily_items (
+    character_id BIGINT NOT NULL,
+    item_id BIGINT NOT NULL,
+    refresh_day BIGINT NOT NULL,
+    PRIMARY KEY(character_id,item_id),
+    FOREIGN KEY (character_id) REFERENCES characters (character_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 CREATE TABLE character_creatures (
     creature_uid BIGINT PRIMARY KEY AUTO_INCREMENT,
     character_id BIGINT NOT NULL,
@@ -204,8 +409,18 @@ CREATE TABLE character_creatures (
     experience BIGINT NOT NULL,
     level BIGINT NOT NULL,
     stomach DOUBLE NOT NULL,
+    name VARCHAR(30) NOT NULL DEFAULT '',
     no_charge BIGINT NOT NULL DEFAULT 0,
     FOREIGN KEY (character_id) REFERENCES characters (character_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE creature_feed_effects (
+    creature_uid BIGINT PRIMARY KEY,
+    item_id BIGINT NOT NULL,
+    expires_at_ms BIGINT NOT NULL,
+    cooldown_until_ms BIGINT NOT NULL,
+    charge_rate BIGINT NOT NULL,
+    FOREIGN KEY (creature_uid) REFERENCES character_creatures (creature_uid) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 CREATE TABLE creature_quests (
@@ -255,6 +470,47 @@ CREATE TABLE character_mail (
     FOREIGN KEY (character_id) REFERENCES characters (character_id) ON DELETE CASCADE,
     INDEX mail_owner (character_id,id),
     INDEX mail_deadline (character_id,created_at)
+) ENGINE=InnoDB;
+
+CREATE TABLE auction_escrow (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    seller BIGINT NOT NULL,
+    created_at BIGINT NOT NULL,
+    closed BIGINT NOT NULL DEFAULT 0 CHECK(closed IN (0,1)),
+    space BIGINT NOT NULL,
+    slot BIGINT NOT NULL,
+    item BIGINT NOT NULL,
+    count BIGINT NOT NULL CHECK(count>0),
+    durability BIGINT NOT NULL,
+    enhance_type BIGINT NOT NULL,
+    enhance_value BIGINT NOT NULL,
+    sealed BIGINT NOT NULL,
+    attr BIGINT NOT NULL,
+    expires_at BIGINT NOT NULL,
+    creature_uid BIGINT NOT NULL DEFAULT 0 CHECK(creature_uid=0),
+    bid BIGINT NOT NULL CHECK(bid>0),
+    buyout BIGINT NOT NULL CHECK(buyout>0),
+    avatar_sockets BLOB NOT NULL,
+    quality_seed BIGINT NOT NULL,
+    enchant_card BIGINT NOT NULL,
+    deadline BIGINT NOT NULL,
+    bidder BIGINT NOT NULL DEFAULT 0,
+    highest_bid BIGINT NOT NULL DEFAULT 0,
+    revision BIGINT NOT NULL DEFAULT 0,
+    fee_percent BIGINT NOT NULL CHECK(fee_percent IN (3,5)),
+    settlement BIGINT NOT NULL DEFAULT 0,
+    FOREIGN KEY (seller) REFERENCES characters (character_id) ON DELETE CASCADE,
+    INDEX auction_due (closed,deadline,id),
+    INDEX auction_item_due (closed,expires_at,id),
+    INDEX auction_seller (seller,closed,id),
+    INDEX auction_bidder (bidder,closed,id),
+    INDEX auction_average (item,settlement,attr)
+) ENGINE=InnoDB;
+
+CREATE TABLE auction_mail (
+    mail_id BIGINT PRIMARY KEY,
+    expires_at BIGINT NOT NULL,
+    FOREIGN KEY (mail_id) REFERENCES character_mail (id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 CREATE TABLE account_cash_purchase_limits (
@@ -418,6 +674,25 @@ CREATE TABLE character_items (
     rowid BIGINT NOT NULL AUTO_INCREMENT INVISIBLE UNIQUE,
     FOREIGN KEY (character_id) REFERENCES characters (character_id) ON DELETE CASCADE,
     INDEX item_deadline (character_id,expires_at)
+) ENGINE=InnoDB;
+
+CREATE TABLE private_store_items (
+    -- 个人商店非营业时只留待恢复的寄售实例。停服升级后，启动时在同一事务退回邮件。
+    character_id BIGINT NOT NULL,
+    store_slot BIGINT NOT NULL,
+    price BIGINT NOT NULL,
+    item_id BIGINT NOT NULL,
+    additional BIGINT NOT NULL,
+    attribute BIGINT NOT NULL,
+    durability BIGINT NOT NULL,
+    sealed BIGINT NOT NULL,
+    enchant BIGINT NOT NULL,
+    enhance_type BIGINT NOT NULL,
+    enhance_value BIGINT NOT NULL,
+    avatar_sockets BLOB NOT NULL,
+    expires_at BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY(character_id,store_slot),
+    FOREIGN KEY (character_id) REFERENCES characters (character_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 CREATE TABLE character_skills (

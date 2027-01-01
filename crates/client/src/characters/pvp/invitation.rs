@@ -116,88 +116,124 @@ impl CharacterFlow {
         font: &mut Font,
         window: &InviteWindow,
     ) -> Result<()> {
-        let [x, y] = [80, 80];
-        scene.begin_modal();
-        layout::image(scene, assets, "pvp-invitation", IMG, 139, [x, y])?;
-        button(scene, assets, "close", IMG, 52, [x + 128, y + 218], true)?;
-        let actors = &window.actors;
-        let maximum = actors.len().saturating_sub(ROWS);
-        let first = window.first.min(maximum);
-        if maximum > 0 {
-            layout::vertical_scroll(
-                scene,
-                assets,
-                "pvp:invite-scroll",
-                [x + 6, y + 37, 296, 180],
-                maximum.try_into()?,
-                first,
-            )?;
-        }
-        for (row, &id) in actors.iter().skip(first).take(ROWS).enumerate() {
-            let Some(who) = self.party.characters.get(&id) else {
-                continue;
-            };
-            let top = y + 35 + row as i32 * 20;
-            party::PartyUi::face(
-                scene,
-                assets,
-                who,
-                &format!("pvp-invite-face-{id}"),
-                [x + 9, top + 1, 16, 16],
-                true,
-            )?;
-            let grade = i32::from(who.pvp_grade);
-            layout::additive_image(
-                scene,
-                assets,
-                &format!("pvp-invite-glow-{id}"),
-                "interface/pvp_ranksmallglow.img",
-                grade,
-                [x + 28, top],
-            )?;
-            layout::image(
-                scene,
-                assets,
-                &format!("pvp-invite-rank-{id}"),
-                "interface/pvp_ranksmall.img",
-                grade,
-                [x + 28, top],
-            )?;
-            let rank = assets.sprite("interface/pvp_ranksmall.img", grade)?;
-            let name_x = 61.max(28 + rank.trim[0] + rank.width as i32 + 3);
-            layout::text(
-                scene,
-                assets,
-                font,
-                &format!("pvp-invite-name-{id}"),
-                &who.name,
-                [x + name_x, top + 4, (166 - name_x).max(0), 13],
-                [255; 4],
-            )?;
-            let job = assets.job_title(who)?;
-            layout::text(
-                scene,
-                assets,
-                font,
-                &format!("pvp-invite-job-{id}"),
-                &job,
-                [x + 166, top + 4, 83, 13],
-                [133, 214, 202, 255],
-            )?;
-            let pos = [x + 249, top];
-            if window.sent.contains(&id) {
-                layout::image(scene, assets, &format!("pvp-invited-{id}"), IMG, 143, pos)?;
-            } else {
-                frame_button(
-                    scene,
-                    assets,
-                    &format!("invite-player:{id}"),
-                    IMG,
-                    [140, 141, 142, 143],
-                    pos,
-                )?;
-            }
-        }
-        Ok(())
+        draw_invites(
+            scene,
+            assets,
+            font,
+            &self.party.characters,
+            &window.actors,
+            &window.sent,
+            window.first,
+            "pvp",
+        )
     }
+}
+
+/// 窗口 59 在模块 4 和 6 共享九行显示及滚动位置，按钮所属模块决定请求种类。
+pub(in crate::characters) fn draw_invites(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    characters: &BTreeMap<u16, Character>,
+    actors: &[u16],
+    sent: &BTreeSet<u16>,
+    first: usize,
+    prefix: &str,
+) -> Result<()> {
+    // A2DEAD、A2DF25 的关闭和邀请按钮共用 PVP.img。
+    let add_button = |scene: &mut Scene, assets: &mut Assets, name: &str, frames, pos| {
+        scene.add_control(
+            Control::new(
+                format!("{prefix}:{name}"),
+                pos,
+                P::Button(Button {
+                    path: IMG.into(),
+                    frames,
+                }),
+            )?,
+            assets,
+        )
+    };
+    let [x, y] = [80, 80];
+    scene.begin_modal();
+    layout::image(scene, assets, "pvp-invitation", IMG, 139, [x, y])?;
+    add_button(scene, assets, "close", [52, 53, 54, 52], [x + 128, y + 218])?;
+
+    let maximum = actors.len().saturating_sub(ROWS);
+    let first = first.min(maximum);
+    if maximum > 0 {
+        layout::vertical_scroll(
+            scene,
+            assets,
+            &format!("{prefix}:invite-scroll"),
+            [x + 6, y + 37, 296, 180],
+            maximum.try_into()?,
+            first,
+        )?;
+    }
+    for (row, &id) in actors.iter().skip(first).take(ROWS).enumerate() {
+        let Some(who) = characters.get(&id) else {
+            continue;
+        };
+        let top = y + 35 + row as i32 * 20;
+        party::PartyUi::face(
+            scene,
+            assets,
+            who,
+            &format!("pvp-invite-face-{id}"),
+            [x + 9, top + 1, 16, 16],
+            true,
+        )?;
+        let grade = i32::from(who.pvp_grade);
+        layout::additive_image(
+            scene,
+            assets,
+            &format!("pvp-invite-glow-{id}"),
+            "interface/pvp_ranksmallglow.img",
+            grade,
+            [x + 28, top],
+        )?;
+        layout::image(
+            scene,
+            assets,
+            &format!("pvp-invite-rank-{id}"),
+            "interface/pvp_ranksmall.img",
+            grade,
+            [x + 28, top],
+        )?;
+        let rank = assets.sprite("interface/pvp_ranksmall.img", grade)?;
+        let name_x = 61.max(28 + rank.trim[0] + rank.width as i32 + 3);
+        layout::text(
+            scene,
+            assets,
+            font,
+            &format!("pvp-invite-name-{id}"),
+            &who.name,
+            [x + name_x, top + 4, (166 - name_x).max(0), 13],
+            [255; 4],
+        )?;
+        let job = assets.job_title(who)?;
+        layout::text(
+            scene,
+            assets,
+            font,
+            &format!("pvp-invite-job-{id}"),
+            &job,
+            [x + 166, top + 4, 83, 13],
+            [133, 214, 202, 255],
+        )?;
+        let pos = [x + 249, top];
+        if sent.contains(&id) {
+            layout::image(scene, assets, &format!("pvp-invited-{id}"), IMG, 143, pos)?;
+        } else {
+            add_button(
+                scene,
+                assets,
+                &format!("invite-player:{id}"),
+                [140, 141, 142, 143],
+                pos,
+            )?;
+        }
+    }
+    Ok(())
 }

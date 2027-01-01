@@ -1,4 +1,4 @@
-//! 个人附魔。配方学习、扣料、熟练度和装备实例在同一个 SQLite 事务中提交。
+//! 个人附魔。配方学习、扣料、熟练度和装备实例在同一个 MySQL 事务中提交。
 use crate::{Session, Store};
 use anyhow::{Context, Result, ensure};
 use dnf_game::inventory::{EnchantPlan, destination};
@@ -67,7 +67,7 @@ impl Store {
             );
             tx.execute(
                 "INSERT INTO character_skills(character_id,skill_id,level) VALUES(?1,?2,?3)
-                ON CONFLICT(character_id,skill_id) DO UPDATE SET level=max(level,excluded.level)",
+                ON DUPLICATE KEY UPDATE level=GREATEST(level,VALUES(level))",
                 params![row.id, id, level],
             )?;
         }
@@ -167,8 +167,8 @@ impl Session {
                 let Some(item) = data.inventory.item(0, slot) else {
                     return Ok(denied);
                 };
-                if !eligible(item.id) || tx.execute(
-                    "INSERT OR IGNORE INTO character_expert_recipes(character_id,recipe) VALUES(?1,?2)",
+                if !eligible(item.id) || tx.insert_if_absent(
+                    "INSERT INTO character_expert_recipes(character_id,recipe) VALUES(?1,?2)",
                     params![id, item.id],
                 )? != 1 {
                     return Ok(denied);

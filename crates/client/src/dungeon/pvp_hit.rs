@@ -57,6 +57,7 @@ fn direct_projectiles(
     let mut clock = actor.runtime.damage.clock;
     for index in indices {
         if index >= actor.objects.instances.len() { break; }
+        actor.objects.instances[index].prepare_dual_character(actor.runtime.position(), &target.runtime, now)?;
         let queued = actor.objects.instances[index].pending_character_contact(id);
         if !queued && !actor.objects.instances[index].pending_gravity_contact(target.runtime.position()){continue;}
         let mut objects = std::mem::take(&mut actor.objects.instances);
@@ -299,7 +300,7 @@ impl DungeonScene {
             if outgoing_enemy {
                 if p.live(local.actor_id) && !local.player.runtime.hp.dead && !remote.player.runtime.hp.dead
                     && p.hittable(id,now) && let Some(first)=local.player.objects.instances.iter()
-                        .position(|o|o.pending_character_contact(peer)||o.pending_gravity_contact(remote.player.runtime.position())) {
+                        .position(|o|o.due_dual_target(now)==Some(peer) || o.pending_character_contact(peer)||o.pending_gravity_contact(remote.player.runtime.position())) {
                     direct_projectiles(&mut local.player,&mut remote.player,&local.rules,[teams[1],teams[0]],first..,
                         &mut member.last_hit,&mut member.last_stuck,&mut self.outgoing,&mut self.impacts, &mut attacks)?;
                 }

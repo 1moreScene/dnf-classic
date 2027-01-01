@@ -26,6 +26,8 @@ pub struct ActiveCharacter {
     pub(crate) projection: dnf_game::character::equipment_effects::StatusProjection,
     /// 42C69D 的升级标记。绑定目标等级，避免后续资料校正误用旧通知。
     pending_level_up: Option<u8>,
+    /// 46B87D..46B8A2 的存活标志。修理和损坏也重算属性，须保留最近一次出战状态。
+    pub(crate) creature_alive: bool,
 }
 impl ActiveCharacter {
     /// 56C585、B1BB24 登记角色后重建基础属性。待机、开战和远端角色共用同一入口。
@@ -46,6 +48,23 @@ impl ActiveCharacter {
             .context("missing PVP equalization")?;
         self.player
             .install_pvp_skills(archive, table, &self.bonuses.common.skills)?;
+        self.install_room_attributes(archive, character, details, outdated)
+    }
+
+    /// B29147 的参战者先切换模式 6 的技能与属性表，再按实际穿戴和职业重算。
+    pub(crate) fn install_war_room(
+        &mut self, archive: &dnf_pvf::Archive, character: &Character, details: &CharacterDetails,
+        outdated: bool, level: &dnf_pvf::town::dungeon::WarRoomLevel,
+    ) -> Result<()> {
+        self.player.install_war_room_skills(archive, level, &self.bonuses.common.skills)?;
+        self.install_room_attributes(archive, character, details, outdated)
+    }
+
+    /// 两种房间共用精通、装备、能力来源与初始生命的安装顺序。
+    fn install_room_attributes(
+        &mut self, archive: &dnf_pvf::Archive, character: &Character,
+        details: &CharacterDetails, outdated: bool,
+    ) -> Result<()> {
         self.bonuses.refresh_mastery(&mut self.player)?;
         self.bonuses
             .install_attacks(&mut self.player.runtime.resources);
@@ -81,8 +100,13 @@ impl ActiveCharacter {
                     .as_ref()
                     .context("missing PVP equalization")?,
             )
+        } else if self.player.skill_environment.modifier.mode == 6 {
+            self.player.war_room_attributes(doc, character.level.try_into()?, character.grow_type(),
+                (!outdated).then_some(details.stats.raw.as_slice()))
         } else {
-            CharacterAttributes::from_session(doc, character, details, outdated)
+            let mut attributes = CharacterAttributes::from_session(doc, character, details, outdated)?;
+            self.player.apply_dungeon_revision(&mut attributes)?;
+            Ok(attributes)
         }
     }
 
@@ -132,8 +156,10 @@ impl ActiveCharacter {
         let details = data
             .local_details()
             .context("local character details missing on town entry")?;
-        let mut active =
-            Self::from_assets(assets, character, details, data.stats_outdated, now_ms)?;
+        let mut active = Self::from_assets_with_creature(
+            assets, character, details, data.stats_outdated, now_ms,
+            data.active_creature().is_some_and(|record| record.alive()),
+        )?;
         active.sync_inventory(data)?;
         let info = data.skill_info.as_ref().context("missing SKILL_INFO")?;
         if details.skills.len() == info.skills.len()
@@ -166,11 +192,35 @@ impl ActiveCharacter {
         self.player
             .install_skills_with_equipment(archive, &levels, &self.bonuses.common.skills)?;
         self.player.runtime.skill_input.install_slots(info)?;
+        self.refresh_skill_status(archive, character, data.local_details(), data.stats_outdated, in_dungeon)
+    }
+
+    /// 在场队友没有本人的快捷栏。只更新技能表和被动来源，不重装武器、宠物或穿戴特效。
+    pub(crate) fn install_member_skills(
+        &mut self,
+        archive: &dnf_pvf::Archive,
+        character: &Character,
+        details: &CharacterDetails,
+    ) -> Result<()> {
+        ensure!(details.actor_id == self.actor_id, "member skill identity mismatch");
+        self.player.install_skills_with_equipment(archive, &details.skills, &self.bonuses.common.skills)?;
+        self.refresh_skill_status(archive, character, Some(details), false, true)
+    }
+
+    /// 428C40、428C4E 的被动重算共用现有角色和状态投影。副本内不触发升级补满。
+    fn refresh_skill_status(
+        &mut self,
+        archive: &dnf_pvf::Archive,
+        character: &Character,
+        details: Option<&CharacterDetails>,
+        outdated: bool,
+        in_dungeon: bool,
+    ) -> Result<()> {
         let mastery_changed = self.bonuses.refresh_mastery(&mut self.player)?;
         if mastery_changed {
             let (_, doc) = dnf_pvf::character::Document::for_job(archive, character.job)?;
-            let details = data.local_details().context("missing mastery details")?;
-            let mut attributes = self.base_attributes(&doc, character, details, data.stats_outdated)?;
+            let details = details.context("missing mastery details")?;
+            let mut attributes = self.base_attributes(&doc, character, details, outdated)?;
             self.bonuses.apply(&mut attributes)?;
             self.bonuses.install_attacks(&mut self.player.runtime.resources);
             self.player.runtime.sync_bullet_guard(self.attack_instances.guarding());
@@ -192,6 +242,19 @@ impl ActiveCharacter {
         stats_outdated: bool,
         now_ms: i32,
     ) -> Result<Self> {
+        let alive = assets.title_overrides.creature_alive(details);
+        Self::from_assets_with_creature(assets, character, details, stats_outdated, now_ms, alive)
+    }
+
+    /// 本人使用实例表，查看其他角色时读取 USERINFO0 的公开存活字节。
+    pub(crate) fn from_assets_with_creature(
+        assets: &mut crate::assets::Assets,
+        character: &Character,
+        details: &CharacterDetails,
+        stats_outdated: bool,
+        now_ms: i32,
+        creature_alive: bool,
+    ) -> Result<Self> {
         Self::load(
             assets.equipment()?,
             assets.equipment_rules()?,
@@ -200,6 +263,7 @@ impl ActiveCharacter {
             details,
             stats_outdated,
             now_ms,
+            creature_alive,
         )
     }
 
@@ -219,6 +283,7 @@ impl ActiveCharacter {
             details,
             false,
             now_ms,
+            false,
         )
     }
 
@@ -231,12 +296,15 @@ impl ActiveCharacter {
         details: &CharacterDetails,
         stats_outdated: bool,
         now_ms: i32,
+        creature_alive: bool,
     ) -> Result<Self> {
-        let bonuses =
-            equipment_rules.collect(archive, &catalog, character.job, &details.equipment)?;
+        let bonuses = equipment_rules.collect_with_creature(
+            archive, &catalog, character.job, &details.equipment, creature_alive,
+        )?;
         let mut result = Self {
             actor_id: details.actor_id,
             pending_level_up: None,
+            creature_alive,
             player: PlayerCharacter::load_job(
                 archive,
                 character.job,
@@ -312,6 +380,7 @@ impl ActiveCharacter {
         let (_, doc) = dnf_pvf::character::Document::for_job(archive, character.job)?;
         let details = data.local_details().context("missing character details")?;
         let mut attributes = CharacterAttributes::from_session(&doc, character, details, data.stats_outdated)?;
+        self.player.apply_dungeon_revision(&mut attributes)?;
         self.bonuses.apply(&mut attributes)?;
         self.projection.rebase(&mut attributes)?;
         self.player.runtime.attributes = attributes;
@@ -380,6 +449,19 @@ impl ActiveCharacter {
             weapon.map_or(&[], |p| p.custom_wav.as_slice()),
         )
     }
+    /// 先校验本次详情对应的出战宠物，再把所有属性一次性提交给角色。
+    pub(crate) fn install_session_details(
+        &mut self,
+        archive: &dnf_pvf::Archive,
+        character: &Character,
+        data: &PlayerData,
+        in_dungeon: bool,
+    ) -> Result<()> {
+        let details = data.local_details().context("missing local equipment")?;
+        self.creature_alive = data.active_creature().is_some_and(|record| record.alive());
+        self.install_details(archive, character, details, in_dungeon)
+    }
+
     /// USERINFO1 合并全部来源后统一提交属性；不重建执行器、恢复计时器或死亡标记。
     pub fn install_details(
         &mut self,
@@ -394,11 +476,12 @@ impl ActiveCharacter {
         );
         let (_, document) = dnf_pvf::character::Document::for_job(archive, character.job)?;
         let mut attributes = self.base_attributes(&document, character, details, false)?;
-        let mut bonuses = self.equipment_rules.collect(
+        let mut bonuses = self.equipment_rules.collect_with_creature(
             archive,
             &self.catalog,
             character.job,
             &details.equipment,
+            self.creature_alive,
         )?;
         bonuses.install_modifiers(&mut self.player.skill_environment.modifier);
         self.player.install_skills_with_equipment(

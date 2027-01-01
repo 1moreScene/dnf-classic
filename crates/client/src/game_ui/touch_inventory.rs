@@ -36,7 +36,10 @@ pub(super) fn heading(scene: &mut Scene, assets: &mut Assets, font: &mut Font, k
     let catalog = assets.equipped_catalog()?;
     let fields = catalog.item_info(&assets.pvf, item.id)?;
     let slot = catalog.0.get(&item.id).map(|e| e.slot);
-    let name = item_info::instance_name(assets, &fields, slot, item.attribute)?;
+    let name = match item_info::creature_text(assets, item.id, "name")? {
+        Some(name) => name,
+        None => item_info::instance_name(assets, &fields, slot, item.attribute)?,
+    };
     let color = item_info::name_color(&fields, slot).to_le_bytes();
     scene.touch_tile(assets, &format!("{key}:plate"), [x + 11, y + 11, 46, 46], false)?;
     item_inventory::item_icon(scene, assets, &format!("{key}:icon"), item.id, [x + 20, y + 20])?;
@@ -69,7 +72,7 @@ impl GameUi {
     /// 仓库、交易、商店等成对窗口继续使用原位置，避免横屏大面板盖住另一半业务窗口。
     pub(super) fn touch_bag_visible(&self, scene: &Scene) -> bool {
         scene.touch_controls && self.manager.visible().all(|w| matches!(w.kind,
-            WindowKind::Resident(0..=2) | WindowKind::Popup(36 | 40 | 43 | 92 | 155..=160)))
+            WindowKind::Resident(0..=2) | WindowKind::Popup(36 | 40 | 43 | 92 | 98 | 155..=160)))
     }
 
     /// 移动页签仍切换原来三个常驻窗口，保留各页独立的滚动位置。
@@ -120,7 +123,10 @@ impl GameUi {
             }
             _ => (inv.page, 1, 0, [9,41,73,137,105][inv.page], 0, 4, 9..19, "item"),
         };
-        let selected = inv.touch_selection.filter(|(g, _)| *g == generation).map(|(_, a)| a);
+        let selected = inv.touch_selection.filter(|(g, _)| *g == generation).map(|(_, a)| a)
+            .or_else(|| (page == 7 && inv.creature_page == 0)
+                .then(|| item_info::worn(&self.data, 19)).flatten()
+                .map(|pet| ItemAddress {space:3, slot:19, id:pet.id}));
         let mut selected_item = None;
         let mut first_item = None;
         let columns = if page < 5 {8} else {7};
@@ -214,26 +220,32 @@ impl GameUi {
     fn touch_detail(&self, scene:&mut Scene, assets:&mut Assets, font:&mut Font,
         rect:[i32;4], address:ItemAddress, item:&Item, town:bool, offset:usize) -> Result<()> {
         let [x,y,w,h] = rect;
-        heading(scene,assets,font,"inventory:detail",item,rect)?;
+        let (start, visible) = if address.space == 3 && address.slot == 19 {
+            super::creature_inventory::touch_preview(scene, assets, font, &self.data, rect)?;
+            (148, 8)
+        } else {
+            heading(scene,assets,font,"inventory:detail",item,rect)?;
+            (68, 13)
+        };
         let pages = scene.touch_item_pages(assets,font,address)?;
         let lines = pages.iter().map(|p| p.rows).sum::<i32>();
-        let max = (lines-13).max(0);
+        let max = (lines-visible).max(0);
         let offset = (offset as i32).min(max);
         let mut base = -offset;
         let mut n = 0;
         for page in pages {
             for (row,text,color,alignment) in page.entries() {
                 let line = base + row;
-                if !(0..13).contains(&line) {continue}
+                if !(0..visible).contains(&line) {continue}
                 layout::styled_text(scene, assets, font, &format!("inventory:detail:line:{n}"),text,
-                    [x+14, y+68+line*16],TextStyle {string_id:0,width:(w-40) as u16,
+                    [x+14, y+start+line*16],TextStyle {string_id:0,width:(w-40) as u16,
                         alignment,bold:false,outline:false,line_limit:1,rgba:color.to_le_bytes()})?;
                 n+=1;
             }
             base += page.rows;
         }
         if max>0 {
-            layout::vertical_scroll(scene,assets,"inventory:detail-scroll",[x+8,y+66,w-16,211],max as u32,offset as usize)?;
+            layout::vertical_scroll(scene,assets,"inventory:detail-scroll",[x+8,y+start-2,w-16,visible*16+3],max as u32,offset as usize)?;
         }
         if scene.cursor_action != CursorAction::Normal {return Ok(())}
         let catalog = assets.equipped_catalog()?;
@@ -246,8 +258,15 @@ impl GameUi {
         if address.space == 1 && town && avatar_sockets(&item.avatar_sockets)?.any(|s| s.mask!=0) {
             actions.push(("inventory:touch-inlay","镶嵌"));
         }
-        let allowed = town || equipment.is_some_and(|e| (9..=18).contains(&e.slot));
-        if equipment.is_some() && allowed {
+        let allowed = (town || equipment.is_some_and(|e| (9..=22).contains(&e.slot)))
+            && !(address.space == 7 && equipment.is_some_and(|e| e.slot == 19
+                && e.parameters.as_ref().and_then(|p| p.sub_type) != Some(0)));
+        if address.space == 7 && super::creature_inventory::usable(assets, &self.data, item.id, town)? {
+            if self.data.item_lock(7, address.slot).is_none()
+                && (equipment.is_some() || self.data.active_creature().is_some()) {
+                actions.push(("inventory:touch-use","使用"));
+            }
+        } else if equipment.is_some() && allowed {
             actions.push(("inventory:touch-use",if address.space==3 {"脱下"} else {"穿戴"}));
         } else if address.space==0 && catalog.1.stackables.get(&item.id).is_some_and(|s| {
             dnf_game::global::status::IsItemRecover(s) || s.consumable.is_some() || s.projectile.is_some() || s.booster.is_some() || s.lottery_window().is_some()

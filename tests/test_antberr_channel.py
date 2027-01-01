@@ -8,7 +8,7 @@ import unittest
 
 from reference_dungeon_exe import DungeonMachine, loading_data
 from reference_nudp_exe import OriginalNudp
-from test_career_dungeons import GATES, fields, script, source
+from test_career_dungeons import GATES, check_death, fields, script, source
 import test_hellparty_server as channel
 import test_party as party
 from test_town_presence import position
@@ -120,7 +120,7 @@ class AntberrChannel(unittest.TestCase):
                 killer = self.rescue(p, data, prop) if current == via else p.actor
                 for m in targets:
                     p.send(42, struct.pack('<HH25x', m[2], killer))
-                    self.assertEqual(struct.unpack_from('<H', self.notice(p, 38, (37,)))[0], m[2])
+                    check_death(self, p, m, self.notice(p, 38, (37,)))
                     if killer != p.actor:
                         credited = True
                         retired = killer

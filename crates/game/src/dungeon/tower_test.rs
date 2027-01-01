@@ -131,7 +131,7 @@ fn apc_tower_floors() -> Result<()> {
                 assert_eq!(battle.apcs.len(), expected);
                 for m in &battle.monsters {
                     assert_eq!(m.hp, m.max_hp());
-                    assert_eq!(battle.tower_level(m.identity()), i32::from(m.info.monster_level));
+                    assert_eq!(battle.registered_level(m.identity()), i32::from(m.info.monster_level));
                 }
                 for actor in &mut battle.apcs {
                     assert!(!actor.player.skill_environment.is_local_player());

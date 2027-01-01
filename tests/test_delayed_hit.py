@@ -98,6 +98,62 @@ class OriginalContact(NativeHeight):
 class DelayedHit(unittest.TestCase):
     """对照原分支和本机两席回放。"""
 
+    def test_original_remote_queue(self):
+        """非控制席不派发 13。执行 63DFE0，确认同刻到期的两项仍分两次摘链并安装下一份 ATK。"""
+        native = OriginalContact()
+        cpu = native.cpu
+        head, first, second = native.event, native.event + 0x100, native.event + 0x400
+        native.write(native.effect + 0x880, head, 2)
+        native.write(head, first, second)
+        native.write(first, second, head, native.manager, 50)
+        native.write(second, head, first, native.manager, 50)
+        # 只提供通用物件更新、控制权、对象时钟、节点析构及 ATK 写入的接口。
+        native.write(native.table + 0x1a4, native.stop + 0x200)
+        native.write(native.table + 0x88, native.stop + 0x220)
+        for address, code in [(0x4aae90, 'c3'), (0x4a8e70, '31c0 c3'), (0xbc3b90, '8b01 c3'),
+                              (0x5edfa0, 'c3'), (native.stop + 0x200, '8b442404 894108 c20400'),
+                              (native.stop + 0x220, 'c20800')]:
+            cpu.mem_write(address, bytes.fromhex(code))
+        for now, size, front in ((49, 2, first), (50, 1, second), (51, 0, head)):
+            native.write(native.effect + 0x80, now)
+            native.call(0x63dfe0, native.effect)
+            self.assertEqual(cpu.reg_read(UC_X86_REG_EIP), native.stop)
+            self.assertEqual(native.read(native.effect + 0x884), size)
+            self.assertEqual(native.read(head), front)
+            self.assertEqual(native.read(front + 4), head)
+            if size == 1:
+                self.assertEqual(native.read(native.effect + 8), second + 0x10)
+
+    def test_original_combo_callback(self):
+        """执行 78584E 的状态、子状态、武器和段数分支，在 780FC0 入口读取登记参数。"""
+        native = OriginalContact()
+        cpu = native.cpu
+        # 用测试对象提供数值容器和武器虚接口的返回值，保留原来的取址、比较与方向选择。
+        cpu.mem_write(0x402180, bytes.fromhex('8b01 c3'))
+        native.write(native.table + 0x644, native.stop + 0x300)
+        cpu.mem_write(native.stop + 0x300, bytes.fromhex('8b4104 c3'))
+        calls = []
+
+        def register(machine, address, size, user):
+            """读取交给延迟对象的时间和方向，本例不运行物件工厂。"""
+            stack = machine.reg_read(UC_X86_REG_ESP)
+            calls.append(struct.unpack('<2I', machine.mem_read(stack + 12, 8)))
+
+        cpu.hook_add(UC_HOOK_CODE, register, begin=0x780FC0, end=0x780FC0)
+        cpu.mem_write(0x780FC0, bytes.fromhex('c2 2c 00'))
+        for state, sub, weapon, index, expected in (
+            (8, 67, 5, 0, [(50, 1)]), (8, 67, 5, 1, [(50, 2)]), (8, 67, 5, 2, [(50, 1)]),
+            (8, -1, 5, 0, []), (8, 67, 1, 0, []), (32, 67, 5, 0, []),
+        ):
+            native.write(native.owner + 4, weapon)
+            native.write(native.owner + 0x1E20, state)
+            native.write(native.owner + 0x333C, sub)
+            native.write(native.owner + 0x20DC, index)
+            cpu.reg_write(UC_X86_REG_ESI, native.owner)
+            calls.clear()
+            native.run_range(0x78584E, 0x7858B8)
+            self.assertEqual(calls, expected, (state, sub, weapon, index))
+
     def test_original_lightning(self):
         """创建 XYZ 保持原点，只有接触框副本加上三轴偏移，尺寸不变。"""
         created, contact = OriginalContact().lightning()

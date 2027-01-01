@@ -12,7 +12,7 @@ use dnf_protocol::peer::{HitPacket, HpDamagePacket};
 
 /// 只在单次分派内使用下标。发包和回送之间可能换房、换主和销毁对象，必须重新解析。
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Actor {
+pub(super) enum Actor {
     Local,
     Peer(usize),
     Apc(usize),
@@ -41,7 +41,7 @@ pub(super) fn accept_area_hit(
 
 impl DungeonScene {
     /// 角色和 APC 都有角色组合身份，不能直接用发包者编号代替受体或施放者。
-    fn dispatch_actors(&self) -> impl Iterator<Item = Actor> {
+    pub(super) fn dispatch_actors(&self) -> impl Iterator<Item = Actor> + use<> {
         std::iter::once(Actor::Local)
             .chain((0..self.others.len()).map(Actor::Peer))
             .chain((0..self.combat.battle.apcs.len()).map(Actor::Apc))
@@ -61,7 +61,7 @@ impl DungeonScene {
     }
 
     /// 本机派发按实际实例引用查找，收到网络包后按该房间内已创建的组合身份查找。
-    fn dispatch_source(
+    pub(super) fn dispatch_source(
         &self,
         local: &ActiveCharacter,
         matches: impl Fn(&PassiveObject) -> bool,

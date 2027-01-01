@@ -10,11 +10,15 @@ pub mod avatar;
 pub mod channel;
 mod channel_rtt;
 pub mod chat;
+pub mod creature;
 pub mod dungeon;
 pub mod enchant;
 pub mod inventory;
 pub mod commerce;
 pub mod mail;
+pub mod auction;
+pub mod exchange;
+pub mod private_store;
 pub mod npc;
 pub mod production;
 pub mod upgrade;
@@ -31,6 +35,9 @@ pub mod player;
 pub mod pvp;
 pub mod warroom;
 pub mod guild;
+pub mod blacklist;
+pub mod friends;
+pub mod mentor;
 pub mod disjoint;
 pub mod quest;
 pub mod skill;
@@ -171,6 +178,18 @@ impl<'a> Reader<'a> {
         ensure!(length <= maximum, "wire string exceeds limit");
         decode_text(self.take(length)?)
     }
+    /// 邮件正文与店名按 GBK 计长，保留原来的换行等字符，禁止内嵌终止符。
+    pub fn gbk_text(&mut self, maximum: usize) -> Result<String> {
+        let length = self.u32()? as usize;
+        ensure!(length <= maximum, "wire string exceeds limit");
+        decode_gbk(self.take(length)?)
+    }
+    /// 角色名等字段不允许控制字符。部分 GBK 串也是合法 UTF-8，不能据此改换字符集。
+    pub fn gbk_string(&mut self, maximum: usize) -> Result<String> {
+        let text = self.gbk_text(maximum)?;
+        ensure!(!text.chars().any(char::is_control), "invalid client text");
+        Ok(text)
+    }
     /// 验证包体恰好消耗完毕。
     pub fn finish(&self) -> Result<()> {
         ensure!(self.at == self.body.len(), "packet trailing bytes");
@@ -196,6 +215,12 @@ pub fn decode_text(raw: &[u8]) -> Result<String> {
     if let Ok(text) = std::str::from_utf8(raw) {
         return Ok(text.into());
     }
+    decode_gbk(raw)
+}
+
+/// 按中文代码页解析已单独核对长度的原始字段，不根据字节的 UTF-8 合法性猜测编码。
+pub fn decode_gbk(raw: &[u8]) -> Result<String> {
+    ensure!(!raw.contains(&0), "NUL in wire string");
     Ok(encoding_rs::GBK
         .decode_without_bom_handling_and_without_replacement(raw)
         .context("invalid client text")?
@@ -441,7 +466,7 @@ pub fn parse_roster(body: &[u8]) -> Result<Vec<Character>> {
             usize::from(slot) < MAX_CHARACTERS && !result.iter().any(|c| c.slot == slot),
             "invalid roster slot"
         );
-        let name = r.string(29)?;
+        let name = r.gbk_string(29)?;
         let job = r.u8()?;
         ensure!(job < PLAYABLE_JOB_COUNT, "invalid roster job");
         let growth = r.u8()?;
@@ -500,6 +525,21 @@ pub fn default_appearance(job: u8) -> Result<Vec<Appearance>> {
 }
 
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(5);
+
+#[cfg(all(debug_assertions, not(feature = "packaged")))]
+static REPLAY_WAIT: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
+
+/// 仅开发版离屏回放在启动网络线程前设置。服务端及普通窗口不启用测试等待时间。
+#[cfg(all(debug_assertions, not(feature = "packaged")))]
+pub fn set_replay_wait(timeout: Duration) {
+    let _ = REPLAY_WAIT.set(timeout);
+}
+
+/// 保留每次请求的绝对截止时间，离屏事件与网络响应共用测试脚本指定的等待下限。
+#[cfg(all(debug_assertions, not(feature = "packaged")))]
+pub fn replay_wait(timeout: Duration) -> Duration {
+    REPLAY_WAIT.get().copied().unwrap_or_default().max(timeout)
+}
 
 /// 只有登录和注册命令应答需要等待服务端校验凭据，同号通知仍用普通时限。
 fn response_timeout(kind: u8, opcode: u16) -> Duration {
@@ -684,12 +724,16 @@ impl Client {
             self.player_data.receive(frame.opcode, &frame.body)?;
             self.notifications.push_back(frame.clone());
         } else if frame.kind == 1
-            && (pvp::Command::handles(frame.opcode) || matches!(frame.opcode,guild::CALL_GUILD_MEMBERS|guild::CALL_GUILD_MEMBERS_NEXT|guild::CALL_GUILD_ALL_MEMBERS|guild::CALL_GUILD_ALL_MEMBERS_NEXT) && frame.body.first()==Some(&1)
+            && (frame.opcode == guild::power::REVIVAL_ASSAULT_PLAYER || friends::is_notice(frame) || mentor::is_reply(frame) || exchange::is_notice(frame) || private_store::is_notice(frame) || matches!(frame.opcode, 93..=95) || pvp::Command::handles(frame.opcode) || matches!(frame.opcode,guild::CALL_GUILD_MEMBERS|guild::CALL_GUILD_MEMBERS_NEXT|guild::CALL_GUILD_ALL_MEMBERS|guild::CALL_GUILD_ALL_MEMBERS_NEXT) && frame.body.first()==Some(&1)
                 || (cfg!(debug_assertions)
                     && (matches!(frame.opcode, quest::FINISH_QUEST | quest::SET_QUEST_TRIGGER)
                         || (frame.opcode == SELECT && self.player_data.actor_id.is_some()))
                     && frame.body.first() == Some(&1))
-                || matches!(frame.opcode, dungeon::SCORE_SCROLL_STATE | dungeon::CARD_SELECT_RIGHT_STATE | dungeon::SELECT_CARD | dungeon::EPLP_COMMAND | dungeon::MOVE_MAP)
+                // 169 与换房一样由战斗队列异步发送。成功和拒绝都要交还本层，解除阶段等待。
+                // 32 广播只确定目标生死。44 还要单独交给付款席解除等待和累计个人次数。
+                || matches!(frame.opcode, dungeon::USE_COIN | dungeon::SCORE_SCROLL_STATE | dungeon::CARD_SELECT_RIGHT_STATE
+                    | dungeon::SELECT_CARD | dungeon::EPLP_COMMAND | dungeon::MOVE_MAP
+                    | dungeon::DEATHTOWER_STAGE_COMMAND)
                 || (frame.opcode == town::START_GAME
                     && matches!(frame.body.as_slice(), [0, 0x16, 0..=3])))
         {
@@ -753,6 +797,8 @@ impl Client {
         timeout: Duration,
         mut matches: impl FnMut(&Frame) -> Result<bool>,
     ) -> Result<Frame> {
+        #[cfg(all(debug_assertions, not(feature = "packaged")))]
+        let timeout = replay_wait(timeout);
         let deadline = std::time::Instant::now() + timeout;
         for _ in 0..1024 {
             let remaining = deadline.saturating_duration_since(std::time::Instant::now());
@@ -774,7 +820,7 @@ impl Client {
             // 命令 35、36 的同步答复由 quest 返回。只有未匹配的主动推送才交给 GM 通知路径。
             // 通知 21 等即使是本次等待目标也要更新角色资料并交给界面。
             if !(matched && frame.kind == 1
-                && matches!(frame.opcode, quest::SET_QUEST_TRIGGER | quest::FINISH_QUEST))
+                && (friends::is_notice(&frame) || exchange::is_notice(&frame) || private_store::is_notice(&frame) || matches!(frame.opcode, quest::SET_QUEST_TRIGGER | quest::FINISH_QUEST)))
             {
                 self.receive_notification(&frame)?;
             }

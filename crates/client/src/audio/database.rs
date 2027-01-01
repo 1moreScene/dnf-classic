@@ -43,6 +43,7 @@ pub(super) enum Kind {
 pub(super) enum Pcm {
     Unsigned8(Bytes),
     Unsigned8HalfRate(Bytes),
+    Stereo8(Bytes),
     Signed16(Bytes),
     Stereo16(Bytes),
 }
@@ -57,6 +58,7 @@ impl Pcm {
                 .iter()
                 .position(|&s| s != 128)
                 .map(|i| (i * 2).saturating_sub(1)),
+            Self::Stereo8(data) => data.chunks_exact(2).position(|s| s != [128; 2]),
             Self::Stereo16(data) => data.chunks_exact(4).position(|s| s != [0; 4]),
             Self::Signed16(data) => data.chunks_exact(2).position(|s| s != [0, 0]),
         }
@@ -68,39 +70,40 @@ impl Pcm {
         match self {
             Self::Unsigned8(data) => data.len(),
             Self::Unsigned8HalfRate(data) => data.len() * 2,
-            Self::Signed16(data) => data.len() / 2,
+            Self::Stereo8(data) | Self::Signed16(data) => data.len() / 2,
             Self::Stereo16(data) => data.len() / 4,
         }
     }
 
     /// 立体声音效保留原左右声道。单声道共用同一采样再交给既有声像与空间衰减。
     pub fn stereo_frame(&self, i: usize) -> [f32; 2] {
-        if let Self::Stereo16(data) = self {
-            std::array::from_fn(|ch| {
-                let pos = 4*i + 2*ch;
-                f32::from(i16::from_le_bytes([data[pos], data[pos+1]])) / 32768.
-            })
-        } else {
-            [self.sample(i); 2]
-        }
-    }
-
-    /// PCM8 以 128 为静音，PCM16 为小端有符号数，保留低八位。
-    pub fn sample(&self, i: usize) -> f32 {
         match self {
-            Self::Unsigned8(data) => (f32::from(data[i]) - 128.) / 128.,
+            Self::Stereo8(data) => {
+                [data[2 * i], data[2 * i + 1]].map(|n| (f32::from(n) - 128.) / 128.)
+            }
+            Self::Stereo16(data) => std::array::from_fn(|ch| {
+                let pos = 4 * i + 2 * ch;
+                f32::from(i16::from_le_bytes([data[pos], data[pos + 1]])) / 32768.
+            }),
+            Self::Unsigned8(data) => [(f32::from(data[i]) - 128.) / 128.; 2],
             Self::Unsigned8HalfRate(data) => {
                 // 22050 → 44100 Hz：偶数帧取原值，奇数帧线性插值，末尾保持最后一个采样。
                 let index = i / 2;
                 let a = f32::from(data[index]);
                 let b = f32::from(data[(index + i % 2).min(data.len() - 1)]);
-                ((a + b) * 0.5 - 128.) / 128.
+                [((a + b) * 0.5 - 128.) / 128.; 2]
             }
-            Self::Stereo16(_) => { let [l,r] = self.stereo_frame(i); (l + r) * 0.5 }
             Self::Signed16(data) => {
-                f32::from(i16::from_le_bytes([data[2 * i], data[2 * i + 1]])) / 32768.
+                [f32::from(i16::from_le_bytes([data[2 * i], data[2 * i + 1]])) / 32768.; 2]
             }
         }
+    }
+
+    /// 离线单声道断言使用两路均值，实际播放始终保留左右声道。
+    #[cfg(test)]
+    pub fn sample(&self, i: usize) -> f32 {
+        let [left, right] = self.stereo_frame(i);
+        (left + right) * 0.5
     }
 }
 
@@ -150,19 +153,26 @@ fn wave_from(raw: &[u8], keep: impl FnOnce(&[u8]) -> Bytes) -> Result<Pcm> {
         pos = end.saturating_add(len % 2);
     }
     let fmt = format.context("WAV fmt missing")?;
-    ensure!(fmt.len() >= 16 && fmt[..4] == [1, 0, 1, 0], "expected mono PCM");
+    ensure!(fmt.len() >= 16 && fmt[..2] == [1, 0], "expected PCM WAV");
+    let channels = u16::from_le_bytes(fmt[2..4].try_into()?);
     let rate = u32::from_le_bytes(fmt[4..8].try_into()?);
+    let align = u16::from_le_bytes(fmt[12..14].try_into()?);
+    let bits = u16::from_le_bytes(fmt[14..16].try_into()?);
     let pcm = pcm.filter(|p| !p.is_empty()).context("empty WAV")?;
-    match (rate, &fmt[12..16]) {
-        (super::RATE, [1, 0, 8, 0]) => Ok(Pcm::Unsigned8(keep(pcm))),
-        (rate, [1, 0, 8, 0]) if rate == super::RATE / 2 => {
+    // 双声道 PCM8 和单声道 PCM16 的块大小都为两字节，须同时检查声道数与位深。
+    ensure!(
+        align != 0 && pcm.len().is_multiple_of(usize::from(align)),
+        "partial WAV frame or invalid block alignment {align}"
+    );
+    match (rate, channels, bits, align) {
+        (super::RATE, 1, 8, 1) => Ok(Pcm::Unsigned8(keep(pcm))),
+        (super::RATE, 2, 8, 2) => Ok(Pcm::Stereo8(keep(pcm))),
+        (rate, 1, 8, 1) if rate == super::RATE / 2 => {
             pcm.len().checked_mul(2).context("WAV frame count overflow")?;
             Ok(Pcm::Unsigned8HalfRate(keep(pcm)))
         }
-        (super::RATE, [2, 0, 16, 0]) if pcm.len().is_multiple_of(2) => {
-            Ok(Pcm::Signed16(keep(pcm)))
-        }
-        _ => bail!("unsupported PCM format or partial sample at {rate} Hz"),
+        (super::RATE, 1, 16, 2) => Ok(Pcm::Signed16(keep(pcm))),
+        _ => bail!("unsupported PCM: {rate} Hz, {channels} channels, {bits} bits, alignment {align}"),
     }
 }
 
@@ -218,6 +228,7 @@ pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
         "tombstone-audio.json",
         "default-weapon-audio.json",
         "equipment-weapon-audio.json",
+        "emoticon-audio.json",
         "initial-skill-audio.json",
         "common-skill-audio.json",
         "swordman-skill-audio.json",
@@ -261,6 +272,10 @@ pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
         "dungeon-entry-audio.json",
         "monster-hit-audio.json",
         "monster-action-audio.json",
+        "monster-apc-audio.json",
+        "creature-audio.json",
+        "creature-skill-audio.json",
+        "creature-attack-audio.json",
         "bloodhell-audio.json",
         "naias-audio.json",
         "noirpera-audio.json",
@@ -288,6 +303,7 @@ pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
         "upgrade-audio.json",
         "quickslot-audio.json",
         "party-audio.json",
+        "exchange-audio.json",
         "channel-audio.json",
         "pvp-audio.json",
         "pvp-objects-audio.json",

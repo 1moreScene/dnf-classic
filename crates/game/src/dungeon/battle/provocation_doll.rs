@@ -70,7 +70,7 @@ impl Configuration {
             || self.targets[4] && IsInCategory(&target.display().categories, 18)
     }
 }
-struct Provoked {source:Key,layers:AttachedLayers,order:Option<u64>}
+struct Provoked {pet:Option<([i32;3],i32)>,source:Key,layers:AttachedLayers,order:Option<u64>}
 
 /// 5D8A61 先存单精度再除以44ABC0目标倍率，整数截断后传入CNChangeStatus的浮点参数。
 pub(super) fn defense_change(defense:i32,scale:f32)->ChangeStatus {
@@ -227,7 +227,7 @@ impl Monster {
             }
             Motion::advance_layers(&mut self.doll.overlay, now)?;
         }
-        if let Some(p)=&self.doll.provoked && p.order.is_some_and(|order|!self.has_timed_change(order,now)) {
+        if let Some(p)=&self.doll.provoked && (p.order.is_some_and(|order|!self.has_timed_change(order,now)) || p.pet.is_some_and(|(_,end)| now.wrapping_sub(end)>=0)) {
             self.apply_provocation(p.source,None,false,now)?;
         }
         if let Some(p)=&mut self.doll.provoked {Motion::advance_layers(&mut p.layers,now)?;}
@@ -245,11 +245,25 @@ impl Monster {
             if let Some((path,clip))=graphic {
                 let g=Graphic{path,clip};layers.push(g.start(now,1.,[0,-self.hit_height()-30],false)?);
             }
-            self.doll.provoked=Some(Provoked{source,layers,order:None});
+            self.doll.provoked=Some(Provoked{pet:None,source,layers,order:None});
         } else if self.doll.provoked.as_ref().is_some_and(|p|p.source==source) {
             self.sight=Some(1);self.doll.provoked=None;
         }
         Ok(())
+    }
+
+    /// 891989 → 5C34C7。宠物演奏时静止，目标使用宠物的 81h 身份和现场坐标。
+    pub(super) fn creature_provoke(&mut self,id:[u16;2],at:[i32;3],now:i32,duration:i32)->Result<()> {
+        self.apply_provocation(Key::Character(id),None,true,now)?;
+        if let Some(p)=&mut self.doll.provoked {p.pet=Some((at,now.wrapping_add(duration)));}
+        Ok(())
+    }
+
+    /// 只有当前强制目标仍为同一个宠物时才能取其坐标。更换挑衅来源后不会沿用。
+    pub(super) fn creature_focus(&self)->Option<([u16;2],[i32;3])> {
+        let p=self.doll.provoked.as_ref()?;
+        let Key::Character(id)=p.source else{return None};
+        (self.control.target==Some(p.source)).then_some((id,p.pet?.0))
     }
 
     /// 5CD2E0 的怪物分支与人偶共用强制目标，角色施放的期限由附加对象决定。

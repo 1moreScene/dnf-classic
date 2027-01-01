@@ -65,7 +65,12 @@ impl Monster {
         if previous == SHOUT {
             call.pending = !matches!(self.state, State::Knockback(_));
         }
-        if self.state == SHOUT {
+        if self.state == LOOGER_WARNING {
+            // 86552F 只响应真实的状态 23，不能把状态 21 的呼唤当作该请求。
+            call.start = now;
+            self.walking_velocity = [0.; 2];
+            self.request_speech(24, Some(6), false);
+        } else if self.state == SHOUT {
             call.start = now;
             self.walking_velocity = [0.; 2];
             self.request_speech(24, Some(2), false);
@@ -80,9 +85,10 @@ impl Monster {
         basis: i32,
         now: i32,
     ) -> Result<()> {
-        let duration = self.data.looger.as_ref().unwrap().cast_time;
+        let data = self.data.looger.as_ref().unwrap();
+        let duration = if self.state == LOOGER_WARNING { data.warning_time } else { data.cast_time };
         if party.controller
-            && self.state == SHOUT
+            && matches!(self.state, SHOUT | LOOGER_WARNING)
             && now.wrapping_sub(self.bones.as_ref().unwrap().call.start) > duration
         {
             self.switch(State::Waiting, now)?;

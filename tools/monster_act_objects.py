@@ -9,6 +9,16 @@ from town_area_resources import Archive, ROOT, load_sources, parse, sha
 from verify_client_resources import DUNGEON_IMAGES
 
 
+def zepplin_sources(objects):
+    """836490、836540 发射弹体，604FA0、6CB520 和 8376E0 在退场时消费另外的动画及粒子。"""
+    yield from (objects[n] for n in (30018, 30019, 30020))
+    for name in ('bullet', 'bomb', 'zepplindestroyfly', 'zepplindestroydrop',
+                 'zepplinexdestroyfly', 'zepplinexdestroydrop'):
+        yield f'monster/zepplin/particle/{name}.ptl'
+    for name in ('bulletblast', 'bulletsmoke', 'bulletsmoker', 'bulletsmokel'):
+        yield f'passiveobject/monster/zepplin/ani/{name}.ani'
+
+
 def dependencies(pvf, sources=()):
     """从来源 MOB 递归追踪所有动作、换招、物件附层和召唤。"""
     objects = registry(pvf, 'passiveobject')
@@ -110,6 +120,7 @@ def dependencies(pvf, sources=()):
     todo.extend(objects[n] for n in (8566, 8567, 8573))
     # 837B58 投出 30004，眼球及其派生爆炸的主体、附层和命中资料由两个 OBJ 分别声明。
     todo.extend(objects[n] for n in (30004, 30005))
+    todo.extend(zepplin_sources(objects))
     # 地图外的召唤物、原生类、无攻击表的对象也必须按自身声明追踪。
     todo.extend(sorted(set(monsters.values())))
     todo.extend(sorted(set(sources)))

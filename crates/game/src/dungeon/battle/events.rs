@@ -28,6 +28,9 @@ impl Combo {
 
 #[derive(Default)]
 pub(super) struct Events {
+    /// 5471F4、5473DE 的 +2D0 和 +48C 与基类 +2430 的重选时钟相互独立。
+    pub(super) target: Option<crate::action::Key>,
+    pub(super) target_locked: bool,
     pub(super) intelligence: ai::Intelligence,
     pub scene: Arc<[(Option<[u16; 2]>, Actor)]>,
     pub members: usize,

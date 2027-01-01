@@ -10,6 +10,13 @@ use std::{
 };
 
 pub const HELP: &str = "--console 启用本地频道命令，每行一条
+  power approve <公会名称>
+  power ban <角色名>
+  power unban <角色名>
+  power schedule <频道> <开始 Unix 秒> <结束 Unix 秒>
+  power start <频道> <持续分钟>
+  power stop <频道>
+  power status <频道>
   exp <城镇在线角色名> <经验增量>
   enchanter <离线角色名>
   expert <副职业编号> <离线角色名>
@@ -30,6 +37,9 @@ fn split(input: &str) -> Result<(&str, &str)> {
 /// 解析本地管理参数，在线状态、队伍关系和消息编码均交由正式频道处理。
 fn send(shared: &Shared, line: &str) -> Result<String> {
     let (command, rest) = split(line)?;
+    if command == "power" {
+        return crate::party::power_war::console(shared, rest.trim());
+    }
     if matches!(command, "enchanter" | "expert") {
         let store = shared
             .lane(crate::channel::OPEN[0])
@@ -43,12 +53,9 @@ fn send(shared: &Shared, line: &str) -> Result<String> {
             (1, rest)
         };
         // 离线角色没有所属在线频道，只借用一次规则和连接池。
-        if shared.pool.is_some() {
-            let worker = store.detached()?;
-            drop(store);
-            return worker.grant_expert(name.trim_end(), job);
-        }
-        return store.grant_expert(name.trim_end(), job);
+        let worker = store.detached();
+        drop(store);
+        return worker.grant_expert(name.trim_end(), job);
     }
     if command == "exp" {
         let (name, amount) = split(rest)?;

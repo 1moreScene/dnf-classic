@@ -4,10 +4,22 @@ import re
 from town_area_resources import Archive, ROOT, load_sources, parse, build, sha
 from audio_resources import build as build_audio
 from cash_shop_language import produce as cash_language
+from dungeon_resources import collect_maps
+
+
+def cash_previews(client, output):
+    """将商城礼包的原版附窗、STK 预览和 Citris 预览图合并重封，保留各条目的原包名。"""
+    images = {f'sprite/interface/cashshop/{name}.img' for name in (
+        'choosukavatar', '2008childrensdayeventavatar', '2008_choosuk_avatar',
+        '2008_christmas_avatar', '2009_newyear_avatar', '2009_wedding_avatar',
+        'citris_pkg_preview',
+    )}
+    collect_maps(client, output, images, [], package_name='cash_preview',
+                 manifest_name='cash-shop-preview.json')
 
 
 def cash_resources(client, output):
-    """只重建商城界面、商品角标及本版中文词条，不改动其他场景清单。"""
+    """只重建商城界面、礼包预览、商品角标及本版中文词条，不改动其他场景清单。"""
     build(client, output, {'sprite/interface/cashshop/newcashshop.img'},
           'cash-shop-resources.json', [], prefix='cash_shop')
     build(client, output, {'sprite/interface/cashshop/cs_eventtag.img'},
@@ -16,6 +28,7 @@ def cash_resources(client, output):
           'cash-shop-digit.json', [], prefix='cash_digit')
     build(client, output, {'sprite/interface/cashshop/cashshopimg.img'},
           'cash-shop-level.json', [], prefix='cash_level')
+    cash_previews(client, output)
     cash_language(client, output)
 
 

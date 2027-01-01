@@ -1,84 +1,35 @@
-"""从 SQLite 3 版存档的一致快照建立新库。拒绝覆盖、合并或删除已有库。"""
+"""创建空白 MySQL 角色库，并为已有 MySQL 角色库提供增量升级。"""
 import argparse
-from collections import Counter
-from datetime import datetime
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import re
-import sqlite3
-
-from contextlib import closing, contextmanager
 import secrets
 import tempfile
 
-from mysql_local import ADMIN, CONFIG, ROOT, connect, restrict_access, running
+from mysql_local import ADMIN, CONFIG, ROOT, connect, running
 
 DDL = (ROOT / "crates/server/mysql.sql").read_text(encoding="utf-8")
-TABLES = re.findall(r"^CREATE TABLE (\w+)", DDL, re.M)
-ROW_IDS = {"character_quests", "character_items", "character_pending_returns"}
-
-
-def snapshot(path):
-    """用备份 API 同时读取 WAL，避免只复制主文件漏掉已提交数据。"""
-    folder = ROOT / "runtime/backups"
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    prefix = f"before-mysql-{datetime.now():%Y%m%d-%H%M%S-%f}-"
-    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as source:
-        # 先独占创建并收紧空文件权限，之后才写入账号和角色数据。
-        with tempfile.NamedTemporaryFile(dir=folder, prefix=prefix, suffix=".sqlite", delete=False) as output:
-            backup = Path(output.name)
-        restrict_access(backup)
-        with closing(sqlite3.connect(backup)) as copy:
-            source.backup(copy)
-    print("SQLite backup", backup, flush=True)
-    return backup
-
-
-def check_source(db):
-    """只迁移已完成项目升级的存档，未知表和损坏记录都中止。"""
-    if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)] or db.execute(
-            "PRAGMA foreign_key_check").fetchone():
-        raise ValueError("SQLite 完整性检查失败")
-    if db.execute("SELECT version FROM schema_version").fetchall() != [(3,)]:
-        raise ValueError("请先用旧版服务端升级存档到版本 3")
-    names = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    missing = set(TABLES) - names - {"gm_repeat_rewards", "character_entry_usage"}
-    extra = names - set(TABLES) - {"sqlite_sequence"}
-    if missing or extra:
-        raise ValueError(f"缺少表 {missing} 或出现未知表 {extra}")
-    return names
-
-
-def transfer(source, cur, *, verify_only=False):
-    """按外键顺序整批入库，提交前逐字段比对，包括重复行、空值、顺序键和 BLOB。"""
-    names = check_source(source)
-    counts = {}
-    for table in TABLES:
-        cur.execute(f"SELECT * FROM {table} LIMIT 0")
-        columns = [v[0] for v in cur.description]
-        ordinary_accounts = False
-        if table in names:
-            original = [v[1] for v in source.execute(f"PRAGMA table_info({table})")]
-            if table == "accounts" and "gm_enabled" not in original:
-                ordinary_accounts = True
-                original.append("gm_enabled")
-            if set(original) != set(columns):
-                raise ValueError(f"{table} 字段不一致 {set(original) ^ set(columns)}")
-        if table in ROW_IDS:
-            columns.append("rowid")
-        fields = ",".join(f"\x60{c}\x60" for c in columns)
-        query = f"SELECT {fields} FROM {table}"
-        read = query.replace("`gm_enabled`", "0 AS `gm_enabled`") if ordinary_accounts else query
-        rows = source.execute(read).fetchall() if table in names else []
-        if rows and not verify_only:
-            values = ",".join(["%s"] * len(columns))
-            cur.executemany(f"INSERT INTO {table} ({fields}) VALUES ({values})", rows)
-        cur.execute(query)
-        if Counter(rows) != Counter(cur.fetchall()):
-            raise ValueError(f"{table} 校验失败")
-        counts[table] = len(rows)
-    print(json.dumps(counts), flush=True)
-    print(f"Verified {len(counts)} tables, {sum(counts.values())} rows")
+TRADE_TABLES = {"auction_escrow": "seller", "auction_mail": "mail_id", "private_store_items": "character_id"}
+# 版本 3 后增补的地下城表，新库与旧库使用同一份建表定义。
+DUNGEON_TABLES = ("character_entry_usage", "tower_records", "tower_reward_runs", "character_daily_items")
+# 按主表、子表顺序复用新库的建表语句，兼容只升级了其中一部分的角色库。
+GUILD_TABLES = {"character_presence": "character_id", "guild_storage": "guild_id",
+                "guild_storage_items": "slot", "guild_storage_log": "revision",
+                "power_war_rounds": "channel", "power_war_members": "character_id",
+                "power_war_hp": "hp_percent",
+                "power_war_ranking": "channel", "power_war_messages": "place",
+                "power_war_bonus": "channel",
+                "character_power": "character_id", "power_war_guild_ranks": "guild_id",
+                "power_war_ghosts": "revive_at", "character_power_status": "points_day"}
+# 好友和黑名单相互解除，复用 blacklist_upgrade.sql 以便已存在黑名单的旧库也能补齐好友表。
+BLACKLIST_TABLES = {"account_blacklist": "account_id", "character_blacklist_reputation": "character_id",
+                    "character_friends": "character_id"}
+# 师徒贡献关联已建立的师徒关系，补表时先建立关系表再建立贡献表。
+MENTOR_TABLES = {"mentor_activity": "character_id", "mentor_relations": "student_id",
+                 "mentor_contributions": "student_id", "mentor_daily_fatigue": "character_id",
+                 "mentor_account_fatigue": "account_id"}
+GUILD_COLUMNS = {"joined_at": "BIGINT NOT NULL DEFAULT 0", "memo": "VARCHAR(20) NOT NULL DEFAULT ''"}
 
 
 def expand_character_slots(admin, config):
@@ -109,83 +60,71 @@ def expand_character_slots(admin, config):
                     "ADD CONSTRAINT characters_slot_capacity CHECK(slot_index BETWEEN 0 AND 19)")
 
 
-def ensure_dimension_schema(admin, config):
-    """只给已登记的同一台版本 3 MySQL 补加异界表和默认普通权限，不重写历史记录。"""
+def ensure_dungeon_schema(admin, config):
+    """只给已登记的版本 3 角色库补加交易、副本、每日补发、宠物、账号权限、公会、势力战、好友、黑名单与师徒字段或表。"""
     with connect(config) as db, db.cursor() as cur:
         cur.execute("SELECT @@server_uuid,DATABASE(),version FROM schema_version")
         server, name, version = cur.fetchone()
         if version != 3 or cur.fetchone() is not None:
             raise ValueError("项目角色库版本不匹配")
         cur.execute("SELECT table_name,column_name FROM information_schema.columns "
-                    "WHERE table_schema=DATABASE() AND table_name IN ('accounts','character_entry_usage')")
+                    "WHERE table_schema=DATABASE() AND table_name IN %s", (("accounts", "character_creatures", "creature_feed_effects", "guilds", "guild_members", *BLACKLIST_TABLES, *DUNGEON_TABLES, *TRADE_TABLES, *GUILD_TABLES, *MENTOR_TABLES),))
         columns = set(cur.fetchall())
     if ("accounts", "account_id") not in columns:
         raise ValueError("缺少账号表，未修改存档")
     account = ("accounts", "gm_enabled") not in columns
-    usage = ("character_entry_usage", "character_id") not in columns
-    if not account and not usage:
+    missing = [table for table in DUNGEON_TABLES if (table, "character_id") not in columns]
+    missing.extend(table for table, key in (TRADE_TABLES | GUILD_TABLES | MENTOR_TABLES).items() if (table, key) not in columns)
+    if ("character_creatures", "creature_uid") not in columns:
+        raise ValueError("缺少宠物实例表，未修改存档")
+    nickname = ("character_creatures", "name") not in columns
+    if ("creature_feed_effects", "creature_uid") not in columns:
+        missing.append("creature_feed_effects")
+    guild = [field for field in GUILD_COLUMNS if ("guild_members", field) not in columns]
+    old_guild = ("guilds", "address") in columns
+    blacklist = any((table, key) not in columns for table, key in BLACKLIST_TABLES.items())
+    if not account and not missing and not nickname and not guild and not old_guild and not blacklist:
         return
     with connect(admin, database=name) as db, db.cursor() as cur:
         cur.execute("SELECT @@server_uuid,DATABASE(),version FROM schema_version")
         if cur.fetchall() != ((server, name, version),):
             raise ValueError("管理连接与存档不匹配，未修改存档")
+        cur.execute("SET SESSION lock_wait_timeout=5")
         if account:
             cur.execute("ALTER TABLE accounts ADD COLUMN gm_enabled BIGINT NOT NULL DEFAULT 0 "
                         "CHECK(gm_enabled IN (0,1))")
-        if usage:
+        if nickname:
+            cur.execute("ALTER TABLE character_creatures ADD COLUMN name VARCHAR(30) NOT NULL DEFAULT ''")
+        if guild:
+            cur.execute("ALTER TABLE guild_members " + ", ".join(
+                f"ADD COLUMN {field} {GUILD_COLUMNS[field]} INVISIBLE" for field in guild))
+        if old_guild:
+            cur.execute((ROOT / "crates/server/guild_name_upgrade.sql").read_text(encoding="utf-8"))
+        if blacklist:
+            upgrade = (ROOT / "crates/server/blacklist_upgrade.sql").read_text(encoding="utf-8")
+            for sql in upgrade.split(';'):
+                if sql.strip():
+                    cur.execute(sql)
+        for table in missing:
             cur.execute(next(sql.strip() for sql in re.split(r"\n\n(?=CREATE )", DDL)
-                             if sql.startswith("CREATE TABLE character_entry_usage ")))
+                             if sql.startswith(f"CREATE TABLE {table} ")))
 
 
-@contextmanager
-def source_database(path, verify_only):
-    """连接目标库前检查只读快照，成功和异常退出都要释放 SQLite 文件。"""
-    if not path:
-        yield None
-        return
-    saved = path if verify_only else snapshot(path)
-    with closing(sqlite3.connect(saved.resolve().as_uri() + "?mode=ro", uri=True)) as source:
-        check_source(source)
-        yield source
-
-
-def migrate(admin, name, path=None, verify_only=False):
-    """DDL 单独完成，建库时恢复历史自增上限。业务数据只提交一次。"""
+def create_database(admin, name):
+    """按正式建表脚本初始化新库，同名库由 MySQL 拒绝，绝不覆盖已有角色。"""
     if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", name):
         raise ValueError("无效库名")
-    with source_database(path, verify_only) as source, connect(admin, database=None) as db, db.cursor() as cur:
-        if not verify_only:
-            cur.execute(f"CREATE DATABASE {name} CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin")
+    with connect(admin, database=None) as db, db.cursor() as cur:
+        cur.execute(f"CREATE DATABASE {name} CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin")
         db.select_db(name)
-        if not verify_only:
-            for sql in re.split(r"\n\n(?=CREATE )", DDL):
-                cur.execute(sql.strip())
-            if source:
-                for table, seq in source.execute("SELECT name,seq FROM sqlite_sequence"):
-                    if table not in TABLES or seq < 0:
-                        raise ValueError("无效自增序列")
-                    cur.execute(f"ALTER TABLE {table} AUTO_INCREMENT={seq+1}")
-        db.begin()
-        if source:
-            transfer(source, cur, verify_only=verify_only)
-        elif not verify_only:
-            cur.execute("INSERT INTO schema_version VALUES(3)")
+        for sql in re.split(r"\n\n(?=CREATE )", DDL):
+            cur.execute(sql.strip())
+        cur.execute("INSERT INTO schema_version VALUES(3)")
         db.commit()
-        if source:
-            db.begin()
-            transfer(source, cur, verify_only=True)
-            cur.execute("SET SESSION information_schema_stats_expiry=0")
-            cur.execute("SELECT table_name,auto_increment FROM information_schema.tables "
-                        "WHERE table_schema=DATABASE() AND auto_increment IS NOT NULL")
-            counters = dict(cur.fetchall())
-            for table, seq in source.execute("SELECT name,seq FROM sqlite_sequence"):
-                if counters.get(table, 0) <= seq:
-                    raise ValueError(f"{table} 自增序号错误")
-            print("AUTO_INCREMENT", counters)
 
 
 @contextmanager
-def isolated_database(source=None):
+def isolated_database():
     """只在本项目的回环实例上建立临时测试库。凭据和授权随测试结束清理。"""
     if not running():
         raise RuntimeError("请先启动项目的 3308 实例")
@@ -196,7 +135,7 @@ def isolated_database(source=None):
     with tempfile.TemporaryDirectory(dir=ADMIN.parent) as folder, connect() as db, db.cursor() as cur:
         path = Path(folder) / "test.json"
         path.write_text(json.dumps(config | {"database": name}), encoding="utf-8")
-        migrate(ADMIN, name, source)
+        create_database(ADMIN, name)
         try:
             cur.execute("GRANT SELECT,INSERT,UPDATE,DELETE,CREATE TEMPORARY TABLES "
                         f"ON {name}.* TO 'dnf_game'@'127.0.0.1'")
@@ -209,16 +148,13 @@ def isolated_database(source=None):
 
 
 def main():
-    """支持空库安装、停服迁移和从备份独立复核。"""
+    """命令行仅显式创建新库，已有库使用启动检查或独立升级脚本。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--admin", type=Path, default=ADMIN)
     parser.add_argument("--database", default="dnf_classic")
-    group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--empty", action="store_true")
-    group.add_argument("--source", type=Path)
-    group.add_argument("--verify", type=Path)
+    parser.add_argument("--empty", action="store_true", required=True, help="创建空白 MySQL 角色库")
     args = parser.parse_args()
-    migrate(args.admin, args.database, args.source or args.verify, bool(args.verify))
+    create_database(args.admin, args.database)
 
 
 if __name__ == "__main__":

@@ -485,7 +485,7 @@ impl Monster {
                     }
                     let [x,y,z]=self.position();
                     let pos = [x, y, z + 30];
-                    self.publish_robot_impact_motion(party,now);
+                    self.publish_creation_motion(party,now);
                     let (_, id) = self.bind_stationary(
                         p,
                         party.summons,
@@ -661,7 +661,7 @@ impl Monster {
                         || matches!(self.state, State::Attack(_)) && IsEnd(&self.animation)))
                 {
                     let pos = self.robot_explosion_position(matches!(self.state, State::Attack(_)));
-                    self.publish_robot_impact_motion(party,now);
+                    self.publish_creation_motion(party,now);
                     machine.child = Some(self.publish_robot_explosion(
                         p,
                         party,
@@ -688,7 +688,7 @@ impl Monster {
             } => {
                 if let Some(strike)=&machine.strike {
                     if strike.advance(self,now) && party.controller{
-                        self.publish_robot_impact_motion(party,now);
+                        self.publish_creation_motion(party,now);
                         machine.child=Some(self.publish_robot_explosion(p,party,now,explosion.clone(),self.position(),0,*data)?);
                     }
                     self.air_machine=Some(machine);

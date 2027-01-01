@@ -216,7 +216,7 @@ impl Scene {
     /// 摇杆下方的城镇目标也要遵守模态层、窗口遮挡和人物顺序。
     pub(crate) fn town_target_at(&self, point: [i32; 2]) -> Option<crate::town::TownTarget> {
         use crate::town::TownTarget;
-        if self.cursor_action == crate::cursor::CursorAction::PlaceStore {
+        if self.cursor_action.placing_store() {
             return None;
         }
         if (self.town_bodies.is_empty() && self.town_npcs.is_empty())
@@ -312,7 +312,7 @@ impl Scene {
         if down {
             self.dismiss_popup = self.popup_press(self.hit_record().as_ref());
             self.right_pressed =
-                self.window_focused && self.pointer.is_some() && self.modal_start == 0;
+                self.window_focused && self.pointer.is_some() && (self.modal_start == 0 || self.item_modal);
         } else if std::mem::take(&mut self.right_pressed)
             && self.pressed.is_none()
             && self.control_window_drag.is_none()
@@ -335,7 +335,7 @@ impl Scene {
                     self.emit(hit.control, EventKind::RightClicked);
                 }
             }
-            if hit.is_none() && !self.town_bodies.is_empty()
+            if self.modal_start == 0 && hit.is_none() && !self.town_bodies.is_empty()
                 && !self.pointer_over_window()
                 && let Some(point) = self.pointer
                 && !contains(self.hud_control_rect(), point)
@@ -472,7 +472,7 @@ impl Scene {
         // BC9B1C 在左键释放时提交点击编号。弹窗外的按下只关闭弹窗，不得穿透到角色。
         if std::mem::take(&mut self.town_pressed) {
             use crate::town::TownTarget;
-            if self.cursor_action == crate::cursor::CursorAction::PlaceStore {
+            if self.cursor_action.placing_store() {
                 if self.hit().is_none() && !self.pointer_over_window()
                     && let Some(p) = self.pointer
                     && !contains(self.hud_control_rect(), p) {

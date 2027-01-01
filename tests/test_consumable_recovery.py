@@ -384,6 +384,12 @@ class RecoveryRules(unittest.TestCase):
         self.assertEqual(sum(row['范围']=='恢复' for row in rows), 118)
         self.assertEqual({int(r['编号']) for r in rows if r['范围']=='派生恢复'}, {8, 1085, 7102, 7175, 7176, 7185})
         self.assertEqual({int(r['编号']) for r in rows if r['范围']=='派生恢复 死亡之塔'}, {6500, 6501})
+        self.assertEqual({int(r['编号']) for r in rows if r['范围']=='恢复 死亡之塔'},
+                         {6516, 6517, 6520, 6521, 6522, 6523, 6524, 6525})
+        self.assertEqual({int(r['编号']) for r in rows if r['范围']=='派生属性变化 死亡之塔'},
+                         {6502, 6503, 6504, 6505, 6511, 6513, 6514, 6518, 6519})
+        self.assertEqual({int(r['编号']) for r in rows if r['范围']=='普通消耗 死亡之塔'},
+                         {6507, 6508, 6509, 6510})
         result = subprocess.run(['cargo', '--config', 'profile.dev.package.dnf-game.opt-level=0',
                                  '--config', 'profile.dev.package.dnf-client.opt-level=0',
                                  'test', '--offline', '-p', 'dnf-client', '--lib',

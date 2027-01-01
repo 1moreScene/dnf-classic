@@ -88,7 +88,13 @@ impl Store {
         };
         for item in &plan {
             self.check_item(&row.character, space, item, 0, false)?;
-            tx.execute("INSERT INTO character_items(character_id,space,slot,item_id,additional,durability,sealed,avatar_sockets,acquired_at,expires_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10) ON CONFLICT(character_id,space,slot) DO UPDATE SET additional=excluded.additional", params![row.id, space, item.slot, item.id, item.additional, item.durability, item.sealed, item.avatar_sockets, acquired, expires])?;
+            tx.execute("INSERT INTO character_items(character_id,space,slot,item_id,additional,durability,sealed,avatar_sockets,acquired_at,expires_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10) ON DUPLICATE KEY UPDATE additional=VALUES(additional)", params![row.id, space, item.slot, item.id, item.additional, item.durability, item.sealed, item.avatar_sockets, acquired, expires])?;
+            // 确认整个计划能放下后逐件分配实例。同种宠物各自成长，蛋在孵化前不分配。
+            if space == 7 && dnf_protocol::inventory::CREATURE_SLOTS.contains(&item.slot)
+                && self.equipment.get(item.id)?.parameters.as_ref().and_then(|p| p.sub_type) == Some(0)
+            {
+                self.ensure_creature(tx, row.id, space, item.slot, item.id)?;
+            }
         }
         let items = self
             .inventory(tx, row, true)?

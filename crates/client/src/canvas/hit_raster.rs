@@ -1,5 +1,5 @@
 //! 同一命中动画在多处出现时，在局部坐标系里只做一次缩放、调色及透明行裁剪。
-use super::{Canvas, Sprite, SpriteStyle, blend, retained};
+use super::{Canvas, Row, Sample, Sprite, SpriteStyle, blend, retained};
 use std::sync::Arc;
 
 pub(crate) struct HitRaster {
@@ -73,7 +73,7 @@ fn axis(
     size: usize,
     scale: f32,
     limit: usize,
-) -> Option<(i32, Vec<usize>)> {
+) -> Option<(i32, Vec<Sample>)> {
     if !scale.is_finite() || scale <= 0. || size == 0 {
         return None;
     }
@@ -88,9 +88,9 @@ fn axis(
     let mut out = Vec::with_capacity(len);
     let mut first = left;
     for x in left..right {
-        let p = ((f64::from(x) + 0.5) / scale - f64::from(anchor) - f64::from(trim)).floor();
-        if p >= 0. && p < size as f64 {
-            out.push(p as usize);
+        let p = (f64::from(x) + 0.5) / scale - origin;
+        if let Some(sample) = Sample::at(p, size) {
+            out.push(sample);
         } else if out.is_empty() {
             first += 1;
         }
@@ -129,21 +129,15 @@ impl HitRaster {
         let count = width * lines.len();
         let mut rows = Vec::with_capacity(lines.len());
         let pixels = if style.effect == 2 {
-            // 插值透明度需要先调制 Alpha 再预乘。整图连续交给现有 SIMD 行函数，避免逐像素反复调色。
-            let data = if style.rgba == [255; 4] {
-                let source = sprite.additive_pixels();
-                let mut data = Vec::with_capacity(count);
-                for row in lines {
-                    let start = row * sprite.width;
-                    data.extend(columns.iter().map(|&i| source[start + i]));
-                }
-                data
+            // 过滤发生在样式调制和预乘之前。只有原尺寸可直接复用预乘后的加法像素。
+            let data = if style.scale == [1.; 2] && style.rgba == [255; 4] {
+                sprite.additive_pixels().to_vec()
             } else {
                 let mut sampled = Vec::with_capacity(count);
                 let mut data = vec![0; count];
-                for row in lines {
-                    let start = row * sprite.width;
-                    sampled.extend(columns.iter().map(|&i| sprite.pixels[start + i]));
+                for y in lines {
+                    let row = Row::new(sprite, y);
+                    sampled.extend(columns.iter().map(|&i| row.pixel(i)));
                 }
                 let opacity = if style.rgba[..3] == [255; 3] {
                     style.rgba[3]
@@ -161,14 +155,10 @@ impl HitRaster {
         } else {
             let mut normal = Vec::with_capacity(count);
             let mut reversed = Vec::with_capacity(count);
-            for row in lines {
-                let start = row * sprite.width;
+            for y in lines {
+                let row = Row::new(sprite, y);
                 let base = normal.len();
-                normal.extend(
-                    columns
-                        .iter()
-                        .map(|&i| modulate(sprite.pixels[start + i], style.rgba)),
-                );
+                normal.extend(columns.iter().map(|&i| modulate(row.pixel(i), style.rgba)));
                 let line = &normal[base..];
                 rows.push(span(line, |v| v[3] != 0));
                 reversed.extend(line.iter().rev().copied());
@@ -199,14 +189,17 @@ impl HitRaster {
         let (sin, cos) = (-f64::from(style.rotation)).sin_cos();
         let [ox, oy] = anchor.map(f64::from);
         let [l, t] = sprite.trim.map(f64::from);
-        // 放大时直接调制较小的源图。RGBA 取整后才计算混色，和逐粒子路径保持一致。
-        let tinted = (count > sprite.pixels.len() && style.rgba != [255; 4]).then(|| {
-            sprite
-                .pixels
-                .iter()
-                .map(|&p| modulate(p, style.rgba))
-                .collect::<Vec<_>>()
-        });
+        // 旋转仍是单点取样，可以先调色。普通缩放必须先过滤原 RGBA，再调制一次。
+        let tinted = (style.rotation != 0.
+            && count > sprite.pixels.len()
+            && style.rgba != [255; 4])
+            .then(|| {
+                sprite
+                    .pixels
+                    .iter()
+                    .map(|&p| modulate(p, style.rgba))
+                    .collect::<Vec<_>>()
+            });
         let source = tinted.as_deref().unwrap_or(&sprite.pixels);
         let adjust = tinted.is_none() && style.rgba != [255; 4];
         let sample = |idx: usize| {
@@ -223,16 +216,19 @@ impl HitRaster {
         } else {
             1.
         };
-        let columns: Vec<_> = if sin == 0. && cos == 1. {
+        let columns: Vec<_> = if style.rotation == 0. {
             (x..x + w)
                 .map(|i| {
                     let px = (f64::from(i) + 0.5) / sx;
                     let u = if flip_x {
                         (rx - px.abs()) * ux
                     } else {
-                        px - ox - l
+                        px - (ox + l)
                     };
-                    (u.floor() as i64) as usize
+                    Sample::at(
+                        if style.flip == 0 { u } else { u.floor() + 0.5 },
+                        sprite.width,
+                    )
                 })
                 .collect()
         } else {
@@ -259,15 +255,17 @@ impl HitRaster {
                     let v = if flip_y {
                         (ry - py.abs()) * uy
                     } else {
-                        py - oy - t
+                        py - (oy + t)
                     };
-                    let v = (v.floor() as i64) as usize;
-                    if v >= sprite.height {
+                    let v = if style.flip == 0 { v } else { v.floor() + 0.5 };
+                    let Some(v) = Sample::at(v, sprite.height) else {
                         continue;
-                    }
+                    };
+                    let row = Row::new(sprite, v);
                     for (&u, out) in columns.iter().zip(line.iter_mut()) {
-                        if u < sprite.width {
-                            *out = sample(v * sprite.width + u);
+                        if let Some(u) = u {
+                            let p = row.pixel(u);
+                            *out = if adjust { modulate(p, style.rgba) } else { p };
                         }
                     }
                 }
@@ -333,6 +331,12 @@ impl HitRaster {
             Pixels::Alpha { normal, .. } => Some((normal, self.width)),
             Pixels::Add(_) | Pixels::Spans { .. } => None,
         }
+    }
+
+    /// 离屏测试按实际锚点读取缩放后的直通 RGBA，在画布混合前独立核对透明度。
+    #[cfg(test)]
+    pub(crate) fn sampled_rgba(&self, position: [i32; 2]) -> Option<([i32; 4], &[[u8; 4]])> {
+        Some((self.bounds(position, false), self.alpha_rows()?.0))
     }
 
     /// 以原 ANI 锚点翻转，返回屏幕覆盖矩形。只裁掉确定无贡献的首尾透明像素。

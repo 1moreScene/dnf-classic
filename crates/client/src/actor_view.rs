@@ -300,7 +300,7 @@ fn draw_silhouette(
         flip: frame.flip,
         effect,
         effect_rgb: Some(color),
-        alpha_ref: 0,
+        ..Default::default()
     };
     let Some(sprite) = assets.sprite_if_visible(path, *index, |trim, size| {
         canvas.frame_visible_with_outline(trim, size, at, frame.position, style, outline)
@@ -378,16 +378,22 @@ impl ActorView {
         Ok(())
     }
 
-    /// A4F785 → 4CE250 按 4D5B41..4D5BDC 的职业偏移裁剪 APC 休息动作头像。
-    pub(crate) fn draw_apc_face(&self, scene: &mut Scene, assets: &mut Assets) -> Result<()> {
+    /// 血条与通关领主头像均由 4CE250 使用 4D5B41..4D5BDC 的职业偏移和休息动作。
+    pub(crate) fn apc_face(&self) -> Result<(&AppearanceMotion, [i32; 2])> {
         const OFFSETS: [[i32; 2]; 6] =
             [[0, 100], [-2, 94], [0, 120], [2, 78], [4, 115], [0, 109]];
         let offset = OFFSETS.get(usize::from(self.character.job)).context("unknown APC job")?;
         // 4EAE65、4F1CB6 的 +2490 关联 CHR 的 [rest motion]。
         let rest = self.appearances.get(&BodyMotion { action: ActionMotion::Rest, index: 0 })
             .context("missing APC rest motion")?;
+        Ok((rest, *offset))
+    }
+
+    /// A4F785 在目标血条左端裁剪 APC 头像。
+    pub(crate) fn draw_apc_face(&self, scene: &mut Scene, assets: &mut Assets) -> Result<()> {
+        let (rest, offset) = self.apc_face()?;
         rest.draw_preview_rect(
-            scene, assets, self.character.slot, "monster_hp_face", [6, 41, 24, 24], *offset,
+            scene, assets, self.character.slot, "monster_hp_face", [6, 41, 24, 24], offset,
         )
     }
 
@@ -490,14 +496,19 @@ impl ActorView {
             action: ActionMotion::Damage1,
             index: 0,
         }) {
-            status::install_freeze_frame(
+            status::install_status_frame(
                 assets, &mut actor.runtime.resources.statuses, &damage.layers[damage.body_layer], 1.,
+                dnf_game::character::active_status::ActiveStatuses::set_freeze_frame,
             )?;
         }
         let waiting = &appearances[&BodyMotion {
             action: ActionMotion::Waiting,
             index: 0,
         }];
+        status::install_status_frame(
+            assets, &mut actor.runtime.resources.statuses, &waiting.layers[waiting.body_layer], 1.,
+            dnf_game::character::active_status::ActiveStatuses::set_burn_frame,
+        )?;
         let bounds = assets
             .animation(&waiting.layers[waiting.body_layer])?
             .frames[0]
@@ -603,6 +614,7 @@ impl ActorView {
             .attached
             .iter()
             .filter(|s| s.ground == ground)
+            .chain(ground.then(|| object.ground_overlay()).flatten())
             .map(|s| (s.layer, s.path.as_str(), &s.clock, false, s.offset, s.scale, None))
             .collect::<Vec<_>>();
         let thrown;
@@ -914,6 +926,15 @@ impl ActorView {
             if let Some(rgba) = flash.sample(actor.runtime.resources.now_ms)
                 && rgba[3] != 0
             {
+                // 601064 和 5201A7 共用登记队列。51C60A 按序绘制，后发的底层粒子应盖在闪屏上。
+                if flash.layer == Layer::Bottom && !scene.bottom_particles.is_empty()
+                    && actor.effects.visible_flashes(|_| false).any(|f| std::ptr::eq(f, flash))
+                    && let Some(&(_, before)) = scene.bottom_particles.iter()
+                        .find(|(at, _)| at.wrapping_sub(flash.start) > 0)
+                {
+                    scene.flash_before.resize(scene.flashes.len(), None);
+                    scene.flash_before.push(Some(before));
+                }
                 scene.flashes.push((flash.layer.draw_order(), flash.effect, rgba));
             }
         }
@@ -1106,6 +1127,10 @@ impl ActorView {
         draw_attached(scene, assets, None)?;
         let prefix = format!("actor-{}", character.slot);
         self.career.draw(scene, assets, &prefix, screen, mirrored, true)?;
+        let title_balloon = crate::appearance::title::draw_balloon(
+            scene, assets, character, &prefix, screen, actor.runtime.height, mirrored,
+            actor.runtime.physics.axes[0].velocity, None,
+        )?;
         let first = scene.document().controls.len();
         // 4A71FF、4A7213 只修正主体各层的提交坐标，不改变地图、碰撞或技能对象位置。
         let body = [screen[0] + actor.skill_environment.failure_motion.x, screen[1]];
@@ -1129,6 +1154,10 @@ impl ActorView {
         let shadow_boxer_overlay = actor.shadow_boxer_overlay();
         let blessing_overlay = striking_overlay
             .or_else(|| actor.runtime.common_skills.protection_overlay());
+        // 4ED210…4ED256 死亡状态的第一秒每 200 毫秒切换 FF000000 掩码，主体和装备同相。
+        let death_time = actor.runtime.resources.GetStateTimer();
+        let death_blink = GetState(&actor.runtime.action) == dnf_game::character::state::CharacterState::Dead
+            && (0..1000).contains(&death_time) && death_time / 200 % 2 == 1;
         for number in 0..appearance.layers.len() {
             let id = ControlId(first + number);
             let color = actor
@@ -1182,6 +1211,9 @@ impl ActorView {
             } else if let Some(alpha) = actor.runtime.common_skills.protection_alpha() {
                 // 4BE277 → 4A4B30 → AD79D0 递归覆盖主体和穿戴层，保留原颜色及图形效果。
                 scene.states[id.index()].animation_alpha = Some(alpha);
+            }
+            if death_blink {
+                scene.states[id.index()].animation_alpha = Some(0);
             }
             if local && number == appearance.body_layer {
                 scene.local_body = Some((id, actor.runtime.position()));
@@ -1336,14 +1368,17 @@ impl ActorView {
             scene.seek_animation(id,sample.frame)?;
             scene.set_alpha(id,sample.alpha)?;
         }
-        appearance.draw_title(
-            scene,
-            assets,
-            &format!("actor-{}", character.slot),
-            screen,
-            actor.runtime.height,
-            Some(now),
-        )?;
+        // 4E6AA3 读取主体当前缓存的透明度，覆盖气球的 Alpha，不复制染色、缩放或碰撞。
+        if let Some(id) = title_balloon {
+            let body = first + appearance.body_layer;
+            let state = &scene.states[body];
+            let player = scene.players[body].as_ref().context("missing title balloon owner")?;
+            let alpha = state.animation_alpha.or_else(|| state.animation_color.map(|c| c[3]))
+                .unwrap_or_else(|| player.drawing_frame(false).0.rgba[3]);
+            let alpha = (u16::from(alpha) * u16::from(state.alpha) / 255) as u8;
+            scene.states[id.index()].animation_alpha = Some(alpha);
+            scene.set_visible(id, alpha != 0)?;
+        }
         if let Some(width) = actor.runtime.casting_gauge_width() {
             Self::draw_casting_gauge(&format!("appearance-{}-{}",self.character.slot,self.character.name),scene, assets, screen, actor.runtime.height, width)?;
         }

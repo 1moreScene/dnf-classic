@@ -15,6 +15,8 @@ pub const RETENTION: u32 = 15 * 86400;
 #[derive(Debug, Clone, Default)]
 pub struct Draft {
     pub to: String,
+    /// 9FF97D 命令尾的公会编号，普通信件为零。
+    pub guild_id: u32,
     pub gold: u32,
     pub space: u8,
     pub slot: u16,
@@ -51,13 +53,19 @@ pub fn content(s: &str) -> Result<Vec<u8>> {
 }
 impl Draft {
     /// 9FB0B7、9FC294..9FC2EC 在基础邮费上加物品差额和封顶的金币手续费。
-    pub fn fee(&self) -> u32 {
-        100 + u32::from(self.item != 0) * 900 + (self.gold / 20).min(10000)
+    pub fn fee(&self, guild_mail: u32) -> u32 {
+        if self.guild_id != 0 {
+            // 9FC3B2、9FCFB4 公会邮费单独从 etc/guild.etc 取值。
+            guild_mail
+        } else {
+            100 + u32::from(self.item != 0) * 900 + (self.gold / 20).min(10000)
+        }
     }
     /// 同步校验空附件和空白邮件，避免空槽携带数量。
     pub fn valid(&self) -> bool {
         name_bytes(&self.to).is_ok()
             && content(&self.text).is_ok()
+            && (self.guild_id == 0 || (self.item == 0 && self.gold == 0))
             && self.gold <= i32::MAX as u32
             && if self.item == 0 {
                 (self.space, self.slot, self.count) == (0, 0, 0)
@@ -82,15 +90,19 @@ impl Request {
             }
             SEND_MAIL => {
                 let d = Draft {
-                    to: r.string(29)?,
+                    to: r.gbk_string(29)?,
                     gold: r.u32()?,
                     space: r.u8()?,
                     slot: r.u16()?,
                     item: r.u32()?,
                     count: r.u32()?,
-                    text: r.string(512)?,
+                    text: r.gbk_text(512)?,
+                    guild_id: r.u32()?,
                 };
-                ensure!(r.u32()? == 0 && d.valid(), "invalid mail");
+                ensure!(
+                    (d.guild_id == 0 || d.to == "g") && d.valid(),
+                    "invalid mail"
+                );
                 Self::Send(d)
             }
             _ => anyhow::bail!("unknown mail command"),
@@ -114,14 +126,19 @@ impl Request {
             }
             Self::Send(d) => {
                 ensure!(d.valid(), "invalid mail");
-                put_string(&mut b, &name_bytes(&d.to)?);
+                // 9FF8E3 用 D2FA3C 的 g 代替本地化组合框文字，最后才写公会编号。
+                if d.guild_id != 0 {
+                    put_string(&mut b, b"g");
+                } else {
+                    put_string(&mut b, &name_bytes(&d.to)?);
+                }
                 b.extend(d.gold.to_le_bytes());
                 b.push(d.space);
                 b.extend(d.slot.to_le_bytes());
                 b.extend(d.item.to_le_bytes());
                 b.extend(d.count.to_le_bytes());
                 put_string(&mut b, &content(&d.text)?);
-                b.extend([0; 4]);
+                b.extend(d.guild_id.to_le_bytes());
                 SEND_MAIL
             }
         };
@@ -181,7 +198,7 @@ impl Mail {
         let append = r.u8()? != 0;
         for _ in 0..n {
             let id = r.u32()?;
-            let sender = r.string(30)?;
+            let sender = r.gbk_string(30)?;
             let gold = r.u32()?;
             let mut item = Item {
                 id: r.u32()?,
@@ -220,8 +237,8 @@ impl Mail {
             ensure!(r.u32()? == 0, "invalid letter");
             let m = rows.entry(id).or_default();
             m.id = id;
-            m.sender = r.string(30)?;
-            m.text = r.string(512)?;
+            m.sender = r.gbk_string(30)?;
+            m.text = r.gbk_text(512)?;
             m.time = r.u32()?;
             m.state = r.u16()?;
         }
@@ -251,4 +268,39 @@ impl Client {
         r.finish()?;
         Ok(Ok(left))
     }
+}
+
+/// 对照 9FF8CC..9FF985 的实际写包，单字母 g 仅在公会编号非零时才表示群发。
+#[test]
+fn guild_mail_packet() -> Result<()> {
+    let mut draft = Draft {
+        to: "全体公会成员".into(),
+        guild_id: 0x11223344,
+        text: "集合".into(),
+        ..Default::default()
+    };
+    let mut expected = vec![1, 0, 0, 0, b'g'];
+    expected.extend([0; 15]);
+    expected.extend([4, 0, 0, 0, 0xbc, 0xaf, 0xba, 0xcf, 0x44, 0x33, 0x22, 0x11]);
+    let (op, packet) = Request::Send(draft.clone()).wire()?;
+    assert_eq!((op, &packet), (97, &expected));
+    let Request::Send(sent) = Request::parse(op, &packet)? else {
+        unreachable!()
+    };
+    assert_eq!((sent.guild_id, sent.fee(50000)), (draft.guild_id, 50000));
+    for field in [4, 5, 9, 10, 12, 16] {
+        let mut bad = packet.clone();
+        bad[field] ^= 1;
+        assert!(Request::parse(op, &bad).is_err());
+    }
+    draft.gold = 1;
+    assert!(Request::Send(draft.clone()).wire().is_err());
+    draft.to = "g".into();
+    draft.guild_id = 0;
+    let (_, personal) = Request::Send(draft).wire()?;
+    let Request::Send(sent) = Request::parse(op, &personal)? else {
+        unreachable!()
+    };
+    assert_eq!((sent.guild_id, sent.gold, sent.fee(50000)), (0, 1, 100));
+    Ok(())
 }

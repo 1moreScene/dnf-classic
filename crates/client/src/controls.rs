@@ -15,6 +15,7 @@ use dnf_pvf::ui::{
     parameters::{Button, ListBox, NumberSet, Scroll},
 };
 pub(crate) mod package_item_list;
+
 const COMMON: &str = "interface/windowcommon.img";
 
 /// 相邻物件、地图粒子和独立特效可复用同一张 IMG。只在更换来源时更新缓存键。
@@ -69,6 +70,18 @@ impl Scene {
             action,
         });
     }
+    /// 触屏的独立按钮可登记比原图更大的命中区。组合控件的各部分仍使用原矩形。
+    fn button_hit_rect(&self, index: usize, rect: [i32; 4]) -> [i32; 4] {
+        if self.touch_controls
+            && matches!(
+                self.specs[index],
+                Parameters::Button(_) | Parameters::TextButton { .. }
+            )
+        {
+            return self.activation_rects.get(&index).copied().unwrap_or(rect);
+        }
+        rect
+    }
     /// 计算原四态按钮帧序号，禁用状态优先。
     fn button_state(&self, index: usize, part: usize, rect: [i32; 4]) -> usize {
         if self.states[index].disabled {
@@ -77,6 +90,7 @@ impl Scene {
         if self.states[index].tab_selected == Some(true) {
             return 2;
         }
+        let rect = self.button_hit_rect(index, rect);
         let hover = index >= self.modal_start
             && self.pointer.is_some_and(|p| {
                 crate::input::contains(self.hud_rect(index, rect), p)
@@ -125,13 +139,17 @@ impl Scene {
             });
         }
         if frame >= 0 && !self.dragging_icon(index) {
-            let mut image = assets.sprite(&button.path, frame)?;
+            let mut image = match self.caption_sprites.get(&(index, state)) {
+                Some(localized) => localized.sprite.clone(),
+                None => assets.sprite(&button.path, frame)?,
+            };
             if self.states[index].command_caption {
                 // Popup 的原字与底图在同一帧。按列取字上方的同色背景，保留图标、左右边框及按下偏移。
                 anyhow::ensure!((image.width, image.height) == (100, 21), "invalid command row");
                 let pixels = std::sync::Arc::make_mut(&mut image.pixels);
-                let text_left = 32;
-                let background = 2 * image.width + text_left..3 * image.width - 4;
+                // popup.img 的 128..130、196..198 图标最右列为 24，原字含描边占 25..=97。
+                let text_left = 25;
+                let background = 2 * image.width + text_left..3 * image.width - 2;
                 for y in 3..19 {
                     pixels.copy_within(background.clone(), y * image.width + text_left);
                 }
@@ -161,23 +179,21 @@ impl Scene {
                 );
             }
         }
+        // 返回原图矩形供 TextButton 绘制文字，触区扩展不改变贴图、文字和按压偏移。
         self.add_hit(
             index,
             part,
-            rect,
+            self.button_hit_rect(index, rect),
             if state == 3 { Action::Disabled } else { action },
         );
         Ok(rect)
     }
-    /// 数字组使用负号帧和后续十个数字帧，间距与左右方向来自公共数字对象。
-    pub(crate) fn draw_numbers(
+    /// BB6AC0 与 BB6D10 共用数字帧选择及字距，供需要将符号紧贴数字的调用者测宽。
+    pub(crate) fn number_sprites(
         assets: &mut Assets,
-        canvas: &mut Canvas,
         spec: &NumberSet,
         value: i32,
-        position: [i32; 2],
-        alpha: u8,
-    ) -> Result<i32> {
+    ) -> Result<(Vec<crate::assets::Sprite>, i32)> {
         let maximum = 10i64.pow(spec.digits) - 1;
         let value = i64::from(value).clamp(-maximum, maximum);
         let raw = value.unsigned_abs().to_string();
@@ -201,6 +217,19 @@ impl Scene {
         let width = sprites.iter().fold(0i32, |n, s| {
             n.saturating_add(s.canvas[0]).saturating_add(spec.spacing)
         });
+        Ok((sprites, width))
+    }
+
+    /// 数字组使用负号帧和后续十个数字帧，间距与左右方向来自公共数字对象。
+    pub(crate) fn draw_numbers(
+        assets: &mut Assets,
+        canvas: &mut Canvas,
+        spec: &NumberSet,
+        value: i32,
+        position: [i32; 2],
+        alpha: u8,
+    ) -> Result<i32> {
+        let (sprites, width) = Self::number_sprites(assets, spec, value)?;
         let [x, y] = position;
         let mut pen = match spec.alignment {
             1 => x.saturating_sub(width / 2),
@@ -260,9 +289,10 @@ impl Scene {
         let shift = ((m.height as u32).wrapping_sub(font_height as u32) >> 1).wrapping_add(1);
         let top = (y as u32).wrapping_sub(shift) as i32;
         canvas.sprite(&l, x.saturating_sub(l.width as i32).saturating_sub(3), top);
-        // 只跳过必然落在画布之外的重复图，保留原逐像素步进并限制极大输入宽度的工作量。
-        let first = (-3i64).max(-i64::from(x) - i64::from(m.trim[0]) - m.width as i64 + 1);
-        let end = i64::from(w).min(canvas.width as i64 - i64::from(x) - i64::from(m.trim[0]));
+        // 用画布坐标剔除不可见的中段，提交时仍用居中界面坐标，保留宽屏左侧的负坐标。
+        let screen_x = i64::from(canvas.origin_x()) + i64::from(x) + i64::from(m.trim[0]);
+        let first = (-3i64).max(1 - screen_x - m.width as i64);
+        let end = i64::from(w).min(canvas.width as i64 - screen_x);
         for offset in first..end {
             canvas.sprite(&m, (i64::from(x) + offset) as i32, top);
         }
@@ -765,8 +795,10 @@ impl Scene {
                 }
             }
             // 6011F0 从屏幕原点提交 FlashScreen.ani，使用其实际贴图帧、位置和 IMAGE RATE。
-            for &(order, effect, rgba) in &self.flashes {
-                if self.map_layer_end[usize::from(order)] != index {
+            for (n, &(order, effect, rgba)) in self.flashes.iter().enumerate() {
+                let before = self.flash_before.get(n).copied().flatten()
+                    .unwrap_or(self.map_layer_end[usize::from(order)]);
+                if before != index {
                     continue;
                 }
                 let flash = assets.animation("common/commoneffect/animation/flashscreen.ani")?;
@@ -957,6 +989,8 @@ impl Scene {
                     // PTL 可直接引用 IMG。平铺、地图列和描边的范围超出原图，保留各自的裁剪。
                     if let Some((id, sprite)) = &self.video_frame && id.index() == index {
                         canvas.sprite_anchored(sprite, position, offset, style);
+                    } else if let Some(caption) = self.caption_sprites.get(&(index, 0)) {
+                        canvas.sprite_anchored(&caption.sprite, position, offset, style);
                     } else if self.touch_controls && let Some(sprite) = self.touch_sprites.get(&index) {
                         canvas.sprite_anchored(sprite, position, offset, style);
                     } else if let Some(sprite) = assets.sprite_if_visible(&image_ref.path, image_ref.frame, |trim, size| {
@@ -1024,6 +1058,14 @@ impl Scene {
                             string_id:0, width:80, alignment:1, bold:false, outline:true,
                             line_limit:1, rgba:[189,159,126,255],
                         })?;
+                    } else if let Some(caption) = self.caption_sprites.get(&(index, state)) {
+                        if caption.button_label {
+                            // 原图只恢复背景时，文字仍用公共按钮的宋体、四态颜色和投影。
+                            #[cfg(mobile_platform)]
+                            let font = assets.picture_font.as_mut().and_then(|p| p.button_font.as_mut())
+                                .context("missing bundled button font")?;
+                            font.button_label(canvas, text, rect, state)?;
+                        }
                     } else {
                         font.button_label(canvas, text, rect, state)?;
                     }
@@ -1570,7 +1612,7 @@ impl Scene {
             // A6C080 的可见门同时覆盖附加图和最后的手形。
             if cursor_visible {
                 self.draw_dragged_icon(assets, canvas)?;
-                if self.cursor_action == crate::cursor::CursorAction::PlaceStore {
+                if self.cursor_action.placing_store() {
                     report.render_store(assets, canvas, self.elapsed_ms)?;
                 }
             }

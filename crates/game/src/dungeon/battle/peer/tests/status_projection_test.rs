@@ -281,7 +281,7 @@ fn delayed_contact_rapid_lightning() -> Result<()> {
             .iter_mut()
             .find(|o| o.definition.index == 20029)
             .unwrap();
-        let (_, event) = o.next_dual(200, Some).unwrap();
+        let event = o.due_dual(200).unwrap();
         // 无动画跳过两轴限制。空图仍有动画，X 退到受体原点，Z 使用缓存高度。
         for (image, point) in [
             (None, [120, 165, 30]),

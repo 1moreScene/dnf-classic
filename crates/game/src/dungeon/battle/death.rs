@@ -148,15 +148,23 @@ impl Battle {
         last.map(|(_, position)| position)
     }
 
+    /// 42D2C2 更新坐标后，504BE7 对本房新生怪的检查立即使用新坐标。
+    pub fn reveal_boss(&mut self, entry: &mut super::super::DungeonEntry, uid: u16, next: [u8; 2]) -> Result<()> {
+        entry.reveal_boss(uid, next)?;
+        self.boss_room = false;
+        Ok(())
+    }
+
+    /// 127 的死亡补报和收包共用实际地图实例身份，排除带 +2D3C 标记的假领主。
+    pub fn has_clear_boss(&self, uid: u16) -> bool {
+        self.monsters.iter().any(|m| m.info.monster_unique_id == uid && m.clear_boss())
+            || self.apcs.iter().any(|a| a.info.monster_unique_id == uid
+                && a.hostile() && IsBoss(a.info.monster_type))
+    }
+
     /// 4350A6 → 51D230。最后一个领主通过频道校验后，各控制端各自驱动敌方存活对象死亡。
     pub fn boss_checked(&mut self, uid: u16, last: bool) -> Result<()> {
-        ensure!(
-            self.monsters
-                .iter()
-                .any(|m| m.map_boss() && m.info.monster_unique_id == uid)
-                ||self.apcs.iter().any(|a|a.hostile()&&crate::combat::is_boss(a.info.monster_type) && a.info.monster_unique_id==uid),
-            "unknown boss check"
-        );
+        ensure!(self.has_clear_boss(uid), "unknown boss check");
         if last {
             self.sweep(Sweep::Script)?;
             // 435152 → 422D80 把当前房间全部领主死亡标志送到 6FF2D0 和 7076B9。
@@ -262,9 +270,14 @@ impl Monster {
         self.is_map_monster() && self.hostile && IsBoss(self.info.monster_type)
     }
 
+    /// 5016F0 检查 +2D3C。假领主仍参与 4C3F1A 的最后一击，但不提交 127 或阻止过门。
+    pub fn clear_boss(&self) -> bool {
+        self.map_boss() && !self.dummy_boss
+    }
+
     /// 4C3EB0 在死亡开始时发起检查，不等 50E979 淡出结束。
     pub fn needs_boss_check(&self) -> bool {
-        self.map_boss() && self.hp == 0 && self.killer.is_some() && !self.acknowledged
+        self.clear_boss() && self.hp == 0 && self.killer.is_some() && !self.acknowledged
     }
 
     /// 50E979 到期只触发一次，0C、05、38 的任意到达顺序都不能重启该时钟。

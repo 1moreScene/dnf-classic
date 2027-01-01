@@ -290,6 +290,7 @@ impl Monster {
         let (Some(p), Some(instance)) = (&self.data.script_armor, &mut self.script_armor) else {
             return Ok(());
         };
+        let active = instance.selected(p).is_some();
         instance.controller = controller;
         Motion::advance_layers(&mut instance.layers, now)?;
         for (&row, status) in p.rows.iter().zip(&mut instance.statuses) {
@@ -305,6 +306,10 @@ impl Monster {
                     active,
                 });
             }
+        }
+        // 4FD196 → 4F9038 → 804156。只在从无生效段到霸体时调 +34C。
+        if self.info.monster_index == 3001 && !active && instance.selected(p).is_some() {
+            self.request_speech(24, Some(0), false);
         }
         Ok(())
     }
@@ -419,7 +424,11 @@ impl Battle {
         if instance.statuses[i].active == packet.active {
             return false;
         }
+        let active = instance.selected(p).is_some();
         instance.statuses[i].set(row, packet.active, now);
+        if m.info.monster_index == 3001 && !active && instance.selected(p).is_some() {
+            m.request_speech(24, Some(0), false);
+        }
         true
     }
 }

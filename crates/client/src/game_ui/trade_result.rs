@@ -20,6 +20,7 @@ pub(super) struct CNRDItemTradeResultWindow {
 impl GameUi {
     /// 9D1850 每次打开都清空旧结果，按 19×15 个窗口单元居中。
     pub(crate) fn open_trade_result(&mut self, rows: Vec<PackageReward>) -> Result<()> {
+        self.exchange.received_from = None;
         OpenPopupWindow(
             &mut self.manager,
             48,
@@ -31,6 +32,7 @@ impl GameUi {
 
     /// 关闭只清理结果，服务器已经发放的物品不会再次入库。
     pub(super) fn close_trade_result(&mut self) -> Result<()> {
+        self.exchange.received_from = None;
         self.manager.close_popup_type(48)?;
         self.manager.proc();
         self.inventory.trade_result = Default::default();
@@ -75,16 +77,38 @@ impl GameUi {
             &format!("{prefix}:window"),
             focused,
         )?;
-        let title = assets.strings.getStr(title)?.to_owned();
-        layout::text(
-            scene,
-            assets,
-            font,
-            &format!("{prefix}:heading"),
-            &title,
-            [x + left, y + 20, width - left - 16, 13],
-            [255; 4],
-        )?;
+        if window.kind == WindowKind::Popup(48)
+            && let Some(from) = &self.exchange.received_from
+        {
+            // 9D18AD 分支 0 只属于玩家交割。9D1480..9D14D3 先画底图，再裁切 24 像素头像。
+            layout::image(scene, assets, "trade-result:portrait", "interface/popup.img", 89,
+                [x + 15, y + 11])?;
+            crate::characters::user_face(scene, assets, from, "trade-result:face",
+                [x + 16, y + 12, 24, 24])?;
+            // 9D1648..9D1684 的标题框宽 198，白字黑边，BC207B 的模式 1 居中。
+            let heading = assets.strings.getStr(1115)?.replace("%s", &from.name);
+            layout::styled_text(scene, assets, font, "trade-result:heading", &heading,
+                [x + left, y + 20], dnf_pvf::ui::TextStyle {
+                    string_id: 0,
+                    width: 198,
+                    alignment: 1,
+                    bold: false,
+                    outline: true,
+                    line_limit: 1,
+                    rgba: [255; 4],
+                })?;
+        } else {
+            let heading = assets.strings.getStr(title)?.to_owned();
+            layout::text(
+                scene,
+                assets,
+                font,
+                &format!("{prefix}:heading"),
+                &heading,
+                [x + left, y + 20, width - left - 16, 13],
+                [255; 4],
+            )?;
+        }
         let max = result.rows.len().saturating_sub(3);
         let start = result.scroll.min(max);
         for (i, row) in result.rows.iter().skip(start).take(3).enumerate() {
@@ -98,6 +122,16 @@ impl GameUi {
                 [x + 11, top],
             )?;
             scene.set_alpha(bg, 0x33)?;
+            if row.item == 0 {
+                // 9D1A52 在预装表 25 取 ClearReward 第 10 帧，单独绘制金币数。
+                layout::image(scene, assets, &format!("{prefix}:icon:{i}"),
+                    "interface/clearreward.img", 10, [x + 12, top + 1])?;
+                let money = assets.strings.getStr(1116)?.replace("%d", &row.count.to_string());
+                layout::text(scene, assets, font, &format!("{prefix}:name:{i}"), &money,
+                    [x + 45, top + 10, 173, 13], [255; 4])?;
+                continue;
+            }
+            // 9D1A21 保存原图指针，9D158C 直接画图，不像临时交易格那样再绘制 483750。
             item_icon(
                 scene,
                 assets,
@@ -109,6 +143,7 @@ impl GameUi {
             let fields = catalog.item_info(&assets.pvf, row.item)?;
             let part = catalog.0.get(&row.item).map(|e| e.slot);
             let color = item_info::name_color(&fields, part).to_le_bytes();
+            // 9D1ABA → 484990 只读实例 +14 的基础名，不经过 460B61 的强化前缀。
             let mut name = item_info::instance_name(assets, &fields, part, 0)?;
             if row.count > 1 {
                 name.push_str(&format!(" x{}", row.count));
@@ -147,31 +182,5 @@ impl GameUi {
             [x, y - 25, width, 25],
             focused,
         )
-    }
-}
-
-impl GameUi {
-    /// 9F992F、A0479E 显示开启词条，41547E 返回后使用真实实例的强化等级和名称。
-    pub(crate) fn lottery_window(
-        &self,
-        scene: &mut Scene,
-        assets: &mut Assets,
-        font: &mut Font,
-        window: u16,
-        id: u32,
-        result: Option<u8>,
-    ) -> Result<()> {
-        let title = assets.strings.getStr(if result.is_some() {1119} else {1118})?.to_owned();
-        let [x, y, w, h] = dialog::frame(scene, assets, font, "", [19, 9], "dialog-close")?;
-        dialog::centered(scene, assets, font, "lottery:title", &title, [x, y + 6, w, 13])?;
-        let catalog = assets.equipped_catalog()?;
-        let fields = catalog.item_info(&assets.pvf, id)?;
-        let part = catalog.0.get(&id).map(|e| e.slot);
-        let name = item_info::instance_name(assets, &fields, part, result.unwrap_or_default())?;
-        item_icon(scene, assets, "lottery:icon", id, [x + (w - 28) / 2, y + 28])?;
-        dialog::centered(scene, assets, font, "lottery:name", &name, [x, y + 63, w, 13])?;
-        let (key, button) = if result.is_some() {("dialog-ok", 21400)} else {("dialog-cancel", 21401)};
-        layout::numbered_button(scene, assets, font, key, button, [x + (w - 57 + 1) / 2, y + h - 23], 12)?;
-        scene.register_window(scene.id(scene.modal_start)?, u64::from(window), [x, y, w, h], [0; 4], true)
     }
 }

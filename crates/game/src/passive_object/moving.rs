@@ -75,6 +75,16 @@ pub(super) fn straight_landing(
     xy: [i32; 2],
     elapsed: i32,
 ) -> Result<bool> {
+    Ok(straight_sample(motion, doc, xy, elapsed)? == [xy[0], xy[1], 0])
+}
+
+/// 按首次采样重建运动，避免副本已触地而停止积分。消失型保留穿地时的负高度。
+fn straight_sample(
+    motion: &ParticleMotion,
+    doc: &ParticleDocument,
+    xy: [i32; 2],
+    elapsed: i32,
+) -> Result<[i32; 3]> {
     let sample = |age| -> Result<[i32; 3]> {
         let mut m = ParticleMotion::new(motion.spawn, motion.right);
         m.step(doc, m.spawn.at.wrapping_add(age))?;
@@ -91,7 +101,59 @@ pub(super) fn straight_landing(
         let [x,y,_] = sample(mid)?;
         if ordered(x,y) <= ordered(xy[0],xy[1]) {lo=mid;} else {hi=mid-1;}
     }
-    Ok(sample(lo)? == [xy[0],xy[1],0])
+    sample(lo)
+}
+
+/// 角色投掷的 15h 先核对过运动块。17h 回收油瓶后仍需保留这一段 PTL 供后继核验。
+pub(super) struct ThrowLanding {
+    motion: ParticleMotion,
+    doc: Arc<ParticleDocument>,
+    delay: i32,
+}
+
+impl ThrowLanding {
+    /// 只接收角色爆弹和油瓶声明的直线运动。撞墙停弹沿用原坐标核验。
+    pub(super) fn from_throw(o: &PassiveObject) -> Option<Self> {
+        if !o.remote || !matches!(o.getParent(), Some(Key::Character(_))) {
+            return None;
+        }
+        let doc = o.particle.as_ref()?;
+        let delay = match (&o.definition.class, doc.landing.as_str()) {
+            (factory::Class::CNKagelBomb(land, _), "[stop]") => land.clip.duration_ms(),
+            (factory::Class::CNCreateOnDestroyObject(Some(child), _), "[vanish]")
+                if matches!(child.class, factory::Class::CNExplosiveOil(_)) => 0,
+            _ => return None,
+        };
+        if doc.changing_term != 0 || doc.gravity <= 0 || doc.axes[0].first[0] <= 0
+            || doc.axes[0].kind != "[straight line]"
+            || doc.axes[1..].iter().any(|a| !matches!(a.kind.as_str(), "" | "[stop]"))
+        {
+            return None;
+        }
+        Some(Self { motion: o.motion.clone(), doc: doc.clone(), delay })
+    }
+
+    /// 预分流按 PTL 寿命核对。无寿命的直线轴也不能越过 93D260 的速度乘年龄溢出点。
+    /// 实际接收再扣除落地 ANI 所需时间，不能把等待爆炸的时间算成飞行距离。
+    pub(super) fn accepts(&self, [x, y, z]: [i32; 3], now: Option<i32>) -> bool {
+        if z != 0 {
+            return false;
+        }
+        let mut limit = i32::MAX / self.doc.axes[0].first[0];
+        if let Some(life) = self.doc.life.filter(|&ms| ms > 0) {
+            limit = limit.min(life - 1);
+        }
+        if let Some(now) = now {
+            limit = limit.min(self.motion.elapsed_ms(now).saturating_sub(self.delay));
+        }
+        if limit < 0 {
+            return false;
+        }
+        let Ok([sx, sy, sz]) = straight_sample(&self.motion, &self.doc, [x, y], limit) else {
+            return false;
+        };
+        [sx, sy] == [x, y] && if self.doc.landing == "[vanish]" { sz < 0 } else { sz == 0 }
+    }
 }
 
 /// 仅从已获准的本地声明解析路径，报文不携带资源文件名。
@@ -233,7 +295,7 @@ impl ObjectWorld {
     }
 
     /// 动态射角与预置路径在完成本地参数核对后共用实例创建和身份检查。
-    pub(super) fn accept_motion(
+    pub(crate) fn accept_motion(
         &mut self,
         pvf: &Archive,
         p: &Packet,
@@ -323,6 +385,16 @@ impl ObjectWorld {
 }
 
 impl PassiveObject {
+    /// 09h、15h 可先于本轮运动更新到达。只试算 PTL 副本，核验失败不能推进现场。
+    pub(super) fn particle_position_at(&self, now: i32) -> Result<[i32; 3]> {
+        if self.last < now && let Some(doc) = &self.particle {
+            let mut sample = self.motion.clone();
+            sample.step(doc, now)?;
+            return Ok(sample.position.map(round_coordinate));
+        }
+        Ok(self.position())
+    }
+
     /// 943511 的新运动块与显式经过时间共用同一个物理消费者，允许保留原重力和寿命年龄。
     pub(crate) fn install_particle_motion(&mut self,doc:Arc<ParticleDocument>,motion:&ParticleMovement,elapsed:i32,now:i32)->Result<()> {
         ensure!(elapsed>=0,"negative particle elapsed");
@@ -453,7 +525,21 @@ impl PassiveObject {
     }
 }
 impl ObjectWorld {
-    /// 原发射物归属与当前怪物控制席位分离。先验证 09 的物件身份和完整运动块。
+    /// 玩家表的 09h 仅在爆弹受阻或被击回时需要地图。其余职业物件仍自行校验运动块与控制权。
+    pub fn receive_player_particle(
+        &mut self,
+        p: &dnf_protocol::peer::SetParticlePacket,
+        map: &crate::world::CNRDMap,
+        now: i32,
+    ) -> Result<bool> {
+        if self.instances.iter().any(|o| o.peer_id == Some(p.identity) && o.is_kagel_bomb()) {
+            self.receive_monster_particle(p, map, now)
+        } else {
+            self.receive_particle_change(p, now)
+        }
+    }
+
+    /// 上层已核验当前控制者。09 仍以发射时的双标识查找，并核验完整运动块。
     pub fn receive_monster_particle(&mut self,p:&dnf_protocol::peer::SetParticlePacket,
         map:&crate::world::CNRDMap,now:i32)->Result<bool>{
         let Some(o)=self.instances.iter_mut().find(|o|!o.dead && o.remote && o.peer_id==Some(p.identity)) else{return Ok(false)};
@@ -547,6 +633,12 @@ impl ObjectWorld {
                 || dx < 0
                 || dx * 1000 > i64::from(speed) * i64::from(template.life)
             {
+                return Ok(false);
+            }
+        } else if template.axes == [1, 0, 0] && template.changing_term == 0 && template.life > 0 {
+            // 6BB974 在控制席本帧落地后写原点。异席可能还在取上一帧的 XY。
+            // 按 15h 已核对的偏航、方向和重力查找寿命内可达的地面点，不能用任意斜向坐标重启。
+            if !straight_landing(&o.motion, doc, [pos[0], pos[1]], template.life - 1)? {
                 return Ok(false);
             }
         } else if o.position()[..2] != pos[..2] {

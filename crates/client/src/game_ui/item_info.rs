@@ -14,12 +14,43 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use dnf_protocol::{Character, inventory::Item, player::PlayerData};
+use dnf_pvf::ui::parameters::SpriteRef;
 pub use drag::ItemAddress;
 pub(crate) use icon::IconDecoration;
 use serde::Serialize;
 use std::{cell::RefCell, rc::Rc};
 
 pub(crate) type ItemInfoWindow = Rc<RefCell<CNRDItemInfoWindow>>;
+
+/// 428314、42835A 和 98498E 对交易报价、访客商品统一向 59DE80 传入封装参数 1。
+/// 59E1A9 仅为附着类型 3 安装该参数。金币和撤回占位符不创建物品，正式库存另读原封装位。
+pub(super) fn offered_item(assets: &Assets, mut item: Item) -> Result<Item> {
+    if matches!(item.id, 0 | u32::MAX) {
+        return Ok(item);
+    }
+    let catalog = assets.equipped_catalog()?;
+    let attach = if let Some(material) = catalog.1.stackables.get(&item.id)
+        .and_then(|s| s.material.as_ref())
+    {
+        IconDecoration::attach(material.attach_type.as_deref().unwrap_or_default())
+    } else {
+        let fields = catalog.item_info(&assets.pvf, item.id)?;
+        IconDecoration::attach(fields.value("[attach type]"))
+    };
+    item.sealed = u8::from(attach == 3);
+    Ok(item)
+}
+
+/// 宠物消耗品 STK 直接写了韩文，中文客户端的第 13 表另有相同物品号的名称和说明。
+pub(super) fn creature_text(assets: &Assets, id: u32, field: &str) -> Result<Option<String>> {
+    if !assets.equipped_catalog()?.1.stackables.get(&id)
+        .is_some_and(|s| matches!(s.kind.as_str(), "[feed]" | "[creature]")) {
+        return Ok(None);
+    }
+    Ok(assets.optional_script_text(&dnf_pvf::character::TextValue::Reference {
+        table: 13, key: format!("{field}_{id}"),
+    })?.filter(|text| !text.is_empty()))
+}
 
 /// A07275 传给 42 号说明窗口的个人信息上下文。
 pub(super) const PERSONAL_INFO: u8 = 19;
@@ -29,8 +60,19 @@ pub(super) const SHOP_ITEM: u8 = 5;
 /// A8762C 商城右侧物品栏和衣柜使用同一个物品实例上下文。
 pub(super) const CASH_INVENTORY: u8 = 21;
 
-/// A95348 试穿部位显示商品预览，不能取穿戴实例的已选属性。
+/// 963160 和 A3CF4C 都传入显示数量标志，悬停使用拍卖行物品说明上下文 22。
+pub(super) const AUCTION_ITEM: u8 = 22;
+
+/// A95348、A95BE6 的试穿部位和商品图标都使用未选属性的预览实例。
 pub(super) const CASH_TRIAL: u8 = 6;
+
+/// 同为说明上下文 6，只有商品卡可打开 126、127 号附窗，购物篮按外框命中。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum CashSlot {
+    Card,
+    Basket,
+    Checkout,
+}
 
 /// 9FC4CD 为寄信页临时槽传给物品说明窗的上下文。
 pub(super) const MAIL_ITEM: u8 = 13;
@@ -47,6 +89,8 @@ struct Viewer {
     job: u8,
     level: u8,
     creature_level: Option<u8>,
+    /// 仅空间 7 本体和 19 号穿戴槽可用 additional 关联；同模板的宠物独立刷新说明。
+    creatures: Rc<std::collections::BTreeMap<u32, dnf_protocol::creature::Record>>,
     equipped: Vec<WornItem>,
     /// 9CC109 只比较生效等级是否大于零。无角色技能资料的离屏预览保留中性颜色。
     skill_levels: Option<Vec<(i32, i32)>>,
@@ -88,12 +132,15 @@ pub(crate) struct ItemLayer {
     viewer: Option<Viewer>,
     another: Option<(usize, Viewer)>,
     pause: dnf_game::character::state::PauseKind,
+    tower_consumables_only: Option<bool>,
     slots: Vec<Slot>,
     routes: Vec<drag::Route>,
     locks: Vec<dnf_protocol::item_attr::ItemLockState>,
     pub(super) box_started: Option<u64>,
     pub(crate) lock_selection: bool,
     pub(super) reserved: Option<(ItemAddress, u32)>,
+    pub(super) reserved_items: Vec<(ItemAddress, u32)>,
+    pub(super) reserved_gold: u32,
     capture: Option<drag::Capture>,
     pub(super) upgrade_drop: Option<ControlId>,
     pub(super) disjoint_selection: Vec<ItemAddress>,
@@ -116,6 +163,11 @@ struct Slot {
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct ItemHover {
     #[serde(skip)]
+    cash_slot: Option<CashSlot>,
+    /// 9CAC7C 的上下文 10 按商品对象读取店主设定的单价。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    store_price: Option<u32>,
+    #[serde(skip)]
     after: usize,
     #[serde(skip)]
     another: bool,
@@ -129,10 +181,15 @@ pub struct ItemHover {
 }
 
 impl ItemHover {
+    /// 试穿模型使用穿戴部位。商品图标的索引仅用于预览，不对应角色库存。
+    fn cash_product(&self) -> bool {
+        self.cash_slot.is_some()
+    }
+
     /// 一次触摸可能经历多次整页重建，比较实例正文而非随图标变化的绘制序号。
     pub(crate) fn same_item(&self, other: &Self) -> bool {
-        (self.space, self.slot, self.context, &self.item, self.pending)
-            == (other.space, other.slot, other.context, &other.item, other.pending)
+        (self.space, self.slot, self.context, &self.item, self.pending, self.cash_slot)
+            == (other.space, other.slot, other.context, &other.item, other.pending, other.cash_slot)
     }
     /// A89574 商城物品格使用专用的第 80 帧高亮。
     pub(crate) fn draw_highlight(&self, assets: &mut Assets, canvas: &mut Canvas) -> Result<()> {
@@ -149,7 +206,8 @@ impl ItemHover {
 
     /// 个人信息、礼盒和任务奖励各自绘制边框，不叠加背包的 4839E0 高亮。
     pub(crate) fn highlight_after(&self, index: usize) -> bool {
-        self.after == index && !matches!(self.context, PERSONAL_INFO | PACKAGE_ITEM | QUEST_ITEM)
+        self.after == index && !self.cash_product()
+            && !matches!(self.context, PERSONAL_INFO | PACKAGE_ITEM | QUEST_ITEM)
     }
 }
 
@@ -162,6 +220,8 @@ pub struct ItemInfoReport {
     #[serde(flatten)]
     page: InfoPage,
     set: Option<InfoPage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    package_preview: Option<SpriteRef>,
     pub(crate) cursor_alpha: u8,
 }
 
@@ -227,8 +287,9 @@ impl ItemLayer {
     ) -> Option<std::borrow::Cow<'a, Item>> {
         use std::borrow::Cow;
         let item = data.inventory.item(space, slot)?;
-        if let Some((source, remaining)) = self.reserved
-            && (source.space, source.slot, source.id) == (space, slot, item.id)
+        if let Some((_, remaining)) = self.reserved.into_iter()
+            .chain(self.reserved_items.iter().copied())
+            .find(|(source, _)| (source.space, source.slot, source.id) == (space, slot, item.id))
         {
             return (remaining > 0).then(|| Cow::Owned(Item {
                 additional: remaining,
@@ -246,6 +307,7 @@ impl ItemLayer {
         status: Option<&PlayerStatus>,
     ) {
         self.locks.clone_from(&ui.data.item_locks);
+        self.reserved_gold = ui.exchange.gold();
         ui.disjoint_selection(&mut self.disjoint_selection);
         self.viewer = Some(Self::viewer(character, &ui.data, status));
     }
@@ -275,6 +337,7 @@ impl ItemLayer {
                 .local_details()
                 .map(|d| d.creature_level)
                 .filter(|&n| n > 0),
+            creatures: Rc::new(data.creatures.clone()),
             equipped: data
                 .local_details()
                 .into_iter()
@@ -290,7 +353,9 @@ impl ItemLayer {
     }
 
     /// 角色资格在没有悬停窗口时仍生效。复用技能列表，保留未放到快捷栏的被动技能。
-    pub(crate) fn bind_actor(&mut self, runtime: &dnf_game::character::runtime::CharacterRuntime) {
+    pub(crate) fn bind_actor(&mut self, player: &dnf_game::jobs::player::PlayerCharacter) {
+        let runtime = &player.runtime;
+        self.tower_consumables_only = player.skill_environment.tower_consumables_only;
         let Some(viewer) = &mut self.viewer else {
             return;
         };
@@ -384,6 +449,14 @@ impl Scene {
         self.items.routes.clear();
     }
 
+    /// 982BEF 传入 42 号说明窗的物品上下文是 10，单价通过 983540 按实例查找。
+    pub(super) fn private_store_slot(&mut self, owner: ControlId, at: [i32; 2], slot: u16, lot: Option<(&Item, u32)>) {
+        self.item_slot(owner, at, 10, super::private_store::SPACE, slot, lot.map(|(i,_)| i));
+        if let Some(s) = self.items.slots.last_mut() {
+            s.hit.store_price = lot.map(|(_,p)| p);
+        }
+    }
+
     /// 在对应图标后登记高亮绘制位置。相对父控件记录偏移，窗口拖动时无需重新取格。
     pub(super) fn item_slot(
         &mut self,
@@ -410,6 +483,8 @@ impl Scene {
             owner: owner.0,
             offset,
             hit: ItemHover {
+                cash_slot: None,
+                store_price: None,
                 after: self.states.len() - 1,
                 another,
                 pending: false,
@@ -421,6 +496,23 @@ impl Scene {
             },
         });
         offset
+    }
+
+    /// A88FE0 创建单个预览实例。A95B45 对图标两端均作包含比较，定位仍以 28 像素为准。
+    pub(super) fn cash_product_slot(
+        &mut self,
+        owner: ControlId,
+        pos: [i32; 2],
+        slot: u16,
+        id: u32,
+        kind: CashSlot,
+    ) {
+        let item = Item { id, slot, additional: 1, ..Default::default() };
+        self.item_slot(owner, pos, CASH_TRIAL, 0, slot, Some(&item));
+        let s = self.items.slots.last_mut().unwrap();
+        s.hit.cash_slot = Some(kind);
+        let side = if kind == CashSlot::Basket { 30 } else { SIZE + 1 };
+        s.hover_rect = Some([0, 0, side, side]);
     }
 
     /// 98628E、A0F424 分别以槽框和图标为命中起点，显示尺寸均为 34，格距分别为 35 和 38。
@@ -509,8 +601,7 @@ impl Scene {
             self.items.viewer.as_ref()
         }.context("missing item viewer")?;
         if w.current.as_ref().is_none_or(|(old, _, _)| {
-            (old.another, old.context, old.space, old.slot, &old.item, old.pending)
-                != (hit.another, hit.context, hit.space, hit.slot, &hit.item, hit.pending)
+            old.another != hit.another || !old.same_item(hit)
         }) {
             w.current = None;
             w.detailed = false;
@@ -571,6 +662,11 @@ impl ItemInfoReport {
         if let Some(set) = &self.set {
             set.draw(assets, font, canvas)?;
         }
+        // A95C59..A95CE1 将 126/127 放在主说明右侧，BCBAF0 保留 IMG 的裁剪偏移。
+        if let Some(image) = &self.package_preview {
+            let [x, y, w, _] = self.page.rect;
+            canvas.sprite(&assets.sprite(&image.path, image.frame)?, x + w + 10, y);
+        }
         Ok(())
     }
 }
@@ -607,6 +703,7 @@ fn render_item_info_frame(
         monarch: false,
         skill_levels: None,
         creature_level: None,
+        creatures: Default::default(),
         equipped: equipped
             .iter()
             .map(|i| WornItem {
@@ -617,6 +714,8 @@ fn render_item_info_frame(
             .collect(),
     });
     let hit = ItemHover {
+        cash_slot: None,
+        store_price: None,
         after: 0,
         another: false,
         pending: false,

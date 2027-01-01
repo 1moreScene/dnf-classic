@@ -98,16 +98,7 @@ impl TowerRules {
         flags: usize,
     ) -> Result<Self> {
         let i = usize::from(floor.checked_sub(1).context("invalid tower floor")?);
-        let max = dgn
-            .parameters
-            .iter()
-            .find_map(|(n, v)| match v {
-                Parameter::Integer(nr) if n == "[tower max clear item num]" => {
-                    usize::try_from(*nr).ok()
-                }
-                _ => None,
-            })
-            .context("missing tower card limit")?;
+        let max = dgn.tower_max_clear_item_num().context("missing tower card limit")?;
         let prob = doc.field("[reward item prob]")?;
         ensure!(
             prob.values.len() == 3 && flags <= 3,

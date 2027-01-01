@@ -428,7 +428,7 @@ impl Output {
         if !self.active || self.stream.is_none() {
             // 不补播中断期间的声音，但音量和停组必须在恢复后的首块混音之前生效。
             for command in scene.audio.commands.drain(..) {
-                if !matches!(command, Command::Play { .. }) {
+                if !matches!(command, Command::Play { .. } | Command::PlayDelayed { .. }) {
                     let _ = tx.send(Update::Command(command));
                 }
             }

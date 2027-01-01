@@ -9,7 +9,7 @@
 内容分类 `text_lexed`：4 个文件。示例：
 
 - equipment/oldequipmentstatinfolist.dat
-- etc/iteminfo.dat
+- `etc/iteminfo.dat` 为无标签的[拍卖行目录](../../../resources/auction-server.md)。8E9EA0 每行依次读物品编号、稀有度、六个职业标志、等级、两段反引号名称、分类编号。17917 行共 215004 个字段。
 - skill/rdarkeyindex.dat
 
 | 原始标签 | 次数 | 文件数 | 首个位置（行号从 1 开始） | 支持范围 |

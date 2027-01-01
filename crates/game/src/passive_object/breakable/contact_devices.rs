@@ -96,17 +96,20 @@ impl PassiveObject {
         Ok(true)
     }
 
-    /// 60D674 以方向 4 在原处投放子对象，15h 先于 17h 交付。
-    pub(super) fn pressure_child(&mut self) {
-        let d = &self.definition.document.int_data;
-        self.stage.mechanism.started = true;
-        self.map_child(
-            d[0] as u32,
-            d[1],
-            self.position(),
-            String::new(),
-            dnf_protocol::peer::ObjectDirection::Neutral,
-        );
+    /// 60D610 在本帧动画更新后检查结束位。60D674 先发 15h，60D680 再发 17h。
+    /// 借用房主编号的 MAP 子物件沿用机关队列。怪物地雷仍由原发射者处理后继。
+    pub(in crate::passive_object) fn advance_pressure_mine(
+        &mut self, children: &mut Vec<map_child::Child>,
+    ) -> Result<()> {
+        if !self.remote && self.inherited_attack.is_none() && self.stage.device.active
+            && !self.stage.mechanism.started && self.attached.iter().all(|a| IsEnd(&a.clock))
+            && let factory::Class::Mine(None, child, level) = &self.definition.class
+        {
+            children.push(self.device_child(child, *level, self.position(), self.motion.right, None));
+            self.stage.mechanism.started = true;
+            self.destroy()?;
+        }
+        Ok(())
     }
 
     /// 6244E0 清计数并切换方向，同房间升降吊灯在本次更新消费方向。
@@ -121,9 +124,10 @@ impl PassiveObject {
         Ok(())
     }
 
-    /// DAD09C 与 D969CC 的 +274 同为 5EFBE0，不要求 OBJ 声明耐久。
+    /// DAD09C、D969CC 与 D54B8C 的 +274 同为 5EFBE0，不要求 OBJ 声明耐久。
     pub(crate) fn disarms_on_hit(&self) -> bool {
         self.kind() == Some(MinePressure) || self.erases_objects()
+            || matches!(self.definition.class, factory::Class::CNBoomerang { .. })
     }
 
     /// 62DB30 读取攻击元素和 +178 的攻击类型，判交与接收 13h 共用。
@@ -240,17 +244,6 @@ impl PassiveObject {
             .is_some_and(|at| now.wrapping_sub(at) >= 0);
         let elapsed = now.wrapping_sub(self.stage.device.last);
         match self.kind() {
-            Some(MinePressure)
-                if !self.remote
-                    // 怪物发射的地雷在原发射者的编号池中发布，不能再入地图创建队列。
-                    && self.inherited_attack.is_none()
-                    && self.stage.device.active
-                    && !self.stage.mechanism.started
-                    && self.attached.iter().all(|a| IsEnd(&a.clock)) =>
-            {
-                self.pressure_child();
-                self.destroy()?;
-            }
             Some(Chandelier | ChandelierWithAction) => {
                 if due {
                     self.stage.mechanism.timer = None;

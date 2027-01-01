@@ -18,11 +18,12 @@ pub(super) fn accepts(
     let (Some(info), Some(details)) = (&data.skill_info, data.local_details()) else {
         return Ok(false);
     };
-    let equipment = store.equipment_rules.collect(
+    let equipment = store.equipment_rules.collect_with_creature(
         &store.archive,
         &store.equipment,
         actor.job,
         &details.equipment,
+        data.active_creature().is_some_and(|record| record.alive()),
     )?;
     matches_cost(&store.archive, actor.job, &info.skills, &equipment, amount)
 }

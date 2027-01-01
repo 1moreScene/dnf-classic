@@ -42,3 +42,55 @@ fn slow_receiver_preserves_departure() {
     assert!(!outbox.queue(&status));
     assert!(outbox.0.lock().unwrap().overflow);
 }
+
+/// 26029 的气球取公开身份中的宠物编号。63000 对应 Faras 种类 1，首次出战为 1 级。
+#[test]
+fn equipment_title_creature_profile() -> Result<()> {
+    use wire::player::{CharacterDetails, CurrentCharacterInfo};
+
+    let fixture = crate::db::TestDatabase::new()?;
+    let pvf = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client/Script.pvf");
+    let mut store = crate::Store::open(&fixture.path, &crate::Resources::Files(pvf))?;
+    fixture.connect(&[1])?.execute(
+        "INSERT INTO character_items(character_id,space,slot,item_id) VALUES(1,3,10,26029),(1,3,19,63000)",
+        [],
+    )?;
+    let mut row = store.list(1)?.pop().unwrap();
+    // 依次出战、卸下、再次出战和已到期。复用同一角色，避免上一份资料中的非零编号残留。
+    for (space, expires, pet) in [(3, 0, 63000), (7, 0, 0), (3, 0, 63000), (3, 1, 0)] {
+        store.database.execute(
+            "UPDATE character_items SET space=?1,expires_at=?2 WHERE character_id=1 AND item_id=63000",
+            [space, expires],
+        )?;
+        let (frames, ..) = store.player_frames(&mut row, 17, crate::stamina::Phase::Login)?;
+        let mut users = frames.iter().filter(|f| f.opcode == wire::USERINFO);
+        let mut profile = None;
+        let public = CurrentCharacterInfo::read_users(&users.next().unwrap().body, |id, p| {
+            profile = Some((id, p.creature_item));
+        })?;
+        assert_eq!(profile, Some((17, pet)));
+        let details = CharacterDetails::parse(&users.next().unwrap().body)?;
+        assert_eq!(details.len(), 1);
+        let detail = &details[0];
+        assert_eq!(
+            (detail.actor_id, detail.creature_level),
+            (17, u8::from(pet != 0))
+        );
+        for (slot, expected) in [(10, Some(26029)), (19, (pet != 0).then_some(pet))] {
+            let appearance = &public[&17].0.appearance;
+            assert_eq!(
+                appearance.iter().find(|a| a.slot == slot).map(|a| a.item),
+                expected
+            );
+            assert_eq!(
+                detail
+                    .equipment
+                    .iter()
+                    .find(|a| a.slot == slot)
+                    .map(|a| a.id),
+                expected
+            );
+        }
+    }
+    Ok(())
+}

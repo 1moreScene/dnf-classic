@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import test_party as party
 import test_party_combat as combat
+from test_career_dungeons import check_death
 
 
 class SpinePeer(party.characters.Peer):
@@ -90,7 +91,8 @@ class SpineParty(unittest.TestCase):
         machine = party.DungeonMachine()
         masks = [machine.loading(*party.loading_data(self.root, name), mask=0x5566) for name in names]
         self.ready(users, masks)
-        uid = struct.unpack_from('<H', room, 14)[0]
+        first = struct.unpack_from('<HBHHBBBB', room, 11)
+        uid = first[2]
         command = struct.pack('<HH25x', uid, host.actor)
         self.assign(member, uid, member.actor, accepted=False)
         self.assign(host, uid, member.actor)
@@ -102,7 +104,7 @@ class SpineParty(unittest.TestCase):
         notices = []
         for p in users:
             notices.append(self.read(p, 38))
-            self.assertEqual(notices[-1][:2], struct.pack('<H', uid))
+            check_death(self, p, first, notices[-1])
             self.assertGreater(struct.unpack_from('<I', self.read(p, 37), 1)[0], 0)
         self.assertEqual(notices[0], notices[1])
         after = self.progress()
@@ -129,8 +131,8 @@ class SpineParty(unittest.TestCase):
                 host.send(42, struct.pack('<HH25x', row[2], host.actor))
                 hits = [self.read(p, 38) for p in users]
                 self.assertEqual(hits[0], hits[1])
-                self.assertEqual(struct.unpack_from('<H', hits[0])[0], row[2])
-                for p in users:
+                for p, body in zip(users, hits, strict=True):
+                    check_death(self, p, row, body)
                     self.read(p, 37)
             return {r[2] for r in rows}
 

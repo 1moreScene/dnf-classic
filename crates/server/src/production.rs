@@ -61,7 +61,7 @@ impl Session {
             let next = count
                 .saturating_add(1)
                 .min((table.giveup_cost.len() - 1).try_into()?);
-            tx.execute("INSERT INTO character_expert_giveups(character_id,count) VALUES(?1,?2) ON CONFLICT(character_id) DO UPDATE SET count=excluded.count",params![id,next])?;
+            tx.execute("INSERT INTO character_expert_giveups(character_id,count) VALUES(?1,?2) ON DUPLICATE KEY UPDATE count=VALUES(count)",params![id,next])?;
             for &(skill, _) in &table.skills {
                 tx.execute(
                     "DELETE FROM character_skills WHERE character_id=?1 AND skill_id=?2",

@@ -9,6 +9,6 @@ impl Combat {
         seats: [Option<(u16, i64)>; 4],
         updates: &mut Vec<(u16, Frame)>,
     ) -> Result<Result<Frame, u8>> {
-        self.distribute(uid, position, actor, store, seats, updates, None, false)
+        self.distribute(uid, position, actor, store, &Default::default(), seats, updates, None, false)
     }
 }

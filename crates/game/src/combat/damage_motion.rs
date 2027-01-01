@@ -90,6 +90,16 @@ impl DamageMotionCategory {
         }
     }
 }
+
+/// 练习决斗的两项独立开关。重新开启后的第一次有效更新只累计开启后的经过时间。
+#[derive(Clone, Copy, Debug, Default)]
+enum DamageMotionTracking {
+    #[default]
+    Active,
+    Disabled,
+    Resumed(f32),
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 pub struct DamageMotionBonusState {
     pub previous_category: i32,
@@ -97,6 +107,9 @@ pub struct DamageMotionBonusState {
     pub previous_time_ms: f32,
     pub weighted_time_ms: [f32; 2],
     pub idle_time_ms: [f32; 2],
+    /// 练习选择不属于原 4E5380 的字段，原版比对探针始终按两项开启执行。
+    #[serde(skip)]
+    tracking: [DamageMotionTracking; 2],
 }
 impl Default for DamageMotionBonusState {
     /// 原 4E5380 将上一类别设为 -1，其余累计和时钟快照清零。
@@ -106,10 +119,33 @@ impl Default for DamageMotionBonusState {
             previous_time_ms: 0.,
             weighted_time_ms: [0.; 2],
             idle_time_ms: [0.; 2],
+            tracking: Default::default(),
         }
     }
 }
 impl DamageMotionBonusState {
+    /// 4E1A00 先处理 STUCK，再处理硬直恢复。
+    pub(crate) fn enabled(&self) -> [bool; 2] {
+        self.tracking
+            .map(|item| !matches!(item, DamageMotionTracking::Disabled))
+    }
+
+    /// 分别撤销加权时间和闲置时间，不重设另一项所依赖的动作类别和时钟。
+    pub(crate) fn set_enabled(&mut self, enabled: [bool; 2], now_ms: i32) {
+        let previous = self.enabled();
+        for (i, on) in enabled.into_iter().enumerate() {
+            if on != previous[i] {
+                self.weighted_time_ms[i] = 0.;
+                self.idle_time_ms[i] = 0.;
+                self.tracking[i] = if on {
+                    DamageMotionTracking::Resumed(now_ms as f32)
+                } else {
+                    DamageMotionTracking::Disabled
+                };
+            }
+        }
+    }
+
     /// 原完整 4E1A00 的状态更新；累计上一动作的时间，末尾才保存当前分类。
     pub fn update(
         &mut self,
@@ -129,8 +165,16 @@ impl DamageMotionBonusState {
             "invalid previous damage motion category"
         );
         for (index, rule) in [&rules.stuck, &rules.hit_recovery].into_iter().enumerate() {
-            let elapsed =
-                (f64::from(actor_elapsed_ms() as f32) - f64::from(self.previous_time_ms)) as f32;
+            let now = actor_elapsed_ms() as f32;
+            let previous = match self.tracking[index] {
+                DamageMotionTracking::Active => self.previous_time_ms,
+                DamageMotionTracking::Disabled => continue,
+                DamageMotionTracking::Resumed(start) => {
+                    self.tracking[index] = DamageMotionTracking::Active;
+                    start
+                }
+            };
+            let elapsed = (f64::from(now) - f64::from(previous)) as f32;
             if self.previous_category != -1 {
                 let amount = elapsed * rule.weights[self.previous_category as usize];
                 self.weighted_time_ms[index] += amount;
@@ -159,7 +203,7 @@ impl DamageMotionBonusState {
     }
     /// 原 4E1FF0：最终二次式先保存 f32，再乘 D1CAE4 的 f32 0.1 作为 x87 返回值。
     pub fn stuck_bonus(&self, context: DamageMotionContext, rule: &DamageMotionBonusRule) -> f64 {
-        if context.enabled() {
+        if context.enabled() && self.enabled()[0] {
             f64::from(self.scaled_time(0, rule) as f32) * f64::from(0.1_f32)
         } else {
             0.
@@ -171,7 +215,7 @@ impl DamageMotionBonusState {
         context: DamageMotionContext,
         rule: &DamageMotionBonusRule,
     ) -> i32 {
-        if context.enabled() {
+        if context.enabled() && self.enabled()[1] {
             truncate_i32(self.scaled_time(1, rule))
         } else {
             0

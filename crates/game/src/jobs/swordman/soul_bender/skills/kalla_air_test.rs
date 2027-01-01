@@ -33,6 +33,7 @@ fn jump_and_attack(long_jump: bool, skip_frames: bool) -> Result<()> {
     let mut p = caster(&a, true)?;
     let mut peer = caster(&a, false)?;
     let map = CNRDMap {
+        original_gate_cells: Default::default(),
         tiles: vec![vec![[0; 14]; 80]; 30],
         extended_tiles: vec![],
         virtual_movable_area: vec![],

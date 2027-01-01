@@ -158,7 +158,7 @@ class ChatGM(unittest.TestCase):
         """角色与公会使用不同主键，踢出只作用于同频道另一名角色。"""
         a,b=self.player('公会甲'),self.player('公会乙')
         with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
-            db.execute("INSERT INTO guilds VALUES(99,'试验','guildtest')")
+            db.execute("INSERT INTO guilds(guild_id,name) VALUES(99,'试验')")
             db.execute("INSERT INTO guild_state(guild_id,master) SELECT 99,character_id FROM characters WHERE name='公会甲'")
             db.execute("INSERT INTO guild_members SELECT character_id,99,0 FROM characters WHERE name='公会甲'")
             db.execute("INSERT INTO character_expert_jobs SELECT character_id,3,0 FROM characters WHERE name='公会甲'")

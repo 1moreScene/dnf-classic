@@ -62,7 +62,7 @@ impl Rider {
 }
 impl Monster {
     /// 7E99E0 退招停止 18 组声音，原槽 2、5 各自重启清命中计时。
-    pub(super) fn enter_rider(&mut self, previous: State, now: i32) {
+    pub(super) fn enter_rider(&mut self, now: i32) {
         let Some(r) = self.rider.as_mut() else { return };
         if r.spin.take().is_some() {
             r.reacting = false;
@@ -81,8 +81,6 @@ impl Monster {
                 }
                 _ => {}
             },
-            State::Damage => self.native.sounds.push("R_B_HEADLESS_DMG"),
-            State::Down if previous != State::Down => self.native.sounds.push("R_B_HEADLESS_DIE"),
             _ => {}
         }
     }
@@ -170,6 +168,7 @@ impl Monster {
         )? {
             r.aura = None;
         }
+        let previous_phase = r.phase;
         match r.phase {
             0 if self.hp < max / 3 * 2 => {
                 r.phase = 1;
@@ -186,6 +185,11 @@ impl Monster {
                 }
             }
             _ => {}
+        }
+        // 7E96AF、7E96EF 在提升速度和首次跨半血时各交一次，两端均可执行。
+        if r.phase != previous_phase && matches!(r.phase, 1 | 2) {
+            let line = 4 + usize::from(r.phase);
+            self.request_speech(24, Some(line), false);
         }
         if counter {
             let i = self.data.attack_slot(6).context("missing horse attack")?;

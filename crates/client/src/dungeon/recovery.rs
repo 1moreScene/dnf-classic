@@ -74,12 +74,6 @@ impl DungeonScene {
         let repeat = stk.projectile.as_deref().is_some_and(|item| source.active.player.double_throw_active(item));
         if r.network_identity != Some(packet.identity)
             || r.hp.dead
-            || !stk.usable_in_room(
-                packet.item,
-                r.level.into(),
-                dnf_game::inventory::unix_seconds(),
-                self.entry.tower_floor().and_then(|_|self.entry.script().tower_consumables_only()),
-            )
             || source
                 .last_item
                 .is_some_and(|last| packet.time.wrapping_sub(last) as i32 <= 0)
@@ -88,6 +82,18 @@ impl DungeonScene {
                 .accepts_use(packet.item, stk.cool_time, packet.time as i32, repeat)
         {
             return Ok(false);
+        }
+        let tower = self.entry.tower_floor().and_then(|_| self.entry.script().tower_consumables_only());
+        let seconds = dnf_game::inventory::unix_seconds();
+        if !stk.usable_in_room(packet.item, r.level.into(), seconds, tower) {
+            // 890298 不经过背包 +45C。其余 18h 仍须通过原有塔内 STK 资格检查。
+            if tower != Some(true) || !stk.usable_in_dungeon(packet.item, r.level.into(), seconds) {
+                return Ok(false);
+            }
+            let Some(pet) = self.creatures.get_mut(&sender) else { return Ok(false) };
+            if !pet.accept_snack(&local.catalog, pvf, packet.item)? {
+                return Ok(false);
+            }
         }
         source.last_item = Some(packet.time);
         source.item_times.confirm_use(packet.item, stk.cool_time, packet.time as i32, repeat);
@@ -106,6 +112,7 @@ impl DungeonScene {
         let stk = &local.catalog.1.stackables[&packet.item];
         let rule = stk.recovery.as_deref().copied();
         let coin = stk.consumable.as_ref().and_then(|c| c.coin);
+        let dispel_all = stk.consumable.as_ref().is_some_and(|c| c.dispel_all);
         let holy_blessing = stk.consumable.as_ref().and_then(|c| c.holy_blessing_ms);
         let projectile = stk.projectile.clone();
         let summon = stk.consumable.as_ref().and_then(|c| c.summon);
@@ -126,6 +133,9 @@ impl DungeonScene {
         if let Some(sound) = &sound {
             source.player.runtime.resources.play(sound);
         }
+        if dispel_all {
+            dnf_game::character::recovery::dispel_all(&mut source.player)?;
+        }
         if let Some(duration) = holy_blessing {
             // 5AAC69 只有本机使用者入栏。观察席只为复活币选择保留来源的期限。
             source.effects.start_holy_blessing(now, duration);
@@ -139,6 +149,7 @@ impl DungeonScene {
                 .use_throw(pvf, projectile, seat, now, remote.is_some())?;
             return Ok(());
         }
+        let group = party::effect_team(self.pvp.as_ref(), &source.player.runtime)?;
         if let Some(s) = summon {
             self.summons.from_item(
                 pvf,
@@ -147,12 +158,7 @@ impl DungeonScene {
                 packet.identity,
                 packet.identity,
                 seat,
-                self.pvp
-                    .as_ref()
-                    .map(|p| p.team(source.actor_id))
-                    .transpose()?
-                    .unwrap_or(0)
-                    .into(),
+                group.into(),
                 now,
             )?;
         }
@@ -168,12 +174,6 @@ impl DungeonScene {
             }
             return Ok(());
         }
-        let group = self
-            .pvp
-            .as_ref()
-            .map(|p| p.team(source.actor_id))
-            .transpose()?
-            .unwrap_or(0);
         if let Some(rule) = rule {
             source
                 .effects
@@ -230,14 +230,7 @@ impl DungeonScene {
                 let r = &mut m.player.runtime;
                 if r.hp.dead
                     || (r.network_identity != Some(packet.identity)
-                        && (!stats.party
-                            || self
-                                .pvp
-                                .as_ref()
-                                .map(|p| p.team(m.actor_id))
-                                .transpose()?
-                                .unwrap_or(0)
-                                != group))
+                        && (!stats.party || party::effect_team(self.pvp.as_ref(), r)? != group))
                 {
                     continue;
                 }
@@ -258,16 +251,19 @@ impl DungeonScene {
             }
         }
         if let Some(status) = rule.and_then(|r| r.cure).filter(|s| s.party) {
-            if remote.is_some() {
+            // 这里只扩散标为 party 的解除。使用者自身由 use_recovery 处理一次。
+            let war_group = self.war.as_ref().map(|_| group);
+            let ally = |r: &CharacterRuntime| war_group.is_none() || r.pvp_group == war_group;
+            if remote.is_some() && ally(&local.player.runtime) {
                 cure(&mut local.player, status, pvf, now)?;
             }
             for (i, m) in self.others.iter_mut().enumerate() {
-                if Some(i) != remote {
+                if Some(i) != remote && ally(&m.active.player.runtime) {
                     cure(&mut m.active.player, status, pvf, now)?;
                 }
             }
             for apc in &mut self.combat.battle.apcs {
-                if apc.team == 0 {
+                if apc.team == war_group.unwrap_or_default() {
                     cure(&mut apc.player, status, pvf, now)?;
                 }
             }
@@ -404,12 +400,7 @@ impl DungeonScene {
         for member in
             std::iter::once(&mut *local).chain(self.others.iter_mut().map(|m| &mut m.active))
         {
-            let team = self
-                .pvp
-                .as_ref()
-                .map(|p| p.team(member.actor_id))
-                .transpose()?
-                .unwrap_or(0);
+            let team = party::effect_team(self.pvp.as_ref(), &member.player.runtime)?;
             circle.apply(&mut member.player.runtime, team, now);
         }
         for apc in &mut self.combat.battle.apcs {
@@ -454,12 +445,7 @@ impl DungeonScene {
             .chain(self.others.iter_mut().map(|m| &mut m.active))
             .find(|m| m.player.runtime.network_identity == Some(hit.target))
         {
-            let team = self
-                .pvp
-                .as_ref()
-                .map(|p| p.team(m.actor_id))
-                .transpose()?
-                .unwrap_or(0);
+            let team = party::effect_team(self.pvp.as_ref(), &m.player.runtime)?;
             circle.apply(&mut m.player.runtime, team, now)
         } else if let Some(apc) = self
             .combat

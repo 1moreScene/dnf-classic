@@ -37,6 +37,13 @@ pub(crate) struct Stores {
     income: u32,
 }
 impl Stores {
+    /// 4328FC → 4B16E0 只有在摊位所属城镇与区域同时一致时才把 +1D0 置一。
+    pub(crate) fn open_in(&self, actor: u16, entry: &dnf_protocol::town::AreaState) -> bool {
+        self.shops.get(&actor).is_some_and(|shop| {
+            (shop.town, shop.area) == (entry.town, entry.area)
+        })
+    }
+
     /// 店主的收摊结算用 217 通知的余额差。
     pub(crate) fn income(&self) -> u32 {
         self.income

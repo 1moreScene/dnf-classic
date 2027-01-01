@@ -10,6 +10,11 @@ use dnf_protocol::peer::{SummonCircleData, SummonPacket, WarningData};
 
 /// CNColdHeart 是可受击的友方地图怪物，登记控制席和死亡，但不参与必杀、经验或掉落。
 pub fn nonblocking_monster(id: u16) -> bool {
+    cold_heart(id)
+}
+
+/// 86A4F0 注销 CNColdHeart，86A638 仅在该保护目标破坏后禁止使用复活币。
+pub fn cold_heart(id: u16) -> bool {
     id == 1034
 }
 

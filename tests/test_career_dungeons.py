@@ -25,6 +25,20 @@ def script(folder, index):
     return dict(fields(pvf.read(f'{folder}/{path.lower()}').decode('cp949')))
 
 
+def check_death(test, peer, row, body):
+    """校验 38 中的地图实例。精英、精英 APC 与转移领主位置的假领主必须紧接同一计数的 50。"""
+    uid, drops = struct.unpack_from('<HB', body)
+    test.assertEqual(uid, row[2])
+    offset = 3 + drops * struct.calcsize('<HIIHBHH')
+    reserved, marks, moved = struct.unpack_from('<BBB', body, offset)
+    test.assertEqual(reserved, 0)
+    test.assertIn(moved, (0, 1))
+    test.assertEqual(len(body), offset + 3 + 2 * moved)
+    if row[5] in (1, 6) or moved:
+        test.assertLessEqual(marks, 127)
+        test.assertEqual(peer.receive(), (0, 50, bytes([marks])))
+
+
 # 与 MAP 的 pathgate pos 同序，分别是左、右、上、下。
 GATES = [(-1, 0, 4), (1, 0, 1), (0, -1, 2), (0, 1, 8)]
 
@@ -179,7 +193,7 @@ class CareerDungeons(unittest.TestCase):
             mobs = list(struct.iter_unpack('<HBHHBBBB', room[11:11+11*count]))
             for row in sorted(mobs, key=lambda r: r[5] == 3):
                 p.send(42, struct.pack('<HH25x', row[2], p.actor))
-                self.assertEqual(struct.unpack_from('<H', self.until(p, 38, (37,)))[0], row[2])
+                check_death(self, p, row, self.until(p, 38, (37,)))
             if rescue and tuple(room[:2]) == target:
                 p.send(35, struct.pack('<HB', 851, 0))
                 reply = p.receive()

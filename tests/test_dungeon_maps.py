@@ -284,7 +284,8 @@ class OrdinaryMaps(unittest.TestCase):
         self.assertEqual(set(map(int, audio)), maps)
         self.assertEqual(audio['6401'], ['M_HAMELN'])
         self.assertEqual(audio['6402'], ['M_HAMELN'])
-        self.assertEqual(audio['6416'], ['M_HAMELN_BOSS'])
+        for index in (6418, 6420, 6424, 6416, 6422, 6423):
+            self.assertEqual(audio[str(index)], ['M_HAMELN_BOSS'])
         report = json.loads((PVF.parent / 'dungeon-entry-resources.json').read_bytes())
         self.assertFalse(set(expanded['monsters']['sources'].values()) - report['scripts'].keys())
         self.assertIn('monster/thief/mouseheadsueanimation/stay.ani', report['scripts'])
@@ -297,7 +298,7 @@ class OrdinaryMaps(unittest.TestCase):
         opened = set(expanded['dungeons']) - self.catalog['dungeons'].keys()
         self.assertEqual({row['dungeon'] for row in rows}, set(map(int, opened)))
         hameln = {r['map'] for r in rows if r['dungeon'] == 51}
-        self.assertTrue({6401, 6402, 6417, 6416} <= hameln)
+        self.assertTrue({6401, 6402, 6417, 6418, 6420, 6424, 6416, 6422, 6423} <= hameln)
 
     def test_projectile_layers(self):
         """独立读取所有已挂载 MOB 的投掷编号，按原 OBJ 的主体和附层逐帧核对客户端绘制。"""
@@ -337,6 +338,10 @@ class OrdinaryMaps(unittest.TestCase):
             [PROBE.with_name('dungeon_catalog' + EXT), PVF, '--battle', '--all-quests'], timeout=600))
         self.assertEqual(result['rooms'], len(result['spawns']))
         self.assertIn([3, 50092, 53, 0], result['spawns']['6402'][1][0])
+        for index, mob in [(6418, 1078), (6420, 1078), (6424, 1078),
+                           (6416, 1077), (6422, 1077), (6423, 1077)]:
+            for rows in result['spawns'][str(index)][1]:
+                self.assertEqual([m for _, m, _, role in rows if role == 3], [mob])
         self.assertEqual(result['errors'], {})
 
     def animation_frames(self, animations):

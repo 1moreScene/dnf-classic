@@ -109,33 +109,3 @@ impl Monster {
         Ok(Some(false))
     }
 }
-
-impl Battle {
-    /// 6D1D48 遍历仍在保护阶段的念气罩。离开、破罩或注销后回到原有受击类型。
-    pub(super) fn refresh_nen_guards(&mut self) {
-        // 本版所有 30517 均从 CNRebirthLeader 的投掷表创建，普通房无需扫描弹体。
-        if !self
-            .monsters
-            .iter()
-            .any(|m| m.leader.is_some() || m.nen_guard)
-        {
-            return;
-        }
-        let mut areas = Vec::new();
-        for m in &self.monsters {
-            for o in &m.objects.instances {
-                if let Some((point, radius)) = o.nen_guard_area() {
-                    areas.push((o.team.unwrap_or_else(|| m.team().into()), point, radius));
-                }
-            }
-        }
-        for m in &mut self.monsters {
-            m.nen_guard = areas.iter().any(|&(team, point, radius)| {
-                let pos = m.position();
-                i32::from(m.team()) == team
-                    && pos[2] <= radius * 3 / 2
-                    && crate::character::equipment_effects::object_in_range(point, pos, radius)
-            });
-        }
-    }
-}

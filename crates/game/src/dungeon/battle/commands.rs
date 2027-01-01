@@ -15,7 +15,7 @@ impl Motion {
 
 pub(super) struct Order {
     pub command: i32,
-    focus: Option<[u16; 2]>,
+    pub(super) focus: Option<[u16; 2]>,
     end: Option<i32>,
 }
 impl Order {
@@ -71,10 +71,12 @@ impl Monster {
             exec.events.extend(frames.iter().copied().map(Event::Frame));
         }
     }
-    /// 4CD570 优先取 +308，指定对象已经离场时重新使用普通选敌。
+    /// 7ACAB4 → 546C80 本轮思考后再清除到期命令，不触发 544DC0 的发言。
     pub(super) fn command_focus(&mut self, now: i32) -> Option<[u16; 2]> {
         if self.order.as_ref().is_some_and(|o| o.expired(now)) {
+            let old = self.script_target();
             self.order = None;
+            self.script_target_changed(old, false);
         }
         self.order.as_ref()?.focus
     }
@@ -148,7 +150,7 @@ impl Monster {
                     continue;
                 };
                 let focus = if use_target == 1 {
-                    self.control.target.and_then(|key| match key {
+                    me.ai_target.and_then(|key| match key {
                         Key::Monster(id) | Key::Character(id) => Some(id),
                         _ => None,
                     })
@@ -262,6 +264,12 @@ impl Battle {
         else {
             return false;
         };
+        // 7AC667…7AC6A6 找不到指定实例时仍安装命令，只把 +308 留空。
+        let focus = focus.filter(|&id| {
+            self.roster.members.iter().flatten().any(|&actor| [0x111, actor] == id)
+                || self.apcs.iter().any(|a| !a.acknowledged && a.identity() == id)
+                || self.monsters.iter().any(|m| !m.acknowledged && m.identity() == id)
+        });
         let Some(m) = self.monsters.iter_mut().find(|m| {
             m.identity() == p.target
                 && m.master() == Some(p.controller)
@@ -271,7 +279,9 @@ impl Battle {
         }) else {
             return false;
         };
+        let old = m.script_target();
         m.order = Some(Order::new(command, duration, focus, now));
+        m.script_target_changed(old, true);
         true
     }
     /// 只接受本房间其他控制者从带有同一命令的已登记 ACT 发来的请求。

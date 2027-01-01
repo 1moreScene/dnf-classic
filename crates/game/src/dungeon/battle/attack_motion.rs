@@ -15,6 +15,7 @@ pub(super) const BANTU_THROW: u8 = 19;
 pub(super) const BANTU_RELEASE: u8 = 20;
 mod attached;
 mod tree_grab;
+pub(super) mod zepplin;
 mod bantu;
 pub(super) mod ice_tiger;
 use crate::physics::{AxisMotionState, BASE_GRAVITY, MotionAxis, control::PhysicsControlState};
@@ -133,7 +134,7 @@ pub(super) struct AttackMotion {
     pub(super) emerging: bool,
     landed: bool,
     pub(super) started: i32,
-    shots: usize,
+    cannon: zepplin::Cannon,
     pub(super) emitted: usize,
     pub(super) spirit: Option<Box<higher_spirit::Cast>>,
     pub(super) spirit_contacts: Vec<summoner::explosion::ContactExplosion>,
@@ -242,6 +243,8 @@ impl Parameters {
     ) -> Result<Self> {
         let id = info.monster_index;
         let slots: &[usize] = match id {
+            280 | 55007 => &[6,7],
+            281 => &[0,1,2,3,6,7,8,9],
             1085=>&[8,9,10,11,12,13],
             904=>&[0,1,2,6],
             500 | 502 => &[0,1,2,3,4,5,6,7],
@@ -920,6 +923,8 @@ impl Monster {
     /// 地面冲刺和跳跃攻击逐轴检查通行。撞墙只限制受阻的平面轴，不提前结束浮空。
     pub(super) fn fly(&mut self, map: &CNRDMap, dt: i32) -> Result<()> {
         let mut foot = self.footprint();
+        // 836F18 横冲沿用 +214 读取的当前 +1F0，下压期间该字段临时切至低空高度。
+        let floating_height = if self.zepplin_pressing() { self.zepplin_press_height() } else { self.data.floating_height };
         let Some(axes) = &mut self.attack_motion.axes else {
             return Ok(());
         };
@@ -931,7 +936,7 @@ impl Monster {
                 dt,
                 Some(&mut |v| {
                     foot.position[i] = v;
-                    map.can_place_instance(&foot, self.data.floating_height, &[], &self.passage)
+                    map.can_place_instance(&foot, floating_height, &[], &self.passage)
                 }),
             )? == AxisMotionState::Blocked && a.acceleration == 0
             {
@@ -965,6 +970,7 @@ impl Monster {
     /// 远端以 04 的速度与高度恢复同一跳跃，不重复选择目标或重置攻击时钟。
     pub(super) fn receive_flight(&mut self, p: &dnf_protocol::peer::MotionPacket) -> Result<()> {
         if self.air_drop_falling() || self.moving_doll() && self.state==State::Waiting
+            || self.zepplin_charging() && p.velocity[0] != 0.
             || sky_dragon::lakius(self.info.monster_index) && self.state==State::Custom(0)
             || self.golem_sliding() || self.legion_sliding() || self.knight_defending() || matches!(self.state,State::Jump(crate::character::state::JumpPhase::Airborne)) {
             self.attack_motion.axes=Some(std::array::from_fn(|i|MotionAxis{position:p.position[i],velocity:p.velocity[i],acceleration:p.acceleration[i],acceleration_remaining_ms:p.remaining[i]}));
@@ -977,6 +983,7 @@ impl Monster {
             return Ok(());
         }
         if (self.avalanche.is_some() || self.elite_counter().is_some()) && self.data.skills[i].index==3 && p.velocity[0]!=0.
+            || self.zepplin_firing() && (p.velocity[..2] != [0.; 2] || self.attack_motion.axes.is_some())
             || self.rx78.is_some() || self.lantern_runner.is_some() || self.land_rolling() || self.cannon_shot() && (p.velocity[0] != 0. || self.attack_motion.axes.is_some())
             || get_up::hunter_master(self.info.monster_index) && self.data.skills[i].index == 0
             || self.info.monster_index==50 && self.data.skills[i].index==1 && p.velocity[0]!=0.
@@ -1219,20 +1226,8 @@ impl Monster {
             self.fly(map, dt.min(elapsed))?;
             return Ok(false);
         }
-        // 8365F0、8369B0 在进入第 1 帧时用自增前的值与 8374CE 安装的次数比较。
-        if id == 281 && index <= 1 {
-            self.attack_motion.shots += entered.iter().filter(|&&f| f == 1).count();
-        }
         if self.land_rolling() {
             return self.advance_land_roll(map, now, dt, entered, controller, random);
-        }
-        let stop = match (id, index) {
-            (281, 0 | 1) => self.attack_motion.shots > 20,
-            _ => false,
-        };
-        if stop && controller {
-            self.switch(State::Waiting, now)?;
-            return Ok(true);
         }
         if self.attack_motion.landed {
             return Ok(false);

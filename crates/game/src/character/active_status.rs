@@ -768,6 +768,22 @@ impl CharacterRuntime {
         }
         Ok(())
     }
+    /// 4EC6E0 → 4BAA90 逐槽结束，再撤销旧场景的碎片、挣脱和未投递的攻击。
+    pub(crate) fn end_floor_statuses(&mut self) -> Result<()> {
+        self.clear_active_statuses(false)?;
+        let states = &mut self.resources.statuses;
+        states.entered = 0;
+        states.visuals = Default::default();
+        states.attacks.clear();
+        states.direct_requests.clear();
+        states.outgoing.clear();
+        states.outgoing_shakes.clear();
+        states.feedback.clear();
+        states.numbers.clear();
+        states.shake_inputs = 0;
+        states.set_object_shake(false);
+        Ok(())
+    }
     /// 单槽解除与原等级零的请求完全共用结束入口。
     pub fn remove_active_status(&mut self, kind: ActiveStatus, notify: bool) -> Result<bool> {
         if notify {

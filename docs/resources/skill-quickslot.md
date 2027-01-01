@@ -128,5 +128,5 @@ A79B80 写 CHANGE_TUTORIAL_FLAG（153），正文为小端 u32 模块编号、u8
 
 - `python tools/skill_quickslot_evidence.py` 复核原始代码、消息分发表、配置字符串、导入项及仓内参考服节选。附加 `--server <Citris60-Server 根目录>` 可核对完整参考服六个文件。
 - [指令封印回放](../../tests/test_skill_quickslot.py)覆盖右键释放、拖动与遮挡、空指令、跨排换位、客户端和服务端重启、角色隔离、封印中快捷键施放和解封后指令施放。隔离执行 `B2DB10` 至 `B2DBCE` 比对角色段参数，Windows 上另用系统 GetPrivateProfileStructW 读取 Rust 写出的封印记录。
-- [Python 测试](../../tests/test_skill_quickslot.py)通过临时 SQLite 和回环 TCP 检查六职业入场、换位、旧库补槽、重启与角色隔离。离屏回放检查拖动、失焦、窗口遮挡、上排逐键施放、下排技能和后跳。可用 `python -m unittest discover -s tests -p test_skill_quickslot.py -v` 运行，另需使 `tools` 位于 PYTHONPATH。
+- [Python 测试](../../tests/test_skill_quickslot.py)通过临时 [MySQL](mysql.md#回归与复测) 和回环 TCP 检查六职业入场、换位、旧库补槽、重启与角色隔离。离屏回放检查拖动、失焦、窗口遮挡、上排逐键施放、下排技能和后跳。可用 `python -m unittest discover -s tests -p test_skill_quickslot.py -v` 运行，另需使 `tools` 位于 PYTHONPATH。
 - [隔离执行](../../tests/reference_skill_quickslot.py)用 Unicorn 调用原 `56A810` 和 `483A20`，设备查询与绘图末端分别提供刺激和参数记录。独立 IMG 读取器以黑白底排除透出地下城背景的角点，对照使用、换位、到期和再施放时的实际像素。另由 [城镇整帧测试](../../tests/test_town.py) 核对默认布局。未运行原客户端和参考服做端到端对照。

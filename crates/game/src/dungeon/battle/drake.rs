@@ -215,15 +215,6 @@ impl Monster {
                     crate::action::Command::Shake(shake),
                 ));
             }
-
-            match self.state {
-                State::Attack(_) => self.native.sounds.push("R_DEATH_DRAGON_ATK"),
-                State::Damage | State::Knockback(_) => {
-                    self.native.sounds.push("R_DEATH_DRAGON_DMG")
-                }
-                State::Down => self.native.sounds.push("DEATH_DRAGON_DIE"),
-                _ => {}
-            }
         }
         d.stage = 0;
         d.start = now;

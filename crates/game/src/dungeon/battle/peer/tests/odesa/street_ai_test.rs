@@ -2,7 +2,7 @@
 use super::super::fortress_ai::room as street_room;
 use super::*;
 
-/// 保留角色在怪物当前攻击区域内。用真实房间时钟更新目标、AI、动作及其子对象。
+/// 将角色放在指定位置附近的通行点。用真实房间时钟更新目标、AI、动作及其子对象。
 fn street_tick(
     pvf: &Archive,
     room: &Room,
@@ -23,6 +23,77 @@ fn street_tick(
     b.update(p, &room.collision, now, &[])?;
     b.resolve_monster_summons(pvf, &room.collision, p, particles, now)?;
     b.finish_solo_frame()
+}
+
+/// 王者首房按原摆放同时更新六名护卫。玩家先在出生区等待，再向右靠近，期间不攻击或指定目标。
+#[test]
+fn odesa_guard_vision_and_pursuit() -> Result<()> {
+    let (pvf, room, mut b) = street_room(60, 11100, &[], 3)?;
+    b.install_control(11, None, 0);
+    let mut p = actor(pvf, 11, [130, 315, 0])?;
+    p.runtime.damage.random.borrow_mut().seed = 79;
+    let mut particles = crate::particle_scene::ParticleScene::default();
+    assert_eq!(b.monsters.len(), 6);
+    let mut initial = [[0; 3]; 6];
+    for m in &b.monsters {
+        assert_eq!(m.info.monster_index, 61300);
+        let [x, y, _] = m.position();
+        initial[usize::from(m.info.list_index)] = m.position();
+        assert!(m.sees([x - 559, y, 0]));
+        assert!(!m.sees([x - 560, y, 0]));
+    }
+    let mut first_target = [None; 6];
+    let mut first_pursuit = [None; 6];
+    for now in (0..=12000).step_by(20) {
+        let x = if now <= 6000 { 130 } else { 220 };
+        street_tick(pvf, &room, &mut b, &mut p, &mut particles, now, [x, 315, 0])?;
+        assert_eq!(p.runtime.position(), [x, 315, 0]);
+        for m in &b.monsters {
+            let row = usize::from(m.info.list_index);
+            if now < 1000 {
+                assert_eq!(
+                    m.position(),
+                    initial[row],
+                    "首次落点前移动，行 {row}，{now} ms"
+                );
+                assert_eq!(
+                    m.control.target, None,
+                    "脚本搜索覆盖基类，行 {row}，{now} ms"
+                );
+            }
+            if m.script_target() == Some(crate::action::Key::Character([0x111, 11])) {
+                first_target[row].get_or_insert((now, m.destination_mode));
+                if m.position()[0] < initial[row][0] {
+                    first_pursuit[row].get_or_insert(now);
+                }
+            }
+            // 547560 → 7AB290 在第一个站位只有行 1、3、4 的护卫能选中角色。
+            if now <= 6000 && matches!(row, 0 | 2 | 5) {
+                assert_eq!(m.script_target(), None, "行 {row}，{now} ms");
+                assert_eq!(m.position(), initial[row], "行 {row}，{now} ms");
+            }
+        }
+    }
+    eprintln!(
+        "11100 初始位置 {initial:?}，首次选敌时刻及目的地模式 {first_target:?}，首次向左移动 {first_pursuit:?}"
+    );
+    for row in 0..6 {
+        let window = if matches!(row, 0 | 2 | 5) {
+            6500..=12000
+        } else {
+            1000..=6000
+        };
+        assert_eq!(
+            first_target[row].map(|v| v.0),
+            Some(if matches!(row, 0 | 2 | 5) { 6020 } else { 0 }),
+            "行 {row}"
+        );
+        assert!(
+            first_pursuit[row].is_some_and(|t| window.contains(&t)),
+            "行 {row}"
+        );
+    }
+    Ok(())
 }
 
 /// 从 13h 的碰撞结果发动本体受击通知。模拟两次独立攻击，每次由角色历史表登记受体。
@@ -247,6 +318,195 @@ fn odesa_street_ai_broken() -> Result<()> {
             "{} 受击至 {threshold}% → 1 → 四份动作切换",
             b.monsters[0].info.monster_index
         );
+    }
+    Ok(())
+}
+
+/// 原指令 7AC972 先算旧目标的落点，7AC995 和 7AC9DB 后搜索。用错开的帧排除基类每秒重选。
+#[test]
+fn odesa_script_search_destination_order() -> Result<()> {
+    use crate::action::Key;
+    let (pvf, room, mut b, _) = odesa(11100, 2, 55)?;
+    b.install_control(11, None, 0);
+    let [x, y, _] = b.monsters[0].position();
+    let key = Key::Character([0x111, 11]);
+    let mut p = actor(pvf, 11, [x - 559, y, 0])?;
+    p.runtime.hit_enabled = false;
+    let half = p.runtime.footprint[0] / 2;
+    for now in [0, 499, 500, 700, 999, 1000, 1001] {
+        p.effects.camouflaged = (700..=1000).contains(&now);
+        p.runtime.resources.now_ms = now;
+        b.update(&mut p, &room.collision, now, &[])?;
+        let m = &b.monsters[0];
+        assert_eq!(m.action_target(), (now != 1000).then_some(key), "{now}");
+        assert_eq!(m.instance_candidate().ai_target, m.action_target());
+        assert_eq!(m.control.target, None, "{now}");
+        assert!(m.sync.targets.is_empty());
+        assert_eq!(m.route.has_destination(), now >= 500);
+        if now < 500 {
+            assert_eq!(m.destination_mode, None);
+        } else {
+            assert_eq!(m.destination_mode, Some(0));
+            let goal = if now == 500 || now == 700 || now == 999 {
+                x
+            } else {
+                x - 559 + half
+            };
+            assert_eq!(m.route.destination(m.position())[..2], [goal, y], "{now}");
+        }
+    }
+    Ok(())
+}
+
+/// 目标恰好在落点钟到期时入界，搜索不能把新坐标倒灌给已结束的本轮落点计算。
+#[test]
+fn odesa_script_search_at_deadline() -> Result<()> {
+    let (pvf, room, mut b, _) = odesa(11100, 2, 55)?;
+    b.install_control(11, None, 0);
+    let [x, y, _] = b.monsters[0].position();
+    let mut p = actor(pvf, 11, [x - 560, y, 0])?;
+    p.runtime.hit_enabled = false;
+    for now in [0, 500, 999, 1000, 1499, 1500] {
+        if now == 1000 {
+            p = actor(pvf, 11, [x - 559, y, 0])?;
+            p.runtime.hit_enabled = false;
+        }
+        p.runtime.resources.now_ms = now;
+        b.update(&mut p, &room.collision, now, &[])?;
+        let m = &b.monsters[0];
+        assert_eq!(m.script_target().is_some(), now >= 1000, "{now}");
+        assert_eq!(m.route.has_destination(), now == 1500, "{now}");
+        if now < 1500 {
+            assert_eq!(m.position(), [x, y, 0]);
+        } else {
+            assert_eq!(
+                m.route.destination(m.position())[..2],
+                [x - 559 + p.runtime.footprint[0] / 2, y]
+            );
+        }
+    }
+    Ok(())
+}
+
+/// 同分按世界登记顺序选中 11。观察席本机角色是 22，收到基类 20h 也不改脚本目标。
+#[test]
+fn odesa_script_search_peer() -> Result<()> {
+    use crate::action::Key;
+    use dnf_protocol::peer::MonsterTargetPacket;
+    for (local, remote) in [(11, 22), (22, 11)] {
+        let (pvf, room, mut b, group) = odesa(11100, 2, 55)?;
+        b.install_control(local, Some(group), 0);
+        let [x, y, _] = b.monsters[0].position();
+        let mut a = actor(pvf, local, [x - 250, y, 0])?;
+        let other = actor(pvf, remote, [x - 250, y, 0])?;
+        a.runtime.hit_enabled = false;
+        b.update(&mut a, &room.collision, 0, &[&other])?;
+        let m = &b.monsters[0];
+        assert_eq!(m.script_target(), Some(Key::Character([0x111, 11])));
+        assert_eq!(m.control.target, None);
+        assert!(m.sync.targets.is_empty());
+        if local == 22 {
+            let packet = MonsterTargetPacket {
+                identity: m.identity(),
+                target: [0x111, 22],
+            };
+            assert!(b.receive_monster_target(11, packet, &[&a, &other], 1));
+            let m = &b.monsters[0];
+            assert_eq!(m.control.target, Some(Key::Character([0x111, 22])));
+            assert_eq!(m.action_target(), Some(Key::Character([0x111, 11])));
+            assert!(m.sync.targets.is_empty());
+        }
+    }
+    Ok(())
+}
+
+/// 34h 指定目标到期前参与本轮目的地计算，周期搜索仍可改写其下的脚本目标。离队仅撤销引用。
+#[test]
+fn odesa_script_search_command_lifetime() -> Result<()> {
+    use crate::action::Key;
+    use dnf_protocol::peer::SummonCommand;
+    let (pvf, room, mut b, group) = odesa(11100, 2, 55)?;
+    b.install_control(11, Some(group), 0);
+    let owner = b.monsters[0].identity();
+    let [x, y, _] = b.monsters[0].position();
+    let mut a = actor(pvf, 11, [x - 150, y, 0])?;
+    let mut remote = actor(pvf, 22, [x - 350, y, 0])?;
+    a.runtime.hit_enabled = false;
+    remote.effects.camouflaged = true;
+    let focus = Key::Character([0x111, 22]);
+    let local = Key::Character([0x111, 11]);
+    let cmd = |id| SummonCommand::Etc {
+        command: 1,
+        duration: 1000,
+        focus: Some([0x111, id]),
+    };
+    b.publish_ai_command(None, owner, cmd(22), 0);
+    for now in [0, 500, 999, 1000] {
+        a.runtime.resources.now_ms = now;
+        b.update(&mut a, &room.collision, now, &[&remote])?;
+        let m = &b.monsters[0];
+        assert_eq!(m.ai_events.target, (now >= 500).then_some(local), "{now}");
+        assert_eq!(
+            m.script_target(),
+            Some(if now < 1000 { focus } else { local })
+        );
+        assert_eq!(m.order.is_some(), now < 1000);
+    }
+    let m = &b.monsters[0];
+    assert_eq!(
+        m.route.destination(m.position())[..2],
+        [x - 350 + remote.runtime.footprint[0] / 2, y]
+    );
+    b.publish_ai_command(None, owner, cmd(22), 1001);
+    assert_eq!(b.monsters[0].script_target(), Some(focus));
+    b.retain_control(None);
+    assert_eq!(b.monsters[0].script_target(), Some(local));
+    assert_eq!(b.monsters[0].order.as_ref().unwrap().command, 1);
+    b.publish_ai_command(None, owner, cmd(99), 1002);
+    assert_eq!(b.monsters[0].script_target(), Some(local));
+    assert_eq!(b.monsters[0].order.as_ref().unwrap().command, 1);
+    Ok(())
+}
+
+/// 7AC995 在攻击中仍补空目标。用 61714 的原权重确认最近攻击者加分与默认距离偏好分开。
+#[test]
+fn monster_script_search_busy_and_bonus() -> Result<()> {
+    use crate::action::Key;
+    let (pvf, maps) = super::super::fortress_ai::archive();
+    for id in [61300, 61714] {
+        let (room, mut b, group) = placement_with_maps(pvf, maps, 11100, 2, 55)?;
+        let info = MapMonster {
+            monster_index: id,
+            ..b.monsters[0].info.clone()
+        };
+        let template = Template::load(
+            pvf,
+            &maps.monster_resources.paths,
+            &info,
+            &maps.monster_tables,
+            &maps.monster_resources,
+            Origin::Map(room.monster_difficulty, 0),
+        )?;
+        let [x, y, z] = b.monsters[0].position();
+        b.monsters[0] = Monster::spawn(Arc::new(template), info, [x, y, z], true, 0)?;
+        b.install_control(11, Some(group), 0);
+        let mut a = actor(pvf, 11, [x - 150, y, 0])?;
+        let other = actor(pvf, 22, [x - 350, y, 0])?;
+        a.runtime.hit_enabled = false;
+        let m = &mut b.monsters[0];
+        assert_ne!(m.team(), a.runtime.combat_team());
+        m.probe_attack(m.data.skills[0].index, 0)?;
+        m.record_active_attacker(Some([0x111, 22]));
+        b.update(&mut a, &room.collision, 0, &[&other])?;
+        let m = &b.monsters[0];
+        assert_eq!(
+            m.script_target(),
+            Some(Key::Character([0x111, if id == 61300 { 11 } else { 22 }])),
+            "{id}"
+        );
+        assert_eq!(m.control.target, None);
+        assert!(m.sync.targets.is_empty());
+        assert!(!m.route.has_destination());
     }
     Ok(())
 }

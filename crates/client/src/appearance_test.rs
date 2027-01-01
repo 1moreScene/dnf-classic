@@ -31,7 +31,7 @@ fn equipment_title_spectrum() -> Result<()> {
             &item.parameters.as_ref().unwrap().custom_animation[0],
         )?;
         let original = assets.animation(&source).ok();
-        if let Some((path, _)) = AppearanceMotion::title_clip(&mut assets, item)? {
+        if let Some((path, _)) = title::title_clip(&mut assets, item)? {
             if loaded.insert(path.clone()) {
                 assets.game_animation(&path)?;
                 let original = original.unwrap();
@@ -43,8 +43,10 @@ fn equipment_title_spectrum() -> Result<()> {
                         assets
                             .sprite(image, *index)
                             .with_context(|| format!("title {id} {path}"))?;
-                    } else if let Some((_, index)) = before.image {
-                        skipped.push((id, index));
+                    }
+                    if before.image != frame.image {
+                        assert_eq!(frame.image.as_ref().unwrap(), &("Interface/Base.img".to_owned(), 91));
+                        skipped.push((id, before.image.as_ref().unwrap().1));
                     }
                 }
             }
@@ -53,7 +55,7 @@ fn equipment_title_spectrum() -> Result<()> {
         }
     }
     assert_eq!(checked, 193);
-    assert_eq!(unavailable, [26032, 26495]);
+    assert_eq!(unavailable, [26495]);
     assert_eq!(
         skipped,
         [
@@ -83,7 +85,7 @@ fn equipment_title_spectrum() -> Result<()> {
         appearance: vec![row(9, 27082), row(10, 26001)],
     };
     let a = AppearanceMotion::load(&mut assets, &actor, "[waiting motion]")?;
-    assert!(a.title.is_some());
+    assert_eq!(title::equipped(&actor), Some(26001));
     assert_eq!(a.spectra[0].color, [50, 20, 200, 200]);
     assert_eq!(a.spectra[0].life, 500);
     assert!(!a.weapon_layers.is_empty());
@@ -97,14 +99,8 @@ fn equipment_title_spectrum() -> Result<()> {
     )?;
     let point = [320, 320];
     a.add(&mut scene, &mut assets, &actor, point, false, false)?;
-    a.draw_title(
-        &mut scene,
-        &mut assets,
-        "test",
-        point,
-        a.caption_height,
-        Some(100),
-    )?;
+    title::draw(&mut scene, &mut assets, Some(1), &actor, "test", [point[0], point[1] - a.caption_height])?;
+    scene.advance(100);
     let mut canvas = Canvas::desktop()?;
     scene.render(&mut assets, &mut font, &mut canvas)?;
     scene.spectra.insert(
@@ -186,6 +182,7 @@ fn enchant_weapon_layers() -> Result<()> {
 /// 对照战斗同步和公共游戏时钟，核验低档关闭、镜像、元素共存及局部重绘。
 #[test]
 fn upgrade_weapon_layers() -> Result<()> {
+    use dnf_game::global::animation::CreateAnimation;
     use crate::{canvas::Canvas, font::Font};
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
     let mut assets = Assets::open(&root)?;

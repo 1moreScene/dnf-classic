@@ -2,10 +2,13 @@
 use dnf_game::jobs::constants::job;
 use crate::global::window::{GetStateCashShop, IsPopupWindowOpened};
 mod balloon;
-pub(crate) use balloon::MessageBalloon;
+mod emoticon;
+pub use balloon::MessageBalloon;
 mod active_status;
 pub(crate) use active_status::ChangeStatusIconInfo;
 mod avatar_inventory;
+mod creature_inventory;
+pub(crate) use creature_inventory::{charge_ring as creature_charge, draw_creature_charge};
 mod avatar_drill;
 mod catalog;
 mod chatting;
@@ -15,6 +18,8 @@ pub(crate) mod emblem;
 mod enchant;
 mod item_attr;
 mod trade_result;
+pub(crate) mod lottery;
+pub use lottery::LotteryPreview;
 mod loot;
 mod hud;
 mod mobile_hud;
@@ -38,7 +43,17 @@ mod expert;
 pub(crate) mod quest;
 mod class_change;
 mod guild;
+mod guild_notice;
+#[cfg(test)]
+mod guild_integration_test;
+mod blacklist;
+mod friends;
+mod mentor;
+mod social;
+pub(crate) use social::PlayerCommand;
 mod power;
+mod power_result;
+mod event_message;
 mod cash_shop;
 mod disjoint;
 mod npc_dialog;
@@ -46,6 +61,9 @@ mod tutorial_keys;
 mod convert;
 mod cursor;
 mod mail;
+pub(crate) mod auction;
+pub(crate) mod exchange;
+pub(crate) mod private_store;
 mod gift;
 mod vending;
 mod upgrade;
@@ -60,6 +78,7 @@ mod stack_number;
 mod discard;
 mod stamina;
 pub(crate) mod storage;
+mod guild_storage;
 mod window;
 use crate::{
     assets::Assets,
@@ -70,6 +89,7 @@ use anyhow::{Result, ensure};
 pub use catalog::POPUP_TYPES;
 use dnf_protocol::{Character, player::PlayerData};
 use serde::Serialize;
+pub(crate) use window::{FrameStyle, frame as popup_window_frame};
 pub use window::{
     CNRDInterfaceManager, IRDPopupWindow, IRDWindow, WindowHandle, WindowKind, WindowLayer,
 };
@@ -99,6 +119,10 @@ pub struct PlayerView<'a> {
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct GameUi {
+    #[serde(skip)]
+    power_result: Option<power_result::PowerWarResult>,
+    #[serde(skip)]
+    event_message: Option<dnf_protocol::guild::power::EventMessage>,
     #[serde(skip)]
     class_change: Option<class_change::CNRDClassChangeWindow>,
     #[serde(skip)]
@@ -142,10 +166,17 @@ pub struct GameUi {
     pub(crate) dialog_player: String,
     #[serde(skip)]
     npc: npc::NpcWindows,
+    /// 赛丽亚商城和地下城倒计时共用本次选角加载的原商品表，关窗不丢失单枚报价。
+    #[serde(skip)]
+    cash_rules: Option<std::sync::Arc<dnf_pvf::cash_shop::CashShopRules>>,
     #[serde(skip)]
     gift: gift::GiftWindow,
     #[serde(skip)]
     pub(crate) mail: mail::CNRDMailWindow,
+    #[serde(skip)]
+    pub(crate) exchange: exchange::CNRDItemTradeWindow,
+    #[serde(skip)]
+    pub(crate) auction: auction::CNRDAuctionWindow,
     #[serde(skip)]
     pub(crate) convert: convert::AvatarConvert,
     #[serde(skip)]
@@ -153,7 +184,17 @@ pub struct GameUi {
     #[serde(skip)]
     pub(crate) guild_window:guild::GuildWindow,
     #[serde(skip)]
+    pub(crate) blacklist: blacklist::Blacklist,
+    #[serde(skip)]
+    pub(crate) friends: friends::Friends,
+    #[serde(skip)]
+    pub(crate) mentor: mentor::Mentor,
+    #[serde(skip)]
+    guild_notices: std::collections::VecDeque<String>,
+    #[serde(skip)]
     pub(crate) disjoint:disjoint::Stores,
+    #[serde(skip)]
+    pub(crate) private_store: private_store::Stores,
     #[serde(skip)]
     pub(crate) quest: quest::QuestWindow,
     #[serde(skip)]
@@ -193,7 +234,9 @@ impl GameUi {
         assets.mount("avatar-iconslot-resources.json")?;
         assets.mount("item-box-resources.json")?;
         assets.mount("disjoint-shop-resources.json")?;
+        assets.mount("private-store-resources.json")?;
         assets.mount("common-window-resources.json")?;
+        assets.mount("exchange-resources.json")?;
         assets.mount("compound-resources.json")?;
         assets.mount("upgrade-resources.json")?;
         assets.mount("storage-resources.json")?;
@@ -201,6 +244,7 @@ impl GameUi {
         assets.mount("npc-overhead-resources.json")?;
         assets.mount("npc-service-resources.json")?;
         assets.mount("cash-shop-resources.json")?;
+        assets.mount("cash-shop-preview.json")?;
         assets.mount("cash-shop-tags.json")?;
         assets.mount("cash-shop-digit.json")?;
         assets.mount("cash-shop-level.json")?;
@@ -217,6 +261,8 @@ impl GameUi {
         assets.mount("item-icon-resources.json")?;
         assets.mount("item-count-resources.json")?;
         assets.mount("game-ui-profile-resources.json")?;
+        assets.mount("creature-resources.json")?;
+        assets.mount("creature-hud-resources.json")?;
         assets.mount("skill-quickslot-resources.json")
     }
     /// 把已接收的角色数据绑定至同一界面所有者，窗口切换不另造物品或货币副本。
@@ -279,7 +325,11 @@ impl GameUi {
             return Ok(());
         }
         if !result {
-            scene.items.reserved = self.reserved_mail_item(assets)?;
+            scene.items.reserved_items.extend(self.private_store.reserved());
+            scene.items.reserved = self.reserved_mail_item(assets)?.or(self.reserved_auction_item(assets)?);
+            if self.exchange.open() {
+                scene.items.reserved_items.extend(self.exchange.reservations(&self.data, assets.equipped_catalog()?));
+            }
             // 移动端在地图和操作栏之间画原插图，左右翻转时都给技能环、攻击键和摇杆留出前景。
             if scene.touch_controls && let Some(battle) = dungeon {
                 battle.draw_skill_cutscene(scene, assets)?;
@@ -319,6 +369,7 @@ impl GameUi {
         )?;
         // 桌面以此结束底栏缩放，移动端在这里画触控，之后的面板和弹窗保持在上层。
         scene.hud_layout.end = scene.states.len();
+        self.hud.draw_durability(scene, assets, &self.data)?;
         if i32::from(character.job) == job::MAGE && !scene.touch_controls {
             scene.bellatrix_commands = Some(quickslot::BellatrixCommands::new(scene, false));
         }
@@ -342,8 +393,15 @@ impl GameUi {
         } else {
             self.clear_info_input();
         }
+        if self.private_store.active() && !self.private_store.placing {
+            scene.begin_item_modal();
+        }
         for window in self.manager.visible() {
             match window.kind {
+                // 个人商店在右侧物品栏之后绘制，防止标价、购买确认被其遮挡。
+                WindowKind::Resident(10) => {}
+                WindowKind::Resident(3) => self.exchange_window(scene, assets, font, window, character)?,
+                WindowKind::Popup(45 | 91) => {}
                 WindowKind::Popup(109) => self.mission_alarm.draw(scene,assets)?,
                 WindowKind::Popup(21 | 22 | 115) => self.mail_window(scene,assets,font,window)?,
                 WindowKind::Popup(24) => self.storage_window(scene, assets, font, window)?,
@@ -370,13 +428,16 @@ impl GameUi {
                 WindowKind::Popup(142) if self.npc.travel.is_some() => {
                     self.inventory_confirmation(scene, assets, font, window)?
                 }
+                WindowKind::Popup(142) if self.service_open() => self.power_dialog(scene,assets,font,window)?,
                 WindowKind::Popup(141 | 142) => self.enchant_window(scene, assets, font, window)?,
                 WindowKind::Popup(23 | 43 | 82) => self.item_attr_window(scene, assets, font, window)?,
+                WindowKind::Resident(18) | WindowKind::Popup(74..=77) => self.draw_auction(scene, assets, font, window)?,
                 WindowKind::Popup(48) => self.trade_result_window(scene, assets, font, window)?,
                 WindowKind::Popup(55 | 58 | 179) => {}
-                WindowKind::Popup(148|150|165..=167)=>self.power_dialog(scene,assets,font,window)?,
+                WindowKind::Popup(148|150|164..=168|170)=>self.power_dialog(scene,assets,font,window)?,
                 WindowKind::Popup(159 | 160) => self.drill_window(scene,assets,font,window)?,
                 WindowKind::Popup(156) => self.converted(scene,assets,font,window)?,
+                WindowKind::Popup(98) => self.creature_rename_window(scene, assets, font, window)?,
                 WindowKind::Popup(32 | 34 | 35 | 36 | 37 | 40 | 41 | 49 | 100 | 155 | 188) => {
                     self.inventory_confirmation(scene, assets, font, window)?
                 }
@@ -456,6 +517,9 @@ impl GameUi {
             scene.begin_modal();
         }
         self.npc_menu(scene, assets, font)?;
+        self.draw_private_store(scene, assets, font)?;
+        self.blacklist.draw(scene, assets, font)?;
+        self.draw_friends(scene, assets, font)?;
         self.draw_repeat(scene, assets, font)?;
         self.draw_giveup(scene, assets, font)?;
         // 55 遮挡仍有其他委托的 NPC 目录，命中层与绘制顺序一致。
@@ -474,6 +538,8 @@ impl GameUi {
         if let Some(w) = self.manager.visible().find(|w| w.kind == WindowKind::Popup(179)) {
             self.draw_tutorial_reward(scene, assets, font, w)?;
         }
+        self.exchange_dialog(scene, assets, font)?;
+        self.mentor.draw(scene, assets, font)?;
         Ok(())
     }
     /// 三个同侧常驻窗口互斥，事件以当前真实代际为准。
@@ -485,6 +551,12 @@ impl GameUi {
     }
     /// 原 I/M 入口对应常驻物品栏与编号二十七个人信息，输入法编辑由调用方先行拦截。
     pub fn key(&mut self, key: &str) -> Result<bool> {
+        if let Some((_, handle)) = self.creature_popup() {
+            if key == "Escape" {
+                self.close_creature_popup(handle)?;
+            }
+            return Ok(true);
+        }
         if IsPopupWindowOpened(&self.manager, 58) {
             if matches!(key, "Enter" | "Escape") { self.close_class_change()?; }
             return Ok(true);
@@ -665,6 +737,8 @@ impl GameUi {
                     Some(kind)
                 } else if event.name.starts_with("quest:choice:pick:") && self.manager.find(WindowKind::Resident(9)).is_some(){
                     Some(WindowKind::Resident(9))
+                } else if event.name.starts_with("game-window:exchange:") || event.name.starts_with("exchange:") {
+                    Some(WindowKind::Resident(3))
                 } else if event.name.starts_with("game-window:expert:") || event.name.starts_with("expert:") {
                     Some(WindowKind::Resident(if self.manager.find(WindowKind::Resident(23)).is_some() { 23 } else { 20 }))
                 } else if event.name.starts_with("game-window:disjoint:") {
@@ -724,6 +798,8 @@ impl GameUi {
                     ))
                 } else if event.name.starts_with("discard:") {
                     Some(WindowKind::Popup(36))
+                } else if event.name.starts_with("creature-rename:") {
+                    Some(WindowKind::Popup(98))
                 } else if event.name.starts_with("seal:") {
                     Some(WindowKind::Popup(40))
                 } else if event.name.starts_with("game-window:another:")
@@ -838,6 +914,7 @@ impl GameUi {
             }
             if let Some(kind) = kind.filter(|&k| navigation::Windows::name(k).is_some()) {
                 changed |= self.navigation_window_event(kind,event,assets,scene.elapsed_ms)?;
+                self.friends.place_menu(scene);
                 continue;
             }
             if kind == Some(WindowKind::Popup(130)) {
@@ -857,6 +934,9 @@ impl GameUi {
             ) {
                 self.close_trade_result()?;
                 changed = true;
+            } else if event.name == "storage:upgrade" && self.storage_open() {
+                self.open_cargo_upgrade(assets, scene.npc_job)?;
+                return Ok(true);
             } else if event.name == "storage:deposit" || event.name == "storage:withdraw" {
                 self.inventory.storage_action = Some(if event.name == "storage:deposit" {
                     crate::cursor::CursorAction::Deposit
@@ -932,6 +1012,8 @@ impl GameUi {
                 }
             } else if let Some(value) = event.name.strip_prefix("inventory:creature-page:") {
                 self.inventory.creature_page = value.parse()?;
+                self.inventory.touch_selection = None;
+                self.inventory.detail_scroll = 0;
                 changed = true;
             } else if let Some(value) = event.name.strip_prefix("inventory:avatar-page:") {
                 self.inventory.avatar_page = value.parse()?;

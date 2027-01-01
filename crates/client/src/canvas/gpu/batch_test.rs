@@ -66,14 +66,37 @@ fn clipped_sampling_tables() {
     assert_eq!(batch.indices.len(), 3 * 20 + 19 + 24);
 }
 
+/// 方形图的两轴几何相同时，单轴展开、另一轴单点和普通缩放各自使用对应的表。
+#[test]
+fn sampling_modes_on_square_sprite() {
+    let mut batch = Batch::default();
+    let mut command = [[0; 4]; 6];
+    command[0] = [0, 0, 16, 16];
+    command[1] = [3, 0, 16, 16];
+    command[2] = [8, 8, (-8i32) as u32, (-8i32) as u32];
+    command[3] = [1.5f32, 1.5, 0., 1.].map(f32::to_bits);
+    command[4][3] = 1 << 8;
+    batch.commands.push(command);
+    command[4][3] = 0;
+    batch.commands.push(command);
+    batch.axes();
+    let [expanded, point, ..] = batch.commands[0][3];
+    let [x, y, ..] = batch.commands[1][3];
+    assert_eq!(batch.indices[expanded as usize + 8], 15 << 8);
+    assert_eq!(batch.indices[point as usize + 8], 8 << 8);
+    assert_eq!(x, y);
+    assert_eq!(batch.indices[x as usize + 8], (7 << 8) + 213);
+}
+
 /// 旋转矩阵接在变化块索引之后。比较半圈、负倍率、非整数角和描边外一圈的所有像素中心。
 #[test]
 fn rotated_sample_boundaries() {
     assert_eq!(std::mem::size_of::<Encoded>(), 6 * 16);
-    for (position, scale, angle, outline) in [
-        ([856, 289], [0.9_f32, 0.35999998], 3.141593_f32, 0u32),
-        ([294, 340], [-1., 1.], 0.5743048, 1),
-        ([511, 39], [1.23, -0.88], -1.2357, 2),
+    for (position, scale, angle, outline, screen_scale) in [
+        ([856, 289], [0.9_f32, 0.35999998], 3.141593_f32, 0u32, false),
+        ([294, 340], [-1., 1.], 0.5743048, 1, false),
+        ([511, 39], [1.23, -0.88], -1.2357, 2, false),
+        ([721, 114], [1., 0.25], 0.05, 0, true),
     ] {
         let mut batch = Batch::default();
         let mut command = [[0; 4]; 6];
@@ -81,7 +104,7 @@ fn rotated_sample_boundaries() {
         command[1][0] = if outline != 0 { 4 } else { 3 };
         command[2] = [position[0], position[1], 0, 0];
         command[3] = [scale[0], scale[1], angle, 0.].map(f32::to_bits);
-        command[4][3] = outline << 16;
+        command[4][3] = (outline << 16) | if screen_scale { SCREEN_SCALE } else { 0 };
         batch.indices.extend([1, 2, 3]);
         batch.commands.push(command);
         batch.axes();
@@ -100,7 +123,12 @@ fn rotated_sample_boundaries() {
                 let dy = 2 * (y - position[1] as i32) + 1;
                 let a = f64::from(dx) * 0.5;
                 let b = f64::from(dy) * 0.5;
-                let expected = [a * cos + b * sin, -a * sin + b * cos];
+                let [sx, sy] = scale.map(f64::from);
+                let expected = if screen_scale {
+                    [a / sx * cos + b / sy * sin, -a / sx * sin + b / sy * cos]
+                } else {
+                    [(a * cos + b * sin) / sx, (-a * sin + b * cos) / sy]
+                };
                 for (axis, v) in expected.into_iter().enumerate() {
                     let i = axis * 2;
                     let lo = (i32::from(data[i + 4] as i16) * dx
@@ -111,7 +139,7 @@ fn rotated_sample_boundaries() {
                         + lo)
                         >> 16;
                     let coord = (data[i] as i32 * dx + data[i + 1] as i32 * dy + carry) >> 14;
-                    assert_eq!(coord, (v / f64::from(scale[axis])).floor() as i32);
+                    assert_eq!(coord, v.floor() as i32);
                 }
             }
         }

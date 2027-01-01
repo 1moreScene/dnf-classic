@@ -64,6 +64,6 @@ A6BF62..A6BF95 在左键按下时固定取 270，其余时刻每 100 毫秒按 E
 
 `tests/reference_game_cursor_exe.py` 在隔离 x86 CPU 中执行原入口，为时钟、模式、场景对象、坐标投影及最终图形设备提供受控边界。玩家分支使用真实虚表、原命中函数和指针绘图，范围摘要见[组队证据](evidence/party-exe.json)。`tests/test_game_cursor.py` 核对原输入消息分支、帧号、坐标、缩放、Alpha、空闲阈值、左右唤醒、常驻槽条件、玩家重叠顺序、半开边界及悬停动画换帧。
 
-`tests/test_game_ui_session.py` 使用真实 Rust TCP 服务端、隔离 SQLite、CharacterFlow 与公共输入入口，检查空白按下、I/M 重建、常驻窗口与弹窗空闲差异、左右按键、失焦、离开、返回选角再入场。独立 Python IMG 解码器把原鼠标合成在实际面板截图上，与 Rust 的普通和按下画面逐像素比较，确认原点、Alpha 与最上层绘制，同时检查命中区域和控件数量没有增加。它验证当前基础链，不代表所有特殊鼠标类型或平台系统光标后端均已验收。
+`tests/test_game_ui_session.py` 使用真实 Rust TCP 服务端、隔离 MySQL、CharacterFlow 与公共输入入口，检查空白按下、I/M 重建、常驻窗口与弹窗空闲差异、左右按键、失焦、离开、返回选角再入场。独立 Python IMG 解码器把原鼠标合成在实际面板截图上，与 Rust 的普通和按下画面逐像素比较，确认原点、Alpha 与最上层绘制，同时检查命中区域和控件数量没有增加。它验证当前基础链，不代表所有特殊鼠标类型或平台系统光标后端均已验收。
 
 运行 `.venv\Scripts\python.exe tools/verify_game_ui_session.py` 可重跑相关回归，结果见 `artifacts/game-ui-session/verification.json`。

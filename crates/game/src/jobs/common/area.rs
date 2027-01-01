@@ -42,7 +42,7 @@ impl AreaChange {
         if let Some(reduction)=self.reduction {
             // 6E2A60 的 A1h 属于减伤父对象，6E2AB0、6E2ACF 的移速子项期限和分类都为零。
             c.replace_foreign(self.kind,self.skill,self.start,self.duration,vec![self.change])
-                .reduction=Some(reduction);
+                .reduction=Some(reduction.into());
             return Ok(());
         }
         // 7867F8、786818 经 D2028C +50 以第 6 类互斥且可驱散，不占受体本职同号技能。
@@ -56,7 +56,7 @@ impl AreaChange {
 }
 
 /// 579160、579400 按相同的主图与光晕顺序播放，只有图标层改用 BuffIcon 的指定帧。
-pub(super) fn icon_layers(
+fn icon_layers(
     clips: &[EffectClip],
     visuals: &mut Vec<Visual>,
     now: i32,
@@ -69,7 +69,7 @@ pub(super) fn icon_layers(
         let clip = clips.get(layer).context("missing buff icon clip")?;
         visuals.push(Visual {
             projected_height: 0.,
-            alpha:None,
+            alpha: None,
             path: clip.path,
             animation: clip.start(now)?,
             offset: [0, 0, z],
@@ -82,34 +82,44 @@ pub(super) fn icon_layers(
 pub(crate) struct TimedIcon {
     clips: Arc<[EffectClip]>,
     pub visuals: Vec<Visual>,
-    slot: i32,
+    start: i32,
+    slot: Option<i32>,
     icon: i32,
-    ending: bool,
 }
 
 impl TimedIcon {
-    /// 5790D0 通过 +7C 查询仍在播放的附加图标。入场与离场之间不占位置。
-    pub(super) fn slot(&self) -> Option<i32> {
-        (!self.visuals.is_empty()).then_some(self.slot)
+    /// 5790D0 通过 +7C 读取每个附加的 +58，取最低空位。起始动画播完后位置仍可能被占用。
+    pub(crate) fn free_slot<'a>(icons: impl Iterator<Item = &'a Self> + Clone) -> i32 {
+        let mut slot = 0;
+        while icons.clone().any(|icon| icon.slot == Some(slot)) {
+            slot += 1;
+        }
+        slot
     }
 
-    /// 5790D0 按仍在播放的图标数设置怪物头顶层次，只共享施法者已经装载的 ANI。
+    /// 范围附加在怪物头顶使用受体的空位，只共享施法者已装载的 ANI。
     pub(crate) fn new(
         source: &CommonSkills,
         effect: &AreaChange,
         height: i32,
         slot: i32,
     ) -> Result<Self> {
-        Self::start(source,effect.icon,effect.start,height,slot)
+        Self::start(source, effect.icon, effect.start, height, slot)
     }
-    /// 5790D0 恢复类附加对象同样在目标头顶播放，图标时钟独立于能力变化。
-    pub(crate) fn start(source:&CommonSkills,icon:i32,now:i32,height:i32,slot:i32)->Result<Self>{
+    /// 57918C 在刚挂接时写入位置，起始三层使用同一时刻和高度。
+    pub(crate) fn start(
+        source: &CommonSkills,
+        icon: i32,
+        now: i32,
+        height: i32,
+        slot: i32,
+    ) -> Result<Self> {
         let mut value = Self {
             clips: source.clips.clone(),
             visuals: vec![],
-            slot,
+            start: now,
+            slot: Some(slot),
             icon,
-            ending: false,
         };
         icon_layers(
             &value.clips,
@@ -121,24 +131,54 @@ impl TimedIcon {
         )?;
         Ok(value)
     }
-    /// 578EA0 在剩余 1200 毫秒时播放消失阶段。图标时钟不改变属性的终止时间。
-    pub(crate) fn advance(&mut self, now: i32, end: i32, height: i32, slot: i32) -> Result<()> {
+    /// 578ED1..578EF9 先检查临期，只有之前已释放 +58 才申请结束动画。
+    /// 短时附加以及跳过释放窗口的更新不会在同一帧释放位置又重新占用。
+    pub(crate) fn advance(&mut self, now: i32, end: i32) -> Result<bool> {
         for v in &mut self.visuals {
             ProcAnimation(&mut v.animation, now)?;
         }
         self.visuals.retain(|v| !IsEnd(&v.animation));
-        if !self.ending && (1..=1200).contains(&end.wrapping_sub(now)) {
-            self.slot = slot;
-            icon_layers(
-                &self.clips,
-                &mut self.visuals,
-                now,
-                height + (slot + 1) * ICON_SPACING,
-                self.icon,
-                true,
-            )?;
-            self.ending = true;
+        let age = now.wrapping_sub(self.start);
+        let duration = end.wrapping_sub(self.start);
+        if duration != 0 && age >= duration.wrapping_sub(1200) {
+            return Ok(self.slot.is_none());
         }
-        Ok(())
+        if age >= 1000 {
+            self.slot = None;
+        }
+        Ok(false)
     }
+
+    /// 57942C 写回本次选中的位置，后续更新不再重复进入 579400。
+    pub(crate) fn begin_fade(&mut self, now: i32, height: i32, slot: i32) -> Result<()> {
+        self.slot = Some(slot);
+        icon_layers(
+            &self.clips,
+            &mut self.visuals,
+            now,
+            height + (slot + 1) * ICON_SPACING,
+            self.icon,
+            true,
+        )
+    }
+}
+
+/// 幻盾只替换自身，在挂接点以单精度常量截断，再与 5CC270 的整数减伤按加入顺序组合。
+#[test]
+fn creature_guard_order() -> Result<()> {
+    let mut c = CommonSkills::default();
+    c.creature_damage_guard(0, 2000, 50);
+    assert_eq!(c.adjust_damage(100), 51);
+    c.append_projection(-1, 0, 3000, Vec::new()).reduction = Some(25.into());
+    assert_eq!(c.adjust_damage(100), 39);
+    c.creature_damage_guard(100, 2000, 50);
+    assert_eq!(c.adjust_damage(100), 38);
+    assert_eq!(c.damage_reductions().count(), 2);
+    c.tick(2099, 0, false)?;
+    assert_eq!(c.adjust_damage(100), 38);
+    c.tick(2100, 0, false)?;
+    assert_eq!(c.adjust_damage(100), 75);
+    c.tick(3000, 0, false)?;
+    assert_eq!(c.adjust_damage(100), 100);
+    Ok(())
 }

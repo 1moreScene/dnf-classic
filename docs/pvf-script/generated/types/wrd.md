@@ -38,8 +38,8 @@
 | [/over skill gauge full] | 37 | 37 | creature/script/petit_alex.wrd:116 | 词法识别；语义待验证 |
 | [/over skill waiting] | 37 | 37 | creature/script/petit_alex.wrd:121 | 词法识别；语义待验证 |
 | [/pop random] | 335 | 38 | creature/script/petit_alex.wrd:58 | 词法识别；语义待验证 |
-| [/press creature button] | 37 | 37 | creature/script/petit_alex.wrd:152 | 词法识别；语义待验证 |
-| [/pvp] | 36 | 36 | creature/script/petit_alex.wrd:153 | 词法识别；语义待验证 |
+| [/press creature button] | 37 | 37 | creature/script/petit_alex.wrd:152 | 结束按键台词段，见[决斗场宠物](../../creature-pvp.md#发动键与-wrd) |
+| [/pvp] | 36 | 36 | creature/script/petit_alex.wrd:153 | 结束场景 4 的宠物台词段，见[决斗场宠物](../../creature-pvp.md#发动键与-wrd) |
 | [/rank over] | 38 | 38 | creature/script/petit_alex.wrd:40 | 词法识别；语义待验证 |
 | [/rank under] | 37 | 37 | creature/script/petit_alex.wrd:45 | 词法识别；语义待验证 |
 | [/renamed] | 37 | 37 | creature/script/petit_alex.wrd:52 | 词法识别；语义待验证 |
@@ -71,8 +71,8 @@
 | [over skill gauge full] | 37 | 37 | creature/script/petit_alex.wrd:113 | 词法识别；语义待验证 |
 | [over skill waiting] | 37 | 37 | creature/script/petit_alex.wrd:118 | 词法识别；语义待验证 |
 | [pop random] | 335 | 38 | creature/script/petit_alex.wrd:53 | 词法识别；语义待验证 |
-| [press creature button] | 37 | 37 | creature/script/petit_alex.wrd:150 | 词法识别；语义待验证 |
-| [pvp] | 36 | 36 | creature/script/petit_alex.wrd:149 | 词法识别；语义待验证 |
+| [press creature button] | 37 | 37 | creature/script/petit_alex.wrd:150 | 按键台词事件 1Ch，正常场景 4 的发动键不可达，见[决斗场宠物](../../creature-pvp.md#发动键与-wrd) |
+| [pvp] | 36 | 36 | creature/script/petit_alex.wrd:149 | 场景 4 的宠物台词段，8A8E74..8A8EFF，见[决斗场宠物](../../creature-pvp.md#发动键与-wrd) |
 | [rank over] | 38 | 38 | creature/script/petit_alex.wrd:36 | 词法识别；语义待验证 |
 | [rank under] | 37 | 37 | creature/script/petit_alex.wrd:41 | 词法识别；语义待验证 |
 | [renamed] | 37 | 37 | creature/script/petit_alex.wrd:50 | 词法识别；语义待验证 |

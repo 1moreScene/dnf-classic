@@ -269,6 +269,8 @@ impl ActiveStatuses {
                 continue;
             }
             let before = slot.instances.len();
+            // 5280AA、5280BD 跳到 5282E7，跳过宿主扣血与数字，仍处理扩散和正常到期。
+            let burn_resisted = kind == Burn && (burn >= 100 || fire >= 150);
             let mut contributions = Vec::new();
             for (index,v) in slot.instances.iter_mut().enumerate() {
                 let persistent = slot.persistent && index == 0;
@@ -285,9 +287,7 @@ impl ActiveStatuses {
                         / f64::from(states.damage_constants[6]);
                 match kind {
                     Poison | Burn => {
-                        if (kind == Poison && poison >= 100)
-                            || (kind == Burn && (burn >= 100 || fire >= 150))
-                        {
+                        if kind == Poison && poison >= 100 {
                             v.elapsed = v.duration;
                             continue;
                         }
@@ -301,6 +301,9 @@ impl ActiveStatuses {
                                 filter_team: v.parameters[2] != 0,
                             });
                             v.next_burn = v.elapsed.saturating_add(v.parameters[3]);
+                        }
+                        if burn_resisted {
+                            continue;
                         }
                         let ratio = f64::from(v.elapsed.min(v.duration)) / f64::from(v.duration);
                         let base = (f64::from(v.parameters[0]) * ratio) as f32;
@@ -353,7 +356,7 @@ impl ActiveStatuses {
             let elapsed = now.wrapping_sub(slot.next_number);
             if match kind {
                 Poison => elapsed >= 0,
-                Burn => elapsed > 0,
+                Burn => !burn_resisted && elapsed > 0,
                 Bleeding => !contributions.is_empty(),
                 _ => false,
             } {

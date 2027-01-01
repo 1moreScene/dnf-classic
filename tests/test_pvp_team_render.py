@@ -54,6 +54,22 @@ class PvpTeamRender(unittest.TestCase):
                 self.assertEqual(len(values), count)
                 self.assertEqual([max((v >> n) & 31 for v in values) for n in (10, 5, 0)], maxima)
 
+    def test_practice_images(self):
+        """练习纸页、开放标签、发光描边及八张头像均与 Citris-60 的 IMG 一致。"""
+        manifest = 'pvp-practice-resources.json'
+        panel = self.image_entry(manifest, 'sprite/interface/pvp/newpvp_practice.img')
+        faces = self.image_entry(manifest, 'sprite/interface/pvp/pvp_practice_apc.img')
+        self.assertEqual(sha256(panel).hexdigest(),
+                         '95c54cb20ec56ef2686ac0d404053c047c358968c8198a8ff9619396fdf1ffd7')
+        self.assertEqual(sha256(faces).hexdigest(),
+                         'ef1019f8268afbd7123b8827426b16d1e3ef8b02754dca3f5f7d8165603ce40d')
+        frames = parse_img(panel)['frames']
+        self.assertEqual(len(frames), 16)
+        self.assertEqual([(frames[i]['width'], frames[i]['height']) for i in (0, 1, 10, 15)],
+                         [(300, 439), (11, 11), (25, 85), (54, 54)])
+        self.assertEqual([(f['width'], f['height']) for f in parse_img(faces)['frames']],
+                         [(54, 54)] * 8)
+
     def test_bar_images(self):
         """核对观察席号、两队外框及其高亮、擂台出战和候选标记。"""
         data = self.image_entry("pvp-bar-resources.json", "sprite/interface/pvp_ongamenet.img")
@@ -108,7 +124,7 @@ class PvpTeamRender(unittest.TestCase):
         for name in ("final_clock", "repeated_final_clock"):
             self.assertIn(f"test dungeon::finale::tests::{name} ... ok", result.stdout)
         for name in ("wide_battle_maps", "team_circles_and_names", "battle_bars_by_mode", "final_strike_by_mode",
-                     "protection_gauges"):
+                     "protection_gauges", "practice_air_marker"):
             self.assertIn(f"test {prefix}{name} ... ok", result.stdout)
 
 

@@ -27,6 +27,8 @@ mod exorcist;
 mod priest_area;
 #[path = "tests/native_test.rs"]
 mod native;
+#[path = "tests/tower_transition_test.rs"]
+mod tower_transition;
 use super::*;
 use crate::{font::Font, game_ui::GameUi};
 use dnf_game::character::action_entry::ActionEntryEnvironment;
@@ -587,7 +589,7 @@ fn equipment_sunslasher_party() -> Result<()> {
         ));
         owner
             .player
-            .apply_before_collisions(Some(&mut source.outgoing))?;
+            .apply_notifications(Some(&mut source.outgoing))?;
         source.equipment_state_changed(&mut owner, pvf, 100)?;
         source.equipment_state_changed(&mut owner, pvf, 100)?;
         let messages = transfer(0, std::mem::take(&mut source.outgoing))?;

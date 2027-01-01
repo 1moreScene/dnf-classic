@@ -54,7 +54,7 @@
 | `0x92AF10` | 技能累计项 | `ev_dff5c69452124b4e1830db6dfe9e02fa2f1933e23ce5f1d4823eaab515fec2f2` |
 | `0xB3D1A0` | 连接字段初始化 | `ev_ae97443e32fc2d96787f3eb2d86e9fc724e3ec66399b1f7c430c77714ae924ef` |
 
-在仓库根目录执行以下命令。测试只在临时 SQLite 库和随机监听端口创建角色。
+在仓库根目录执行以下命令。测试只在临时 [MySQL](mysql.md#回归与复测) 库和随机监听端口创建角色。
 
 ```powershell
 cargo build --locked --workspace

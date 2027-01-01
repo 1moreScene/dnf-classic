@@ -29,7 +29,9 @@ class BattleObjectResources(unittest.TestCase):
             rows = list(csv.DictReader(stream, delimiter='\t'))
         cls.review = {r['IMG']: r for r in rows}
         cls.count = len(rows)
-        cls.added = {n for n, r in cls.review.items() if r['结论'] == '已补齐'}
+        # 后续的称号与战场清单分别用 test_title_resources、test_warroom_resources 独立核对。
+        cls.added = {n for n, r in cls.review.items() if r['结论'] == '已补齐'
+                     and r['范围'] not in ('称号', '称号表情', '战场对话')}
 
     def test_review(self):
         """首轮 1,092 项必须各有判定。补齐的路径必须出现在发布总表和真实脚本中。"""

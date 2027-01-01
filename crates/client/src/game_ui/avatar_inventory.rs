@@ -178,13 +178,14 @@ impl GameUi {
             )?;
         }
         super::item_inventory::kinds(scene, assets, font, w.position, kind)?;
+        if pet {
+            super::creature_inventory::panel(scene, assets, font, &self.data, group, w)?;
+        }
         let slots = if pet { 19..23 } else { 0..9 };
         for slot in slots {
             let position = if pet {
-                [
-                    x + [7, 205, 205, 205][slot - 19],
-                    y + [50, 50, 96, 143][slot - 19],
-                ]
+                let [dx, dy] = super::creature_inventory::worn_position(slot);
+                [x + dx, y + dy]
             } else {
                 [x + X[slot], y + Y[slot]]
             };
@@ -318,18 +319,9 @@ impl GameUi {
                 scene.draw_disjoint_selection(assets, space, slot, item, position)?;
             }
         }
-        if !pet {
-            // 968480 按整块穿戴区判定，格子之间的空隙也能穿戴。
-            scene.item_route(
-                frame.first,
-                space,
-                Some((3, [139, 70, 94, 96])),
-                assets.equipped_catalog()?,
-            );
-        }
-        if pet {
-            scene.item_route(frame.first, space, None, assets.equipped_catalog()?);
-        }
+        // 970420 逐格核对真实部位。968480 的装扮区在格子间隙也能穿戴。
+        let region = if pet { [0; 4] } else { [139, 70, 94, 96] };
+        scene.item_route(frame.first, space, Some((3, region)), assets.equipped_catalog()?);
         // 96A6CC 的 114 只到下箭头的顶边。BC57A0 给轨道留 101 像素，
         // 公共 VScroll 的总高还包含下箭头，绘制、拖动和命中使用同一边界。
         let height = 114 + assets.sprite(layout::COMMON, 22)?.canvas[1];

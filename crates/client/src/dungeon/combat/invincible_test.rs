@@ -57,7 +57,7 @@ fn reference(
             rgba: [255, 255, 255, 150],
             effect: 2,
             effect_rgb: Some([gray; 3]),
-            alpha_ref: 0,
+            ..Default::default()
         };
         for dx in [-2, 0, 2] {
             for dy in [-2, 0, 2] {

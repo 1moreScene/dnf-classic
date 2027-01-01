@@ -55,6 +55,7 @@ impl CharacterFlow {
             && !self.pvp.in_battle()
             && !self.pvp.settling()
             && !self.pvp.blocked()
+            && !self.war.joined() && !self.war.blocked()
             && !self.channels.duel(self.state.channel.as_ref())
             && match self.state.page {
                 Page::Town => {
@@ -95,7 +96,7 @@ impl CharacterFlow {
     }
 
     /// 在物品快捷栏和角色采样前分发。失去输入权后只清理按住状态，恢复时等待新按键。
-    pub(super) fn advance_repeat_keys(&mut self, scene: &mut Scene, font: &mut Font) -> Result<()> {
+    pub(super) fn advance_repeat_keys(&mut self, scene: &mut Scene, font: &mut Font, assets: &mut Assets) -> Result<()> {
         if self.repeat_keys.is_empty() {
             return Ok(());
         }
@@ -119,7 +120,7 @@ impl CharacterFlow {
                     && !self.key_state(&key.name, down)
                     && down
                 {
-                    self.key(&key.name, scene, font)?;
+                    self.key(&key.name, scene, font, assets)?;
                     // 一次快捷键可能已经打开聊天或菜单，后续键不得进入新控件。
                     if !self.repeat_allowed() || scene.is_editing() {
                         blocked = true;

@@ -89,17 +89,22 @@ impl Session {
             return Ok(());
         };
         let actor = self.actor_id;
-        let Some((entry, combat)) = (if let Some(party) = store.parties.find(actor) {
-            store.parties.battle(party)
+        let combat = if store.parties.war_room(actor).is_some() {
+            let Some(combat) = store.parties.war_combat(actor) else { return Ok(()) };
+            combat
         } else {
-            self.dungeon.as_mut().map(|i| (&mut i.entry, &mut i.combat))
-        }) else {
-            return Ok(());
+            let Some((entry, combat)) = (if let Some(party) = store.parties.find(actor) {
+                store.parties.battle(party)
+            } else {
+                self.dungeon.as_mut().map(|i| (&mut i.entry, &mut i.combat))
+            }) else {
+                return Ok(());
+            };
+            if entry.phase() != EntryPhase::Ready { return Ok(()) }
+            combat
         };
         let now = Instant::now();
-        if entry.phase() != EntryPhase::Ready
-            || combat.dead.contains(&actor)
-            || combat.return_at.contains_key(&actor)
+        if !combat.can_use_item(actor)
             || combat
                 .double_throw
                 .get(&actor)
@@ -110,11 +115,12 @@ impl Session {
         let Some(details) = data.local_details() else {
             return Ok(());
         };
-        let equipment = store.equipment_rules.collect(
+        let equipment = store.equipment_rules.collect_with_creature(
             &store.archive,
             &store.equipment,
             row.character.job,
             &details.equipment,
+            data.active_creature().is_some_and(|record| record.alive()),
         )?;
         let mut stats = CharacterAttributes::from_level(
             &store.character_documents[&row.character.job],

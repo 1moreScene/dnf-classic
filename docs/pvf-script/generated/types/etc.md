@@ -19,12 +19,12 @@
 | 原始标签 | 次数 | 文件数 | 首个位置（行号从 1 开始） | 支持范围 |
 | --- | ---: | ---: | --- | --- |
 | [/AI LIST] | 1 | 1 | etc/pvppracticeailist.etc:18 | 结束 [AI LIST] |
-| [/EMOTICON TAG] | 1 | 1 | etc/emoticontypetags.etc:142 | 词法识别；语义待验证 |
+| [/EMOTICON TAG] | 1 | 1 | etc/emoticontypetags.etc:142 | 结束聊天表情触发词表。 |
 | [/MOVE DIR] | 46 | 1 | etc/ultimateskillcutscene.etc:33 | 结束本条技能插图的移动段。见[技能插图](../../../resources/skill-cutscene.md) |
 | [/PVP CHANNEL INFO] | 1 | 1 | etc/pvpchannellist.etc:20 | 结束 [PVP CHANNEL INFO] |
 | [/PVP equalization for tournament] | 2 | 2 | etc/etcparameter.etc:2653 | 词法识别；语义待验证 |
 | [/PVP equalization] | 2 | 2 | etc/etcparameter.etc:1364 | 结束普通决斗场等级平衡表。 |
-| [/SLANG] | 2 | 2 | etc/slangname.etc:151 | 词法识别；语义待验证 |
+| [/SLANG] | 2 | 2 | etc/slangname.etc:151 | 结束名称过滤列表。在 SlangList.etc 中至此必须完整读完所有原词和替换文字对。 |
 | [/amplification const] | 1 | 1 | etc/amplifyupgrade.etc:3857 | 结束 [amplification const] 段。 |
 | [/anton] | 1 | 1 | etc/gmlist.etc:23 | 结束[anton] 名字段 |
 | [/apc image index pair] | 1 | 1 | etc/dialogwindowimageindex.etc:136 | 结束 APC登记段。 |
@@ -46,7 +46,7 @@
 | [/bonus weight by equipment type] | 1 | 1 | etc/amplifyitem.etc:90 | 结束 [bonus weight by equipment type] 段。 |
 | [/bonus] | 4 | 1 | etc/cleanpadbuff.etc:11 | 词法识别；语义待验证 |
 | [/boss monster hpregen rate] | 2 | 2 | etc/etcparameter.etc:4444 | 词法识别；语义待验证 |
-| [/burning fatigue event param] | 1 | 1 | etc/serverparameter.etc:391 | 词法识别；语义待验证 |
+| [/burning fatigue event param] | 1 | 1 | etc/serverparameter.etc:391 | 结束燃烧疲劳活动参数表。 |
 | [/cain] | 1 | 1 | etc/gmlist.etc:6 | 结束[cain] 名字段 |
 | [/can not give item] | 38 | 1 | etc/npcrelationevent.etc:29 | 词法识别；语义待验证 |
 | [/casillas] | 1 | 1 | etc/gmlist.etc:14 | 结束[casillas] 名字段 |
@@ -61,7 +61,7 @@
 | [/correction grade by rarity] | 2 | 2 | etc/amplifyupgrade.etc:2834 | 词法识别；语义待验证 |
 | [/cost weights by rarity] | 2 | 2 | etc/amplifyupgrade.etc:2567 | 结束 [cost weights by rarity] 段。 |
 | [/cost] | 2 | 2 | etc/amplifyupgrade.etc:2689 | 结束 [cost] 段。 |
-| [/counter] | 1 | 1 | etc/wararea.etc:28 | 词法识别；语义待验证 |
+| [/counter] | 1 | 1 | etc/wararea.etc:28 | 结束 [counter]。 |
 | [/creature] | 1 | 1 | etc/newcashshop.etc:162812 | newcashshop.etc 中结束对应段。 |
 | [/cube index] | 10 | 2 | sample/disjointsample.etc:9 | 词法识别；语义待验证 |
 | [/dead tower apc equalization] | 1 | 1 | etc/deathtowerclient.etc:2659 | 词法识别；语义待验证 |
@@ -74,11 +74,11 @@
 | [/difficulty] | 2 | 2 | quest/questparameter.etc:24 | 词法识别；语义待验证 |
 | [/diregie] | 1 | 1 | etc/gmlist.etc:8 | 结束[diregie] 名字段 |
 | [/disjoint] | 2 | 2 | etc/amplifyupgrade.etc:2835 | 词法识别；语义待验证 |
-| [/door fee] | 1 | 1 | etc/wararea.etc:40 | 词法识别；语义待验证 |
+| [/door fee] | 1 | 1 | etc/wararea.etc:40 | 结束 [door fee]。 |
 | [/drop prob] | 1 | 1 | etc/itemdropinfo_clearreward.etc:82 | 词法识别；语义待验证 |
 | [/dungeon] | 7 | 1 | etc/channel_info.etc:6 | 词法识别；语义待验证 |
 | [/effect file levels] | 559 | 1 | etc/effectlevel.etc:12 | 词法识别；语义待验证 |
-| [/emoticon animation info] | 1 | 1 | etc/emoticontypetags.etc:273 | 词法识别；语义待验证 |
+| [/emoticon animation info] | 1 | 1 | etc/emoticontypetags.etc:273 | 结束聊天表情的动画和声音资料。 |
 | [/equipment part set] | 68 | 1 | etc/equipmentpartset.etc:36 | 词法识别；语义待验证 |
 | [/equipment rarity] | 1 | 1 | character/expertjob.etc:102 | 词法识别；语义待验证 |
 | [/escalade tutorial reward] | 1 | 1 | etc/serverparameter.etc:848 | 结束教学奖励三元组列表。 |
@@ -93,7 +93,7 @@
 | [/gift disallowance] | 1 | 1 | etc/newcashshop.etc:163473 | newcashshop.etc 中结束对应段。 |
 | [/gift only] | 1 | 1 | etc/newcashshop.etc:163479 | newcashshop.etc 中结束对应段。 |
 | [/gold card blank item] | 1 | 1 | etc/itemdropinfo_clearreward.etc:346 | 词法识别；语义待验证 |
-| [/gold card cost table] | 1 | 1 | etc/itemdropinfo_clearreward.etc:324 | 词法识别；语义待验证 |
+| [/gold card cost table] | 1 | 1 | etc/itemdropinfo_clearreward.etc:324 | 结束黄金牌金币费用表。 |
 | [/gold limit from level] | 1 | 1 | etc/goldlimitbylevel.etc:202 | 词法识别；语义待验证 |
 | [/good] | 11 | 1 | etc/npcrelationevent.etc:11 | 词法识别；语义待验证 |
 | [/grade] | 1 | 1 | etc/reseal.etc:7 | 词法识别；语义待验证 |
@@ -140,12 +140,12 @@
 | [/package] | 1 | 1 | etc/newcashshop.etc:163269 | newcashshop.etc 中结束对应段。 |
 | [/pants avatar] | 13 | 13 | etc/compoundavatar_swordman.etc:1136 | 词法识别；语义待验证 |
 | [/pcroom card blank item] | 1 | 1 | etc/itemdropinfo_clearreward.etc:366 | 词法识别；语义待验证 |
-| [/power up bonus] | 1 | 1 | etc/power.etc:95 | power.etc 中结束强化奖励，每组十个整数。已解析，战斗或结算用途待核。 |
-| [/power up noti time] | 1 | 1 | etc/power.etc:36 | power.etc 中结束强化通知时间序列。已解析，战斗或结算用途待核。 |
+| [/power up bonus] | 1 | 1 | etc/power.etc:95 | 结束强化队伍属性表。 见[势力战强化队伍](../../power-up.md)。 |
+| [/power up noti time] | 1 | 1 | etc/power.etc:36 | 结束强化队伍预告秒数表。 见[势力战强化队伍](../../power-up.md)。 |
 | [/premium] | 1 | 1 | etc/newcashshop.etc:162657 | newcashshop.etc 中结束对应段。 |
 | [/prey] | 1 | 1 | etc/gmlist.etc:12 | 结束[prey] 名字段 |
 | [/priest] | 3 | 2 | etc/disjoint.etc:285 | 词法识别；语义待验证 |
-| [/prohibited name] | 2 | 2 | etc/etcparameter.etc:2751 | 词法识别；语义待验证 |
+| [/prohibited name] | 2 | 2 | etc/etcparameter.etc:2751 | 结束禁用名称表。44C973..44C99F 逐项读取名称，遇到结束标签返回外层解析。 |
 | [/pvp defense bonus] | 2 | 2 | etc/etcparameter.etc:2788 | 词法识别；语义待验证 |
 | [/pvp experience] | 1 | 1 | etc/pvp_ref.etc:64 | 结束 [pvp experience] |
 | [/pvp hit recovery by damage motion time] | 2 | 2 | etc/etcparameter.etc:4440 | 词法识别；语义待验证 |
@@ -155,7 +155,7 @@
 | [/pvp serial lose prevetion] | 2 | 2 | etc/etcparameter.etc:2773 | 词法识别；语义待验证 |
 | [/pvp stuck bonus by damage motion time] | 2 | 2 | etc/etcparameter.etc:4432 | 词法识别；语义待验证 |
 | [/radio day] | 2 | 2 | etc/etcparameter.etc:3120 | 词法识别；语义待验证 |
-| [/random buff info] | 1 | 1 | etc/power.etc:153 | power.etc 中结束随机增益信息，每组六个有符号整数。已解析，战斗或结算用途待核。 |
+| [/random buff info] | 1 | 1 | etc/power.etc:153 | 结束胜方随机增益表，八行均须完整。 |
 | [/rare rate] | 14 | 13 | etc/compoundavatar_swordman.etc:22 | 词法识别；语义待验证 |
 | [/rarity weight] | 2 | 2 | etc/reseal.etc:15 | 词法识别；语义待验证 |
 | [/rate of success decrease] | 1 | 1 | character/expertjob.etc:30 | 词法识别；语义待验证 |
@@ -190,9 +190,9 @@
 | [/string] | 5 | 1 | etc/gunnerdefaultguninfo.etc:23 | 词法识别；语义待验证 |
 | [/swordman] | 3 | 2 | etc/disjoint.etc:251 | 词法识别；语义待验证 |
 | [/table] | 2 | 2 | etc/amplifyupgrade.etc:2552 | 结束 [table] 段。 |
-| [/time table] | 1 | 1 | etc/wararea.etc:14 | 词法识别；语义待验证 |
+| [/time table] | 1 | 1 | etc/wararea.etc:14 | 结束 [time table]。 |
 | [/tip] | 1 | 1 | etc/tutorialdungeontip.etc:31 | 词法识别；语义待验证 |
-| [/title balloon info] | 1 | 1 | etc/titleballooninfo.etc:284 | 词法识别；语义待验证 |
+| [/title balloon info] | 1 | 1 | etc/titleballooninfo.etc:284 | 结束称号气球登记表。 |
 | [/tutorial info] | 66 | 1 | etc/tutorialinfo.etc:12 | 结束 教程登记段。 |
 | [/tutorial message] | 2 | 2 | etc/etcparameter.etc:2670 | 词法识别；语义待验证 |
 | [/two byte range] | 1 | 1 | etc/invalidname.etc:33 | 词法识别；语义待验证 |
@@ -209,7 +209,7 @@
 | [AI LIST] | 1 | 1 | etc/pvppracticeailist.etc:1 | 练习对手编号和 AI 角色编号成对登记 |
 | [ANI FILE] | 46 | 1 | etc/ultimateskillcutscene.etc:9 | 反引号内为相对 Script.pvf 根目录的 ANI 路径。见[技能插图](../../../resources/skill-cutscene.md) |
 | [COMMON TRAP EXPLOSION] | 1 | 1 | etc/difficultpenalty.etc:1 | 词法识别；语义待验证 |
-| [EMOTICON TAG] | 1 | 1 | etc/emoticontypetags.etc:1 | 词法识别；语义待验证 |
+| [EMOTICON TAG] | 1 | 1 | etc/emoticontypetags.etc:1 | 聊天表情触发词。按原序从编号 0 分组，每个 $END 结束一组，空组 40 和 41 保留下标。 |
 | [FLIP TYPE] | 46 | 1 | etc/ultimateskillcutscene.etc:4 | 0 保持原方向，1 在角色朝向值不等于 1 时镜像，2 在传入的屏幕横坐标小于 250 时镜像。见[技能插图](../../../resources/skill-cutscene.md) |
 | [HP MAX] | 1 | 1 | etc/cleanpadbuff.etc:14 | 词法识别；语义待验证 |
 | [MOVE DIR] | 46 | 1 | etc/ultimateskillcutscene.etc:11 | 依次读取目标 X、目标 Y 和整数。与前一点相同则第三项为等待毫秒，异点则为每 100 毫秒的移动距离。见[技能插图](../../../resources/skill-cutscene.md) |
@@ -219,14 +219,14 @@
 | [PVP equalization for tournament] | 2 | 2 | etc/etcparameter.etc:1365 | 词法识别；语义待验证 |
 | [PVP equalization] | 2 | 2 | etc/etcparameter.etc:76 | 每级 13 个浮点倍率。首列为 1 的行登记为基准等级。列及使用时机见[等级平衡](../../pvp-balance.md)。 |
 | [PVP high skill initial cool time rate] | 2 | 2 | etc/etcparameter.etc:2660 | 词法识别；语义待验证 |
-| [PVP skill damage equalization rate] | 2 | 2 | etc/etcparameter.etc:2658 | 562760 对符合条件的技能伤害列做等级换算后乘此倍率，再经 449F70 取整。 |
+| [PVP skill damage equalization rate] | 2 | 2 | etc/etcparameter.etc:2658 | 562760 对符合条件的技能伤害列做等级换算后乘此倍率，再经 449F70 取整。模式 6 同样经过 562968。 |
 | [PVP slave hp equalization for tournament] | 2 | 2 | etc/etcparameter.etc:2656 | 词法识别；语义待验证 |
 | [PVP slave hp equalization] | 2 | 2 | etc/etcparameter.etc:2654 | 词法识别；语义待验证 |
 | [SKILL INDEX] | 46 | 1 | etc/ultimateskillcutscene.etc:1 | 按职业编号、技能编号开始一条技能插图记录。按文件顺序取首个两项均匹配的记录。见[技能插图](../../../resources/skill-cutscene.md) |
-| [SLANG] | 2 | 2 | etc/slangname.etc:1 | 词法识别；语义待验证 |
+| [SLANG] | 2 | 2 | etc/slangname.etc:1 | SlangName.etc 为角色命名逐词表。SlangList.etc 为 8B5000 读的 430 对词与替换文字，宠物改名经 A22BF6 → B3BC40 查原词子串。 |
 | [START POSITION] | 46 | 1 | etc/ultimateskillcutscene.etc:6 | 插图起始屏幕坐标 X、Y，ANI 帧位移在绘制时叠加。见[技能插图](../../../resources/skill-cutscene.md) |
 | [abuse point penalty] | 1 | 1 | etc/serverparameter.etc:103 | 词法识别；语义待验证 |
-| [abuser ban time] | 1 | 1 | etc/power.etc:39 | power.etc 中违规禁入时间。已解析，战斗或结算用途待核。 |
+| [abuser ban time] | 1 | 1 | etc/power.etc:39 | 914425 写入规则表 +38，原值 15。项目按分钟用于服主对角色的势力战禁入，独立于主动退出的五分钟。[判罚](../../power-penalty.md) |
 | [active status duration] | 2 | 2 | etc/activestatustable.etc:3 | 词法识别；语义待验证 |
 | [active status etc parameters] | 1 | 1 | etc/activestatustable_ex.etc:96 | 词法识别；语义待验证 |
 | [active status level absolute rate] | 1 | 1 | etc/activestatustable_ex.etc:243 | 8B30B1 整数乘 D15FF4 的单精度 0.01，等级差乘此系数后加到相对修正结果 |
@@ -237,7 +237,7 @@
 | [active status user to user damage rate] | 3 | 3 | etc/etcparameter.etc:2663 | 词法识别；语义待验证 |
 | [additional result const] | 1 | 1 | etc/disjoint.etc:183 | 每组先读大奖除数，非零则再读普通除数和百分比。 |
 | [additional result] | 1 | 1 | etc/disjoint.etc:168 | 六组分解额外奖励，每组先读数量再读候选物品。 |
-| [agit upgrade info] | 1 | 1 | etc/guild.etc:88 | 依次为阶段、金币、公会势力战点数和势力战券数量。创建读首行，后续升级未接入。 |
+| [agit upgrade info] | 1 | 1 | etc/guild.etc:88 | 8CF3DF 固定五行，依次为阶段、金币、公会势力战点数和势力战券数量。创建用首行，升级按当前阶段索引下一行。见[公会基地升级](../../guild-facilities.md)。 |
 | [amplification const] | 1 | 1 | etc/amplifyupgrade.etc:2836 | 每行对应增幅等级，四列对应四种异次元属性。 |
 | [amplification weight by level] | 1 | 1 | etc/amplifyitem.etc:30 | 增幅附加值的品级修正系数。倍率为 1 加上（品级减稀有度对应修正值再减装备等级常量）乘本项。 |
 | [ancient bind cube] | 6 | 6 | etc/ancient_compound_avatar/40001000_mage.etc:183 | 词法识别；语义待验证 |
@@ -266,10 +266,10 @@
 | [bad] | 5 | 1 | etc/npcrelationevent.etc:12 | 词法识别；语义待验证 |
 | [bakal] | 1 | 1 | etc/gmlist.etc:26 | 本大区带 GM 标识的邮件发件人角色名列表，可为空 |
 | [bal kun penalty] | 1 | 1 | quest/questparameter.etc:29 | 词法识别；语义待验证 |
-| [ban interval] | 1 | 1 | etc/wararea.etc:41 | 词法识别；语义待验证 |
+| [ban interval] | 1 | 1 | etc/wararea.etc:41 | 战场禁止再次参与的间隔参数，8B2BBF 写入 +EC。当前值 1800000，脚本本身未指明触发条件。 |
 | [base rising value] | 1 | 1 | etc/hellparty.etc:5 | 组队通关基础增长量。 |
 | [base value] | 1 | 1 | etc/hellparty.etc:4 | 队伍累计初值。 |
-| [basic powerwar point] | 1 | 1 | etc/power.etc:69 | power.etc 中基础势力战点数。已解析，战斗或结算用途待核。 |
+| [basic powerwar point] | 1 | 1 | etc/power.etc:69 | 项目给胜方有击杀的公会发放的基础战点。 见[势力战](../../power-war.md)。 |
 | [basis of equipment rarity dicision] | 1 | 1 | etc/serverparameter.etc:82 | 词法识别；语义待验证 |
 | [basis of item dicision] | 1 | 1 | etc/serverparameter.etc:80 | 词法识别；语义待验证 |
 | [basis of rarity dicision] | 4 | 4 | etc/itemdropinfo_clearreward.etc:96 | 普通怪物表按四种非金币类别各读取六个累计阈值，首个不小于随机值的列为稀有度。 见[副本掉落](../../../resources/dungeon-loot.md)。深渊装备表先读档数，每档六项累计稀有度阈值。 |
@@ -279,7 +279,7 @@
 | [bonus weight by equipment type] | 1 | 1 | etc/amplifyitem.etc:79 | 增幅附加值按部位 9 至 18 取倍率。 |
 | [bonus] | 4 | 1 | etc/cleanpadbuff.etc:1 | 词法识别；语义待验证 |
 | [boss monster hpregen rate] | 2 | 2 | etc/etcparameter.etc:4441 | 词法识别；语义待验证 |
-| [burning fatigue event param] | 1 | 1 | etc/serverparameter.etc:320 | 词法识别；语义待验证 |
+| [burning fatigue event param] | 1 | 1 | etc/serverparameter.etc:320 | serverparameter.etc 每十项一行。燃烧活动的通关经验按累计疲劳取第一列阈值至下一阈值前的第二列百分比。最后一行仅作区间上界。 |
 | [cain] | 1 | 1 | etc/gmlist.etc:5 | 本大区带 GM 标识的邮件发件人角色名列表，可为空 |
 | [can not give item] | 38 | 1 | etc/npcrelationevent.etc:27 | 词法识别；语义待验证 |
 | [casillas] | 1 | 1 | etc/gmlist.etc:13 | 本大区带 GM 标识的邮件发件人角色名列表，可为空 |
@@ -291,7 +291,7 @@
 | [character type] | 13 | 13 | etc/compoundavatar_swordman.etc:1 | 词法识别；语义待验证 |
 | [character] | 6 | 1 | etc/skillpreload.etc:1 | 词法识别；语义待验证 |
 | [clear exp bonusrate] | 1 | 1 | etc/serverparameter.etc:8 | 词法识别；语义待验证 |
-| [clear rank exp bonusrate] | 1 | 1 | etc/serverparameter.etc:22 | 词法识别；语义待验证 |
+| [clear rank exp bonusrate] | 1 | 1 | etc/serverparameter.etc:22 | 按 B、A、S、SS、SSS 的顺序给出五档通关评级经验倍率。C 及以下没有评级加成。 |
 | [coat avatar] | 13 | 13 | etc/compoundavatar_swordman.etc:767 | 词法识别；语义待验证 |
 | [coin] | 10 | 3 | etc/premiumlist.etc:44 | newcashshop.etc 中复活币商品，使用九列普通商品格式。 |
 | [collect dungeon statistic server] | 1 | 1 | etc/serverparameter.etc:232 | 词法识别；语义待验证 |
@@ -305,7 +305,7 @@
 | [correction grade by rarity] | 2 | 2 | etc/amplifyupgrade.etc:2821 | 词法识别；语义待验证 |
 | [cost weights by rarity] | 2 | 2 | etc/amplifyupgrade.etc:2560 | 强化或增幅费用的六个稀有度倍率。 |
 | [cost] | 2 | 2 | etc/amplifyupgrade.etc:2588 | 按装备 [grade] 索引的 100 项费用。 |
-| [counter] | 1 | 1 | etc/wararea.etc:15 | 词法识别；语义待验证 |
+| [counter] | 1 | 1 | etc/wararea.etc:15 | 战场各时刻的计数。8B2C39 读入 +00，8B2C57 记录首个最大值所在下标到 +E8。 |
 | [creature] | 1 | 1 | etc/newcashshop.etc:162658 | newcashshop.etc 中宠物商品，使用九列普通商品格式。 |
 | [cube creation const] | 1 | 1 | etc/disjoint.etc:160 | 分解计算的除数及六个稀有度系数。 |
 | [cube index] | 10 | 2 | sample/disjointsample.etc:2 | 词法识别；语义待验证 |
@@ -329,7 +329,7 @@
 | [dead tower weapon grade] | 1 | 1 | etc/deathtowerclient.etc:58 | 词法识别；语义待验证 |
 | [decrease abuse point] | 1 | 1 | etc/serverparameter.etc:101 | 词法识别；语义待验证 |
 | [decrease experience point] | 1 | 1 | etc/serverparameter.etc:105 | 词法识别；语义待验证 |
-| [decrease powerwar point per day] | 1 | 1 | etc/power.etc:77 | power.etc 中每日减少点数。已解析，战斗或结算用途待核。 |
+| [decrease powerwar point per day] | 1 | 1 | etc/power.etc:77 | 914679 写入规则表 +98，原值 0。项目按东八区自然日扣减个人战点，离线补扣至零。[日结](../../power-penalty.md) |
 | [destroy level by rarity] | 2 | 2 | etc/amplifyupgrade.etc:2792 | 按稀有度指定从哪一级开始失败即破碎，缺项使用行内惩罚。 |
 | [devzone channel server info] | 2 | 2 | etc/etcparameter.etc:24 | 词法识别；语义待验证 |
 | [dialog on map complete] | 45 | 1 | etc/deathtowerdialog.etc:5 | 词法识别；语义待验证 |
@@ -340,7 +340,7 @@
 | [disjoint bonus item] | 2 | 2 | etc/amplifyupgrade.etc:2805 | 破碎后按条件发放的额外材料编号。 |
 | [disjoint] | 2 | 2 | etc/amplifyupgrade.etc:2804 | 词法识别；语义待验证 |
 | [divine armor defense constant] | 2 | 2 | etc/etcparameter.etc:62 | 词法识别；语义待验证 |
-| [door fee] | 1 | 1 | etc/wararea.etc:29 | 词法识别；语义待验证 |
+| [door fee] | 1 | 1 | etc/wararea.etc:29 | 战场费用表。9B5047 和 B292FC 按内存档号加 2 取金币数，首三档为 2500、10000、30000。 |
 | [drop bonusrate of monster kind] | 1 | 1 | etc/serverparameter.etc:53 | 词法识别；语义待验证 |
 | [drop item type prob] | 1 | 1 | etc/itemdropinfo_clearreward.etc:86 | 词法识别；语义待验证 |
 | [drop kind prob] | 1 | 1 | etc/itemdropinfo_clearreward.etc:83 | 词法识别；语义待验证 |
@@ -350,13 +350,13 @@
 | [dungeon difficulty drop bonusrate] | 4 | 4 | etc/itemdropinfo_clearreward.etc:91 | 普通怪物表按五个掉落类别分别读取四档难度倍率。 见[副本掉落](../../../resources/dungeon-loot.md)。 |
 | [dungeon difficulty drop prob] | 1 | 1 | etc/itemdropinfo_monster_hell.etc:3 | 等级上下限和四档难度的装备掉落千分率。 |
 | [dungeon difficulty exp bonusrate] | 1 | 1 | etc/serverparameter.etc:17 | 普通、冒险、勇士、王者四档击杀与通关经验倍率，深渊派对另乘本波击杀经验倍率。见[深渊派对](../../hellparty-server.md)。 |
-| [dungeon difficulty gold drop bonusrate] | 1 | 1 | etc/itemdropinfo_clearreward.etc:108 | 词法识别；语义待验证 |
+| [dungeon difficulty gold drop bonusrate] | 1 | 1 | etc/itemdropinfo_clearreward.etc:108 | itemdropinfo_clearreward.etc 按普通至王者排列四档通关金币倍率。与人数、评级共同作用于中间值与金币基数，分别向下取整。 |
 | [dungeon difficulty reward bonusrate] | 1 | 1 | etc/serverparameter.etc:70 | 词法识别；语义待验证 |
 | [dungeon] | 7 | 1 | etc/channel_info.etc:1 | 词法识别；语义待验证 |
 | [durability decrease rate] | 2 | 2 | etc/etcparameter.etc:5 | 普通武器、非武器装备、神枪手武器的耐久消耗基础千分率，依次为三个整数。 |
-| [easy assault range] | 1 | 1 | etc/power.etc:9 | power.etc 中突袭范围参数。已解析，战斗或结算用途待核。 |
+| [easy assault range] | 1 | 1 | etc/power.etc:9 | 突袭目标与发起人的允许距离，按同街坐标比较。 见[势力战](../../power-war.md)。 |
 | [effect file levels] | 559 | 1 | etc/effectlevel.etc:1 | 词法识别；语义待验证 |
-| [emoticon animation info] | 1 | 1 | etc/emoticontypetags.etc:143 | 词法识别；语义待验证 |
+| [emoticon animation info] | 1 | 1 | etc/emoticontypetags.etc:143 | 按触发词组的下标逐行读取 ANI 路径、整数参数和声音标签。第 30 组只登记声音。 |
 | [end level fatigue battery weight] | 1 | 1 | etc/serverparameter.etc:695 | 词法识别；语义待验证 |
 | [end] | 1 | 1 | etc/tutorialtip.etc:301 | 词法识别；语义待验证 |
 | [equip level const] | 3 | 3 | etc/amplifyitem.etc:46 | 词法识别；语义待验证 |
@@ -368,7 +368,7 @@
 | [event] | 1 | 1 | etc/servereventinfo.etc:1 | 词法识别；语义待验证 |
 | [exp reward table] | 1 | 1 | quest/questparameter.etc:31 | 词法识别；语义待验证 |
 | [exp reward] | 1 | 1 | etc/power.etc:11 | power.etc 中经验奖励参数。已解析，战斗或结算用途待核。 |
-| [exp] | 2 | 1 | etc/premiumlist.etc:116 | 词法识别；语义待验证 |
+| [exp] | 2 | 1 | etc/premiumlist.etc:116 | premiumlist.etc 中当前 [type] 的通关经验加成百分比。此版只有类型 5、12 各写 5，不能用于未声明的类型 43、44。 |
 | [expertness exp] | 2 | 1 | character/expertjob.etc:31 | 词法识别；语义待验证 |
 | [expertness increase] | 1 | 1 | character/expertjob.etc:47 | 词法识别；语义待验证 |
 | [expire time] | 1 | 1 | etc/premiumlist.etc:271 | 词法识别；语义待验证 |
@@ -382,15 +382,15 @@
 | [fighter] | 3 | 2 | etc/disjoint.etc:201 | 词法识别；语义待验证 |
 | [fire resistance] | 1 | 1 | etc/cleanpadbuff.etc:30 | 词法识别；语义待验证 |
 | [first channel server info] | 2 | 2 | etc/etcparameter.etc:14 | 词法识别；语义待验证 |
-| [first grade bonus powerwar point] | 1 | 1 | etc/power.etc:71 | power.etc 中第一名奖励点数。已解析，战斗或结算用途待核。 |
+| [first grade bonus powerwar point] | 1 | 1 | etc/power.etc:71 | 项目结算第一名的公会排名战点。 见[势力战](../../power-war.md)。 |
 | [first loading MAX] | 2 | 2 | etc/etcparameter.etc:4421 | 词法识别；语义待验证 |
 | [first] | 1 | 1 | etc/gmlist.etc:1 | 读完名字后跳过，不加入大区邮件发件人列表 |
-| [ghost revival base time] | 1 | 1 | etc/power.etc:13 | power.etc 中幽灵复活基础时间。已解析，战斗或结算用途待核。 |
+| [ghost revival base time] | 1 | 1 | etc/power.etc:13 | 势力战突袭阵亡后的幽灵复活基础时间，单位秒。914373..91438D 读入 +14，当前表值 30。每次重用此值，详见[幽灵复活](../../power-ghost.md)。 |
 | [gift disallowance] | 1 | 1 | etc/newcashshop.etc:163320 | newcashshop.etc 中禁止赠送的货号。 |
 | [gift only] | 1 | 1 | etc/newcashshop.etc:163474 | newcashshop.etc 中仅可赠送的货号。 |
 | [gold bonus] | 3 | 1 | etc/premiumlist.etc:153 | 词法识别；语义待验证 |
 | [gold card blank item] | 1 | 1 | etc/itemdropinfo_clearreward.etc:327 | 词法识别；语义待验证 |
-| [gold card cost table] | 1 | 1 | etc/itemdropinfo_clearreward.etc:125 | 词法识别；语义待验证 |
+| [gold card cost table] | 1 | 1 | etc/itemdropinfo_clearreward.etc:125 | 每两项为地下城基准等级、黄金牌金币费用。领取前按原余额检查，入库成功时扣费。 |
 | [gold card create rate] | 1 | 1 | etc/itemdropinfo_clearreward.etc:325 | 词法识别；语义待验证 |
 | [gold drop ref table] | 1 | 1 | etc/itemdropinfo_common.etc:1 | 按实际等级取金币基数和上下浮动百分比，金币袋另按基数计算。 见[副本掉落](../../../resources/dungeon-loot.md)。 |
 | [gold limit from level] | 1 | 1 | etc/goldlimitbylevel.etc:1 | 词法识别；语义待验证 |
@@ -404,16 +404,16 @@
 | [grow video download url] | 2 | 2 | etc/etcparameter.etc:3123 | 词法识别；语义待验证 |
 | [grownup buff per fatigue battery active] | 1 | 1 | etc/serverparameter.etc:709 | 词法识别；语义待验证 |
 | [guild create cost] | 1 | 1 | etc/guild.etc:1 | 建会消耗的金币。 |
-| [guild exp book] | 1 | 1 | etc/guild.etc:81 | 公会经验书编号与数值。 |
-| [guild exp prob] | 1 | 1 | etc/guild.etc:57 | 公会经验概率参数，参考服疲劳结算未读取此项。 |
-| [guild exp weight] | 1 | 1 | etc/guild.etc:59 | 角色等级下限、上限和疲劳经验权重，按百分数换算后截断。 |
-| [guild level demand for agit] | 1 | 1 | etc/guild.etc:77 | 公会基地的公会等级要求。 |
-| [guild level demand for buying guild exp book] | 1 | 1 | etc/guild.etc:79 | 购买公会经验书的公会等级要求。 |
+| [guild exp book] | 1 | 1 | etc/guild.etc:81 | 8CF35C..8CF39D 读三组编号和公会经验增量。1200 对应 20000，1201、1202 未在本版 stackable.lst 登记。命令 32 按首堆使用。 |
+| [guild exp prob] | 1 | 1 | etc/guild.etc:57 | 后续经验权重的分组数。8CF283 保存该值，8CF2F9..8CF303 据此控制读表次数。 |
+| [guild exp weight] | 1 | 1 | etc/guild.etc:59 | 角色等级下限、上限和疲劳经验百分比。等级范围包含两端，各组不能重叠。每次扣疲劳向下截断，通关再按公会人数加权。 |
+| [guild level demand for agit] | 1 | 1 | etc/guild.etc:77 | 创建和升级公会基地所需的公会等级。9A4262、9A467C 读取，按频道等级下标核验。 |
+| [guild level demand for buying guild exp book] | 1 | 1 | etc/guild.etc:79 | 购买公会经验书的公会等级要求。8CF3A8..8CF3C2 读入 10，项目按数据库公会等级校验购买者。 |
 | [guild levelup cost] | 1 | 1 | etc/guild.etc:3 | 每行依次为等级、累计经验门槛与升级金币，参考服从等级下标零开始。 |
-| [guild mail] | 1 | 1 | etc/guild.etc:75 | 公会邮件参数，保存原整数。 |
+| [guild mail] | 1 | 1 | etc/guild.etc:75 | 全体公会成员邮件的单次邮费。8CF320 写入 +D4，9FC3B2 和 9FCFB4 分别计算余额、显示邮费。 |
 | [guild parameter end] | 1 | 1 | etc/guild.etc:135 | 公会参数结束标记，不带值。 |
 | [guild point acquirement ratio] | 1 | 1 | etc/guild.etc:55 | 公会点数取得比例的原整数。 |
-| [guild storage upgrade info] | 1 | 1 | etc/guild.etc:109 | 按仓库等级保存五列整数，未接入升级。 |
+| [guild storage upgrade info] | 1 | 1 | etc/guild.etc:109 | 8CF43A 固定五行五列。项目按阶段、金币、战点、战券、额外格数解释，末列逐级累加。见[公会仓库](../../guild-facilities.md)。 |
 | [gunner dash attack speed revision] | 2 | 2 | etc/etcparameter.etc:55 | 词法识别；语义待验证 |
 | [gunner] | 3 | 2 | etc/disjoint.etc:218 | 词法识别；语义待验证 |
 | [hair avatar] | 13 | 13 | etc/compoundavatar_swordman.etc:228 | 词法识别；语义待验证 |
@@ -439,7 +439,7 @@
 | [items] | 7 | 1 | etc/premiumlist.etc:36 | 词法识别；语义待验证 |
 | [job info] | 6 | 1 | etc/jobexplanation.etc:1 | 词法识别；语义待验证 |
 | [kill count effect range] | 1 | 1 | etc/power.etc:47 | power.etc 中击杀数特效范围，每组两个整数。已解析，战斗或结算用途待核。 |
-| [kill point to end power war] | 1 | 1 | etc/power.etc:7 | power.etc 中势力战结束的击杀点数。已解析，战斗或结算用途待核。 |
+| [kill point to end power war] | 1 | 1 | etc/power.etc:7 | 一方累计击杀点数达到该值时提前结束场次。 见[势力战](../../power-war.md)。 |
 | [legacy info] | 7 | 2 | sample/disjointsample.etc:43 | 词法识别；语义待验证 |
 | [level difference rates] | 1 | 1 | etc/hellparty.etc:8 | 最高成员等级与基准等级差的绝对值按 0 至 10、11 至 19、20 以上取万分率。 |
 | [level] | 31 | 6 | etc/tutorialdungeontip.etc:3 | 词法识别；语义待验证 |
@@ -506,7 +506,7 @@
 | [party member drop bonusrate] | 2 | 2 | etc/itemdropinfo_clearreward.etc:103 | 普通怪物表按五个类别分别读取一至四人倍率。 见[副本掉落](../../../resources/dungeon-loot.md)。 |
 | [party rates] | 1 | 1 | etc/hellparty.etc:11 | 按队伍人数顺序的增长加成万分率。 |
 | [party user number drop bonusrate] | 1 | 1 | etc/serverparameter.etc:48 | 词法识别；语义待验证 |
-| [party user number exp bonusrate] | 1 | 1 | etc/serverparameter.etc:12 | 词法识别；语义待验证 |
+| [party user number exp bonusrate] | 1 | 1 | etc/serverparameter.etc:12 | 按一至四人排列的击杀与通关经验倍率。组队加成已计入基础经验，结算时单独展示。 |
 | [party user number reward bonusrate] | 1 | 1 | etc/serverparameter.etc:75 | 词法识别；语义待验证 |
 | [pc room bonus] | 1 | 1 | etc/power.etc:96 | power.etc 中网吧奖励参数。已解析，战斗或结算用途待核。 |
 | [pc room party exp bonus rate] | 1 | 1 | etc/serverparameter.etc:812 | 词法识别；语义待验证 |
@@ -519,21 +519,21 @@
 | [power join guild level] | 1 | 1 | etc/power.etc:3 | power.etc 中申请所需公会等级。 |
 | [power join quest] | 1 | 1 | etc/power.etc:5 | power.etc 中申请相关任务编号。 |
 | [power parameter end] | 1 | 1 | etc/power.etc:154 | power.etc 中参数表结束。 |
-| [power up assault count] | 1 | 1 | etc/power.etc:21 | power.etc 中强化突袭次数。已解析，战斗或结算用途待核。 |
-| [power up assault victory ratio] | 1 | 1 | etc/power.etc:23 | power.etc 中强化突袭胜率参数。已解析，战斗或结算用途待核。 |
-| [power up bonus] | 1 | 1 | etc/power.etc:84 | power.etc 中强化奖励，每组十个整数。已解析，战斗或结算用途待核。 |
-| [power up generate period] | 1 | 1 | etc/power.etc:25 | power.etc 中强化生成周期。已解析，战斗或结算用途待核。 |
-| [power up noti time] | 1 | 1 | etc/power.etc:27 | power.etc 中强化通知时间序列。已解析，战斗或结算用途待核。 |
-| [power up ratio] | 1 | 1 | etc/power.etc:19 | power.etc 中强化比例。已解析，战斗或结算用途待核。 |
-| [power war dungeon info] | 1 | 1 | etc/power.etc:81 | power.etc 中势力战地下城参数对。已解析，战斗或结算用途待核。 |
-| [powerwar enter age limit] | 1 | 1 | etc/power.etc:45 | power.etc 中入场年龄限制。已解析，战斗或结算用途待核。 |
-| [powerwar enter level limit] | 1 | 1 | etc/power.etc:43 | power.etc 中入场等级限制。已解析，战斗或结算用途待核。 |
-| [powerwar point multiple number] | 1 | 1 | etc/power.etc:98 | power.etc 中势力战点数倍数。已解析，战斗或结算用途待核。 |
+| [power up assault count] | 1 | 1 | etc/power.etc:21 | 强化资格的突袭场数。项目按每场势力战内同队至少两场完整突袭处理。 见[势力战强化队伍](../../power-up.md)。 |
+| [power up assault victory ratio] | 1 | 1 | etc/power.etc:23 | 强化资格的突袭胜率。项目按不高于 49% 处理。 见[势力战强化队伍](../../power-up.md)。 |
+| [power up bonus] | 1 | 1 | etc/power.etc:84 | 强化队伍的十项整数。580EA0 用下标 1 至 7 登记七种能力，用下标 8、9 增加 HP、MP 上限。首项未见该路径取用。 见[势力战强化队伍](../../power-up.md)。 |
+| [power up generate period] | 1 | 1 | etc/power.etc:25 | 强化队伍分配周期。项目按开战后每七分钟重新分配。 见[势力战强化队伍](../../power-up.md)。 |
+| [power up noti time] | 1 | 1 | etc/power.etc:27 | 强化队伍预告时刻。项目按距下次分配的剩余秒数触发通知 233。 见[势力战强化队伍](../../power-up.md)。 |
+| [power up ratio] | 1 | 1 | etc/power.etc:19 | 强化队伍比例。项目按阵营各 5% 取整，合格队伍至少选一队。 见[势力战强化队伍](../../power-up.md)。 |
+| [power war dungeon info] | 1 | 1 | etc/power.etc:81 | B1E7D0 要求检查胜方的城镇号和区域号。当前为赫顿玛尔 2、区域 7。 见[势力战](../../power-war.md)。 |
+| [powerwar enter age limit] | 1 | 1 | etc/power.etc:45 | 势力战准入年龄。本项目账号年龄未知时按用户要求跳过该检查。 见[势力战](../../power-war.md)。 |
+| [powerwar enter level limit] | 1 | 1 | etc/power.etc:43 | 进入势力战的最低角色等级。 见[势力战](../../power-war.md)。 |
+| [powerwar point multiple number] | 1 | 1 | etc/power.etc:98 | 项目结算公会和个人战点的倍率。 见[势力战](../../power-war.md)。 |
 | [premium] | 1 | 1 | etc/newcashshop.etc:162546 | newcashshop.etc 中契约等商品，使用九列普通商品格式，零价行不列入可售目录。 |
 | [prey] | 1 | 1 | etc/gmlist.etc:11 | 本大区带 GM 标识的邮件发件人角色名列表，可为空 |
 | [priest] | 3 | 2 | etc/disjoint.etc:269 | 词法识别；语义待验证 |
 | [priority] | 25 | 1 | etc/tutorialtip.etc:3 | 词法识别；语义待验证 |
-| [prohibited name] | 2 | 2 | etc/etcparameter.etc:2671 | 词法识别；语义待验证 |
+| [prohibited name] | 2 | 2 | etc/etcparameter.etc:2671 | 44C919 清空并重建禁用名称表，当前版本 79 个 4 号词条引用。A22BA1 宠物改名按完整名称逐项比对。 |
 | [purify material] | 1 | 1 | etc/amplifyitem.etc:48 | 净化书编号与单次用量。 |
 | [pvp avatar cooltime] | 2 | 2 | etc/etcparameter.etc:4863 | 词法识别；语义待验证 |
 | [pvp deathmatch battle time for tournament] | 1 | 1 | etc/pvp_ref.etc:85 | 锦标赛生存战时限，毫秒 |
@@ -557,9 +557,9 @@
 | [quest parameter end] | 1 | 1 | quest/questparameter.etc:231 | 词法识别；语义待验证 |
 | [radio day] | 2 | 2 | etc/etcparameter.etc:3112 | 词法识别；语义待验证 |
 | [radio time] | 2 | 2 | etc/etcparameter.etc:3108 | 词法识别；语义待验证 |
-| [random buff info] | 1 | 1 | etc/power.etc:104 | power.etc 中随机增益信息，每组六个有符号整数。已解析，战斗或结算用途待核。 |
-| [ranking bonus decrease point] | 1 | 1 | etc/power.etc:75 | power.etc 中排名奖励递减点数。已解析，战斗或结算用途待核。 |
-| [ranking bonus grade] | 1 | 1 | etc/power.etc:73 | power.etc 中排名奖励等级。已解析，战斗或结算用途待核。 |
+| [random buff info] | 1 | 1 | etc/power.etc:104 | [胜方随机增益](../../power-up.md) 的类型号 0 至 7、百分比标志和四档单精度值。5C0570 按事件 44 的类型、等级取行，转为角色能力。 |
+| [ranking bonus decrease point] | 1 | 1 | etc/power.etc:75 | 公会排名战点每下降一名减少的数值。 见[势力战](../../power-war.md)。 |
+| [ranking bonus grade] | 1 | 1 | etc/power.etc:73 | 可获排名战点的末位名次。 见[势力战](../../power-war.md)。 |
 | [rare rate] | 14 | 13 | etc/compoundavatar_swordman.etc:5 | 词法识别；语义待验证 |
 | [rarity weight] | 2 | 2 | etc/reseal.etc:8 | 词法识别；语义待验证 |
 | [rate of success decrease] | 1 | 1 | character/expertjob.etc:2 | 词法识别；语义待验证 |
@@ -569,8 +569,8 @@
 | [refresh power war process info] | 1 | 1 | etc/power.etc:17 | power.etc 中进程信息刷新参数。已解析，战斗或结算用途待核。 |
 | [reinvest option] | 1 | 1 | etc/amplifyitem.etc:65 | 扭转后的选项、材料编号与数量。 |
 | [repair cost rate by upgrade level] | 2 | 2 | etc/amplifyupgrade.etc:2690 | upgrade.etc 中按强化等级索引的修理倍率，45A689 的表有 100 项。未验证 amplifyupgrade.etc 的独立应用条件。 |
-| [required user powerwar point 4 dungeon] | 1 | 1 | etc/power.etc:79 | power.etc 中地下城所需个人势力战点数。已解析，战斗或结算用途待核。 |
-| [respon penalty time] | 1 | 1 | etc/power.etc:15 | power.etc 中重生惩罚时间。已解析，战斗或结算用途待核。 |
+| [required user powerwar point 4 dungeon] | 1 | 1 | etc/power.etc:79 | B1EB18 检查的最低个人战点，项目只校验不扣除。 见[势力战](../../power-war.md)。 |
+| [respon penalty time] | 1 | 1 | etc/power.etc:15 | 重生惩罚时间。914398..9143B3 读入 +18，当前表值 120。原版何时适用未证，按用户指定不叠加到[幽灵复活](../../power-ghost.md)。 |
 | [result reward prob number] | 1 | 1 | etc/serverparameter.etc:58 | 词法识别；语义待验证 |
 | [result reward prob] | 1 | 1 | etc/serverparameter.etc:60 | 词法识别；语义待验证 |
 | [return iteminfo] | 3 | 1 | etc/premiumlist.etc:159 | 词法识别；语义待验证 |
@@ -608,7 +608,7 @@
 | [stand up invincible time] | 2 | 2 | etc/etcparameter.etc:73 | 两个整数，普通与决斗场起身关闭受击框的毫秒数。44C457 依次安装，4CA30A 按模式 4 选择第二项。见[决斗场受击保护](../../pvp-protection.md) |
 | [stat random variation] | 2 | 2 | etc/etcparameter.etc:4445 | 词法识别；语义待验证 |
 | [stat weights by rarity] | 2 | 2 | etc/amplifyupgrade.etc:2568 | 词法识别；语义待验证 |
-| [straight victories] | 1 | 1 | etc/power.etc:37 | power.etc 中连胜次数。已解析，战斗或结算用途待核。 |
+| [straight victories] | 1 | 1 | etc/power.etc:37 | 发送 237 的连续胜利次数门槛，项目以有效连续击杀计数。 见[势力战](../../power-war.md)。 |
 | [string] | 5 | 1 | etc/gunnerdefaultguninfo.etc:15 | 词法识别；语义待验证 |
 | [sub base rates] | 2 | 1 | etc/hellparty.etc:6 | 衰减万分率，参考服按最后一项赋值。 |
 | [sub type] | 5 | 1 | etc/gunnerdefaultguninfo.etc:1 | 词法识别；语义待验证 |
@@ -617,12 +617,12 @@
 | [table] | 2 | 2 | etc/amplifyupgrade.etc:1 | 本版两张强化表每行十列。前五列为数值参数，后五列依次为失败率、失败结果、降级量、材料编号、数量。 |
 | [term] | 38 | 1 | etc/premiumlist.etc:34 | premiumlist.etc 中当前期限编号对应的天数。 |
 | [test channel server info] | 2 | 2 | etc/etcparameter.etc:11 | 词法识别；语义待验证 |
-| [time assault super power state after powerwar] | 1 | 1 | etc/power.etc:102 | power.etc 中战后突袭强化状态时间。已解析，战斗或结算用途待核。 |
-| [time assault super power state on join powerwar] | 1 | 1 | etc/power.etc:100 | power.etc 中参战时突袭强化状态时间。已解析，战斗或结算用途待核。 |
-| [time table] | 1 | 1 | etc/wararea.etc:1 | 词法识别；语义待验证 |
+| [time assault super power state after powerwar] | 1 | 1 | etc/power.etc:102 | 项目在突袭战斗结束后保护参战者的秒数。 见[势力战](../../power-war.md)。 |
+| [time assault super power state on join powerwar] | 1 | 1 | etc/power.etc:100 | 项目在刚进入势力战时保护参战者的秒数。 见[势力战](../../power-war.md)。 |
+| [time table] | 1 | 1 | etc/wararea.etc:1 | 战场开放时刻表，8B2AAF 读入 +60，+F0 保存项数。与 [counter] 逐项对应。见[战场脚本](../../warroom-pvf.md)。 |
 | [time] | 1 | 1 | etc/tutorialdungeontip.etc:5 | 词法识别；语义待验证 |
 | [tip] | 1 | 1 | etc/tutorialdungeontip.etc:7 | 词法识别；语义待验证 |
-| [title balloon info] | 1 | 1 | etc/titleballooninfo.etc:1 | 词法识别；语义待验证 |
+| [title balloon info] | 1 | 1 | etc/titleballooninfo.etc:1 | 称号气球。每行两个称号编号、停留与移动 ANI 文件名、水平与垂直偏移。第二编号为 −1 时只对应第一件。 |
 | [title] | 47 | 2 | etc/tutorialtip.etc:7 | etc/tutorialbook.etc 中每项的标题文本，按文件顺序排列。此处仅指教程目录。 |
 | [tournament mp rate] | 2 | 2 | etc/etcparameter.etc:4423 | 词法识别；语义待验证 |
 | [tutorial info] | 66 | 1 | etc/tutorialinfo.etc:1 | 依次为教程编号、停靠位置、对白条数、标题与对白引用。107 号窗按一条共用或六职业分别取用。 |
@@ -652,3 +652,7 @@
 | [제목] | 2 | 1 | sample/tutorialtipsample.etc:7 | 词法识别；语义待验证 |
 | [중요도] | 2 | 1 | sample/tutorialtipsample.etc:5 | 词法识别；语义待验证 |
 | [튜토리얼팁끝] | 1 | 1 | sample/tutorialtipsample.etc:29 | 词法识别；语义待验证 |
+
+## 参考服外部参数
+
+`config/member_reward_config.etc` 的 `[member bonus fatigue limit]` 按角色、账号顺序给出每游戏日师徒疲劳返还上限。有效范围各为 0 至 32767，任一为零即停止疲劳返还。同版 `etc/serverparameter.etc` 未声明此段，外部表不计入上述 PVF 标签统计。若 PVF 给出唯一非空同名段，按 `GameServices.MentorDefinitions` 优先使用该段。来源、数值和消费路径见[师徒登记与结算](../../mentor-server.md)。

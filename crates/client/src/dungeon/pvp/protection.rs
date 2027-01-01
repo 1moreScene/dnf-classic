@@ -43,7 +43,7 @@ pub(super) fn draw_revision(
         if used <= 0. {
             continue;
         }
-        let key = format!("actor-{}-protection-{name}", row.owner.actor_id);
+        let key = format!("actor-{}-protection-{name}", row.actor_id);
         let fill = assets.sprite(REVISION, frame)?;
         let [left, top] = fill.trim;
         let position = [

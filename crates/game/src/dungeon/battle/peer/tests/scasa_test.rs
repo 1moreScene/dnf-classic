@@ -1,12 +1,28 @@
 //! 通过原 MAP 和 ACT 驱动领主房。slots 保留自然选招，下文另隔离各动作的表现。
 #[path = "scasa/slots_test.rs"]
 mod slots;
+#[path = "scasa/objects_test.rs"]
+mod objects;
+#[path = "scasa/shout_test.rs"]
+mod shout;
 use super::*;
 use crate::action::Candidate;
 use super::candidate_test::character;
 use dnf_protocol::peer::{
     BehaviorPacket, CREATE_PASSIVE_OBJECT, DO_BEHAVIOR, StationaryObjectPacket,
 };
+
+/// 为真实判交装载角色动作。提高生命以观察多次攻击，用回避率分别覆盖普通受击和 STUCK。
+fn defender(pvf: &Archive, room: &Room, id: u16, point: [i32; 3], dodge: bool) -> Result<PlayerCharacter> {
+    let mut p = actor(pvf, id, point)?;
+    p.update(0, &Default::default(), Some(&room.collision))?;
+    p.runtime.attributes.set_base("[hp max]", 1000000)?;
+    p.runtime.assign_hp(1000000, true);
+    p.runtime
+        .attributes
+        .set_base("[stuck resistance]", if dodge { 100000 } else { -100000 })?;
+    Ok(p)
+}
 
 /// 首次控制和追踪不改变 MAP 锚点，真实的初次决策应使用与角色相距 399 的坐标。
 #[test]
@@ -41,8 +57,13 @@ fn scasa_actions() -> Result<()> {
     ] {
         let (pvf, room, mut battle, _) = placement_fixture(9310, 0, 60)?;
         battle.install_control(11, None, 0);
-        let point = [630, 250, 0];
-        let mut local = actor(&pvf, 11, point)?;
+        // 吼叫循环由主体实际判交转入三连踩。准备动作的另一组站位位于框外，转入暴风。
+        let point = if slot == 6 { [470, 285, 0] } else { [630, 250, 0] };
+        let mut local = if slot == 6 {
+            defender(&pvf, &room, 11, point, false)?
+        } else {
+            actor(&pvf, 11, point)?
+        };
         local
             .objects
             .install_scene([0x111, 11], false, Arc::from([character(11, 0, point)]));
@@ -55,9 +76,6 @@ fn scasa_actions() -> Result<()> {
         let mut storm = false;
         let mut scratch = false;
         for now in (0..=end).step_by(20) {
-            if slot == 6 && now == 100 {
-                battle.monsters[0].action_trigger(crate::action::Event::AttackSuccess, now);
-            }
             local.runtime.resources.now_ms = now;
             battle.update(&mut local, &room.collision, now, &[])?;
             battle.advance_revival_actors(now)?;
@@ -137,14 +155,53 @@ fn scasa_actions() -> Result<()> {
             }
             assert_eq!(ice, expected);
             assert!(battle.monsters[0].objects.instances.is_empty());
-            assert_eq!(local.effects.flashes.len(), 1);
-            assert_eq!(local.effects.flashes[0].spans, [1500, 6000, 2000]);
+            let mut flashes = local.effects.visible_flashes(|_| false);
+            let flash = flashes.next().context("吸气的底层闪屏")?;
+            assert_eq!(flash.spans, [1500, 6000, 2000]);
+            assert_eq!(flash.layer, dnf_pvf::town::Layer::Bottom);
+            assert!(flashes.next().is_none());
             assert!(local.particles.particles.len() > 1);
         }
         if slot == 5 {
             assert!(local.runtime.position()[0] > point[0]);
             assert!(!local.particles.particles.is_empty());
         }
+    }
+    Ok(())
+}
+
+/// 抓挠的两组框在基准点的纵向两侧。第 7 帧只扫高处，地面角色在第 8、9 帧才相交。
+#[test]
+fn scasa_scratch_contact() -> Result<()> {
+    let (pvf, maps) = antberr_archive();
+    for (point, expected) in [
+        ([170, 325, 0], Some(3)),
+        ([170, 375, 0], Some(4)),
+        ([370, 235, 50], Some(7)),
+        ([370, 235, 0], Some(8)),
+        ([260, 235, 0], Some(9)),
+        ([370, 325, 0], None),
+    ] {
+        let (room, mut battle, _) = placement_with_maps(pvf, maps, 9310, 0, 60)?;
+        battle.install_control(11, None, 0);
+        let mut local = defender(pvf, &room, 11, [470, 285, 0], false)?;
+        // 首次角色更新会纠正出生位置。逐帧固定采样点，纵向 375 的脚下框只与第 4 帧相交。
+        battle.monsters[0].switch(State::Attack(4), 0)?;
+        let mut hits = vec![];
+        for now in (0..=2700).step_by(10) {
+            local.runtime.resources.now_ms = now;
+            for (axis, value) in local.runtime.physics.axes.iter_mut().zip(point) {
+                axis.position = value as f32;
+            }
+            assert_eq!(local.runtime.position(), point);
+            battle.update(&mut local, &room.collision, now, &[])?;
+            let m = &battle.monsters[0];
+            for report in local.runtime.damage.reports.drain(..) {
+                assert_eq!(report.attacker, m.identity());
+                hits.push(m.animation.frame.context("抓挠相交帧")?);
+            }
+        }
+        assert_eq!(hits, expected.as_slice(), "{point:?}");
     }
     Ok(())
 }

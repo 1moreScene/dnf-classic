@@ -121,14 +121,12 @@ fn city_hall_attack() -> Result<()> {
             }
         );
     }
-    use crate::character::runtime_resources::ActionOutput;
+    // 87471A 的 +2698 只在第一次取得实际目标时发给本体，后续切换动作不重播。
+    let id = battle.monsters[0].identity();
     assert_eq!(
-        local
-            .runtime
-            .resources
-            .outputs
+        battle.take_object_audio()
             .iter()
-            .filter(|e| matches!(e,ActionOutput::SoundResource(tag) if tag=="R_DOOR_VOICE"))
+            .filter(|(who, _, group, sound)| *who == id && *group == -1 && *sound == Some("R_DOOR_VOICE"))
             .count(),
         1
     );

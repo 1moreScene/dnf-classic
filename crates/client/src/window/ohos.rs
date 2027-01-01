@@ -185,7 +185,7 @@ impl App {
             self.scene.text_input(&text, &mut self.font)?;
         } else {
             if let Some(controller) = &mut self.controller
-                && controller.key(&key, &mut self.scene, &mut self.font)?
+                && controller.key(&key, &mut self.scene, &mut self.font, &mut self.assets)?
             {
                 return Ok(());
             }

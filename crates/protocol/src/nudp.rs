@@ -503,3 +503,40 @@ impl NudpPeer {
         Ok(packet)
     }
 }
+
+/// 按当前模拟延迟交付，缩短延迟或归零时旧消息仍然先出队。只保存游戏帧时刻和本地消息。
+#[derive(Debug)]
+pub struct IncomingDelay<T>(VecDeque<(u32, T)>);
+
+impl<T> Default for IncomingDelay<T> {
+    /// 无延迟时不为队列分配内存。
+    fn default() -> Self {
+        Self(VecDeque::new())
+    }
+}
+
+impl<T> IncomingDelay<T> {
+    /// 登记已通过来源或接触检查的消息，不改变消息正文。
+    pub fn push(&mut self, now: u32, message: T) {
+        self.0.push_back((now, message));
+    }
+
+    /// 即使本帧没有新命中也要交付到期消息。时钟按 NUDP 的 u32 环绕。
+    pub fn pop_due(&mut self, now: u32, delay: u32) -> Option<T> {
+        let &(at, _) = self.0.front()?;
+        if now.wrapping_sub(at) < delay {
+            return None;
+        }
+        self.0.pop_front().map(|(_, message)| message)
+    }
+
+    /// 本端待交付的消息数，用于回放检查。
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// 没有待交付消息时，零延迟通过普通接收入口直接处理。
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}

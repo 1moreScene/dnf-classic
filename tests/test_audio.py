@@ -170,6 +170,32 @@ class AudioTests(unittest.TestCase):
         self.assertEqual(cpu.reg_read(UC_X86_REG_EIP), 0xbebf10)
         self.assertEqual(cpu.reg_read(UC_X86_REG_ECX), vm.owner_table)
 
+    def test_tower_wave_formats(self):
+        """独立读取原包和结算增量包，核对翻牌三项的声道、采样宽度与逐帧长度。"""
+        key = filename_key(ROOT / 'raw-exe/DNF.exe')
+        source = load_sources()['client'] / 'SoundPacks/sounds_ui.npk'
+        packed = ROOT / 'dnf-client/SoundPacks/finale_sounds_ui.npk'
+
+        def clips(path):
+            """按原包目录偏移读取完整 RIFF，不假定固定的 WAV 头长度。"""
+            with path.open('rb') as stream:
+                for entry in read_index(stream, path.stat().st_size, key):
+                    name = entry['path'].lower()
+                    if name.startswith('sounds/ui/eviltower_ui_open_'):
+                        stream.seek(entry['offset'])
+                        yield name, stream.read(entry['bytes'])
+
+        sounds = dict(clips(packed))
+        self.assertEqual(sounds, dict(clips(source)))
+        self.assertEqual(len(sounds), 3)
+        for i, (channels, frames) in enumerate([(1, 7827), (1, 8164), (2, 11730)], 1):
+            name = f'sounds/ui/eviltower_ui_open_{i:02}.wav'
+            with self.subTest(name=name), wave.open(io.BytesIO(sounds[name])) as wav:
+                self.assertEqual((wav.getnchannels(), wav.getsampwidth(), wav.getframerate()),
+                                 (channels, 1, 44100))
+                self.assertEqual(wav.getnframes(), frames)
+                self.assertEqual(len(wav.readframes(frames)), frames * channels)
+
     def test_light_sword_audio(self):
         """独立检查原包与增量包的静音长度，再回放 X 挥空、命中和各个随机分支。"""
         key = filename_key(ROOT / 'raw-exe/DNF.exe')

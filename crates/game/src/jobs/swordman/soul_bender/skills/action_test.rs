@@ -44,6 +44,7 @@ impl Pair {
             remote: make(false)?,
             device: Default::default(),
             map: CNRDMap {
+                original_gate_cells: Default::default(),
                 tiles: vec![vec![[0; 14]; 80]; 30],
                 extended_tiles: vec![],
                 virtual_movable_area: vec![],

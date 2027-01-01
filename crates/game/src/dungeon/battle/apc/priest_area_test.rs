@@ -11,6 +11,7 @@ fn priest_area_apc_keys() -> Result<()> {
     let values = dnf_pvf::monster::ai::OperatingValues::load(&pvf)?;
     let table = dnf_pvf::appearance::numbered_paths(&pvf.read("aicharacter/aicharacter.lst")?)?;
     let map = CNRDMap {
+        original_gate_cells: Default::default(),
         tiles: vec![],
         extended_tiles: vec![],
         virtual_movable_area: vec![],

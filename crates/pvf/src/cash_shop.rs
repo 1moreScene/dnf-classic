@@ -39,6 +39,8 @@ pub struct CashShopRules {
     pub npc_info: Vec<(String, i32)>,
     pub goods: BTreeMap<u32, CashGoods>,
     pub order: Vec<u32>,
+    /// A90FA6 按脚本登记顺序移出的末件复活币商品，不能按货号排序或复用普通多枚商品。
+    pub countdown: Option<u32>,
     pub bonus: Vec<BonusRange>,
     pub gift_disallowance: BTreeSet<u32>,
     pub gift_only: BTreeSet<u32>,
@@ -49,6 +51,15 @@ pub struct CashShopRules {
 }
 
 impl CashShopRules {
+    /// A90FC9 以复活币目录末行的点券价作为门槛，CashShopHandlers 仅允许单枚、无其他支付。
+    pub fn countdown_coin(&self) -> Option<(u32, u32)> {
+        let id = self.countdown?;
+        let goods = self.goods.get(&id)?;
+        let [0, 0, cera] = goods.price? else { return None };
+        (goods.item == 1 && goods.count == 1 && cera > 0 && !self.gift_only.contains(&id))
+            .then_some((id, cera))
+    }
+
     /// 8BC3A0 读取当前使用的目录，不合并 ori_newcashshop.etc。
     pub fn load(pvf: &Archive) -> Result<Self> {
         Self::parse(&pvf.read("etc/newcashshop.etc")?)
@@ -207,6 +218,9 @@ impl CashShopRules {
         };
         if let std::collections::btree_map::Entry::Vacant(e) = self.goods.entry(id) {
             self.order.push(id);
+            if category == Category::Coin {
+                self.countdown = Some(id);
+            }
             e.insert(goods);
         }
         Ok(())

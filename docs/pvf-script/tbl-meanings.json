@@ -1,0 +1,7 @@
+{
+  "[Revision Table]": "587B10 按 character、apc、monster 选分表，随后每行十三个单精度数。5879C0 取角色登记等级减一对应的行。见[南部溪谷](../../power-dungeon.md)。",
+  "[/Revision Table]": "结束当前对象类别的等级修正表。",
+  "[/equalization]": "结束 [equalization]。",
+  "[equalization]": "WarRoomEqualize.tbl 的 8BD43E 先读档数，每档为最低等级、基准等级、名称和 99 行各 13 个浮点倍率。见[战场脚本](../../warroom-pvf.md)。",
+  "[slave hp equalization]": "WarRoomEqualize.tbl 的从属对象生命倍率。8BD5D4 读入单精度数，B28F7F 在从属对象登记路径取用。"
+}

@@ -71,6 +71,19 @@ class GateMachine(OriginalWorld):
 
 class TownAreas(unittest.TestCase):
     """生产入口实际加载、绘制全部登记区域和所有地下城图集。"""
+    def test_difficulty_selection(self):
+        """对登记的全部选图入口和区间边界执行 B230FD 所调用的 B07940。"""
+        archive = Archive.open(ROOT / 'dnf-client/Script.pvf')
+        listing = archive.read('worldmap/worldmap.lst').decode('cp949')
+        dungeons = {dungeon for path in re.findall(r'\d+\s+\x60([^\x60]+)\x60', listing)
+                    for dungeon, _ in entries(archive.read('worldmap/' + path).decode('cp949'), 'dungeon', 2)}
+        machine = GateMachine()
+        self.assertEqual(len(dungeons), 57)
+        disabled = {dungeon for dungeon in dungeons | {10999, 11000, 11999, 12000}
+                    if machine.run_code(0xB07940, 0, dungeon) & 0xff}
+        self.assertEqual(disabled & dungeons, {11000, 11001})
+        self.assertEqual(disabled, {11000, 11001, 11999})
+
     def test_resources(self):
         """独立检查源目录、重打包正文、字符串表及 Rust 工具实际解析出的名称和位置。"""
         from reference_npk import filename_key, read_index, sha256

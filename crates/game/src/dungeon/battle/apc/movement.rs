@@ -154,7 +154,7 @@ impl Route {
             })
             .min_by_key(|a| crate::global::motion::GetDistanceObject(from, a.position, false))
     }
-    /// 54786C 距离近时先检查两侧通行；在墙边持续向另一边跑，直到另一侧有足够空间。
+    /// 547885 的 +3F4 取 1 向左、2 向右。反向 400 可通行时清除记忆，本次仍按原方向跑。
     fn avoid(
         &mut self,
         [x, y]: [i32; 2],
@@ -173,13 +173,12 @@ impl Route {
             return (x + sign * 400, true);
         }
         let left = valid([x - 20, y]);
-        let right = valid([x + 20, y]);
-        if dx < 200 && (!left || !right) {
-            self.evade = if !left { 1 } else { -1 };
+        if !left || !valid([x + 20, y]) {
+            if dx >= 200 {
+                return (x, false);
+            }
+            self.evade = if left { -1 } else { 1 };
             return (x + self.evade * 400, true);
-        }
-        if !left || !right {
-            return (x, false);
         }
         (if tx > x { x - 400 } else { x + 400 }, true)
     }
@@ -253,11 +252,10 @@ impl Route {
             }
             1 => [x + sign * keep, y],
             2 => {
-                let (dx, run) = self.avoid(here, x, valid);
-                if run {
-                    *run_mode = true;
-                }
-                [dx, y]
+                // 547870…54787F 先保存自身 Y，退避与原地等待都只计算 X。
+                let (retreat_x, run) = self.avoid(here, x, valid);
+                *run_mode |= run;
+                [retreat_x, here[1]]
             }
             3 | 4 | 7..=9 => {
                 let Some(point) = roam(
@@ -302,6 +300,11 @@ impl Route {
         }
         self.reverse = confused && random() as i32 % 100 < 60;
         self.point = Some(point);
+    }
+
+    /// 7ABC24 在没有有效落点时跳过移动请求，不能把原地等待和取点失败混为一谈。
+    pub(in crate::dungeon::battle) fn has_destination(&self) -> bool {
+        self.point.is_some()
     }
 
     /// 54807C 只翻转移动方向，原目标和定时器不变。

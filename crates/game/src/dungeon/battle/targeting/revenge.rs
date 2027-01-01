@@ -7,6 +7,7 @@ use dnf_protocol::peer::MonsterMessagePacket;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::dungeon::battle) enum Alert {
     Revenge([u16; 2]),
+    Kinol([u16; 2]),
     Friendship([u16; 2]),
     Goblin { attacker: [u16; 2], retreat: bool, observer_death: bool },
 }
@@ -14,7 +15,7 @@ impl Alert {
     /// 506B54、8472E6 和 7B15E6 分别取发送当时的 +2434，不能读取下一次受击的归属。
     fn attacker(self) -> [u16; 2] {
         match self {
-            Self::Revenge(id) | Self::Friendship(id) | Self::Goblin { attacker: id, .. } => id,
+            Self::Revenge(id) | Self::Kinol(id) | Self::Friendship(id) | Self::Goblin { attacker: id, .. } => id,
         }
     }
     /// 8472DB 与普通复仇都是 0Bh，只有 7B1380 的同族通知使用 0Eh。
@@ -40,10 +41,15 @@ impl Range {
             limit: scale(counts[0], counts[1]) as usize + 1,
         })
     }
+    /// 7B5425 和 7B6584 同样打开 +300D，但只在状态 5 抽取求援，不参加 84E5C5 的受击抽取。
+    fn kinol_death(id: u16) -> bool {
+        native_rtti::ai_mode_callback(id) == 0x84C430 || native_rtti::lightning_kinol(id)
+    }
+
     /// 7B5B85 与 7B5EC4 打开 +300D。847158 对编号至少 5 且不是 63 的对象覆盖上限。
     pub(super) fn goblin(doc: &Doc, info: &MapMonster) -> Result<Option<Self>> {
         let id = info.monster_index;
-        if !native_rtti::sharedo(id) && !native_rtti::island_gab(id) {
+        if !native_rtti::sharedo(id) && !native_rtti::island_gab(id) && !Self::kinol_death(id) {
             return Ok(None);
         }
         let mut r = Self::load(doc, info, [3., 6.])?;
@@ -135,7 +141,7 @@ impl Monster {
 
     /// 50A9D9 在 84B1DE 检查控制权之前记录来袭者。84B481 进入死亡时仍需观察席的这份归属。
     pub(in crate::dungeon::battle) fn observe_goblin_attacker(&mut self, source: Option<[u16;2]>, attack: &AttackInfo) {
-        if native_rtti::island_gab(self.info.monster_index)
+        if (native_rtti::island_gab(self.info.monster_index) || Range::kinol_death(self.info.monster_index))
             && self.hp > 0 && self.state != State::Down && attack.has_damage()
         {
             self.record_active_attacker(source);
@@ -158,9 +164,20 @@ impl Monster {
 
     /// 84F084、84B46A 进入死亡动作前以余数小于 50 请求同伴帮助，状态重发不再次取样。
     pub(in crate::dungeon::battle) fn goblin_death_alert(&mut self) {
-        if self.data.targeting.goblin.is_some() && self.reaction.runtime.random_value() % 100 < 50 {
-            // 84B46A 没有 84F09D 的本机控制检查。只允许这一条死亡路径在观察席发令。
+        if self.data.targeting.goblin.is_some() && !Range::kinol_death(self.info.monster_index)
+            && self.reaction.runtime.random_value() % 100 < 50 {
+            // 84B46A 没有 84F09D 的本机控制检查。
             self.call_goblins(native_rtti::island_gab(self.info.monster_index));
+        }
+    }
+
+    /// 84C5BE、852DF6 在 50EF20 之后抽取，两者均未调用 4A8E70。只有十夫长在求援后另选一句。
+    pub(in crate::dungeon::battle) fn kinol_death_alert(&mut self) {
+        if Range::kinol_death(self.info.monster_index) && self.reaction.runtime.random_value() % 100 < 50 {
+            self.call_goblins(true);
+            if !native_rtti::lightning_kinol(self.info.monster_index) {
+                self.request_etc_choice(5, 2, None, true); // 84C615
+            }
         }
     }
 
@@ -183,7 +200,7 @@ impl Monster {
                 self.retreat_from(goal, now)?;
             }
             self.control.goblin_retry = true;
-            self.request_speech(24, Some((roll() & 1) as usize), false);
+            self.request_speech(24, Some((roll() & 1) as usize), true); // 8473AE
         }
         Ok(())
     }
@@ -218,6 +235,7 @@ impl Monster {
         }
         if IsBoss(self.info.monster_type) {
             self.roll_alert(&mut roll);
+            self.kinol_hit_command(&mut roll);
             // 7F9B90 的第二次抽样与仇恨通知无关。
             if self.info.monster_index==40 && roll()%100<5 && let Some(d)=&mut self.doll_master {d.pending_fields+=1;}
         }
@@ -234,7 +252,8 @@ impl Monster {
         }
         self.roll_friendship(false, &mut roll);
         // 84E5C5、84B1D5 在控制端执行父受击回调后，另取一次 10% 的样本。
-        if self.data.targeting.goblin.is_some() && roll() % 100 < 10 {
+        if self.data.targeting.goblin.is_some() && !Range::kinol_death(self.info.monster_index)
+            && roll() % 100 < 10 {
             self.call_goblins(false);
         }
         if self.doll_master.is_some(){self.doll_master_hit(now)?;}
@@ -308,7 +327,7 @@ impl Monster {
 
 impl Battle {
     /// 51CC50 只查仍登记的活动实例。远端角色也使用当前房间的实体与伪装状态。
-    fn alert_target<'a>(
+    pub(super) fn alert_target<'a>(
         &'a self,
         id: [u16; 2],
         player: &'a PlayerCharacter,
@@ -503,6 +522,10 @@ impl Battle {
             receivers.sort_by_key(|row| row.0);
             let multiplayer = self.roster.members.iter().flatten().count() > 1;
             for alert in requests {
+                if let Alert::Kinol(target) = alert {
+                    self.dispatch_kinol(i, target, player, others, multiplayer, now)?;
+                    continue;
+                }
                 let [a, b] = alert.attacker();
                 let f = if alert.friendship() {
                     self.monsters[i].data.targeting.friendship

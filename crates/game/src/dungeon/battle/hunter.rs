@@ -49,7 +49,6 @@ impl Definition {
 
 #[derive(Default)]
 pub(super) struct Instance {
-    found: bool,
     breathing: bool,
     hard_breath: bool,
     sonic_at: i32,
@@ -149,16 +148,10 @@ impl Monster {
             h.breathing = false;
             h.rolling = false;
         }
-        if self.state == State::Down && previous != State::Down {
-            self.native.sounds.push("HUNTER_DIE");
-        }
         let State::Attack(i) = self.state else {
             return Ok(());
         };
         let rolling = self.info.monster_index == 50095;
-        self.native
-            .sounds
-            .push(if rolling { "AUPPER_HIT" } else { "HUNTER_ATK" });
         match self.data.skills[i].index {
             // 81D990 在换态时读取当前移速和朝向，先整除二，再按攻击速度同时缩放两项。
             0 if get_up::hunter_master(self.info.monster_index) => {
@@ -328,10 +321,6 @@ impl Monster {
         let h = self.hunter.as_mut().unwrap();
         if jumping && low {
             h.hard_breath = true;
-        }
-        if !h.found && self.control.target.is_some() {
-            self.native.sounds.push("HUNTER_FIND");
-            h.found = true;
         }
         if self.state == State::Moving && self.walking_velocity != [0.; 2] && !h.breathing {
             self.native.sound_groups.push((

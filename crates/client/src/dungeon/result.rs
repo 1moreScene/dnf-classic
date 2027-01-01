@@ -1,6 +1,6 @@
 //! 42C27F 启动通关评分。时间推进、绘制和 74 的席位确认彼此独立，场景重建不会重领。
 use crate::global::window::SetEnableControl;
-use dnf_game::global::object::GetDuegonIndex;
+use dnf_game::global::{motion::{GetAccel, GetUniformVelocity}, object::GetDuegonIndex};
 use super::*;
 use crate::{
     font::Font,
@@ -24,16 +24,27 @@ const EXPERIENCE: i32 = RANK + 800 + 1000;
 const CHEST: i32 = 800;
 const GLITTER: i32 = 1800;
 const DIVIDE: i32 = 1700;
-const DEAL: i32 = CHEST + GLITTER + DIVIDE;
+// 项目指定动画速度为 5/4。频道选牌、等待应答和 EPLP 输入均使用实际毫秒。
 const CARD_WAIT: i32 = 4000;
-const CARD_SHOW: i32 = 5000;
-const CARD_FADE: i32 = 1000;
+const CARD_SHOW: i32 = wall_ms(5000);
+const CARD_FADE: i32 = wall_ms(1000);
 // AA8446 在淡出开始 1500 毫秒后才进入第九阶段。
-const EPLP_DELAY: i32 = 1500;
+const EPLP_DELAY: i32 = wall_ms(1500);
+const COMPLETE_MS: i32 = 500;
 const EPLP: &str = "interface/eplp.img";
 const EPLP_Y: [i32; 3] = [76, 106, 136];
-const FLIP: i32 = 250;
+const FLIP: i32 = wall_ms(250);
 const CARD_STEP: i32 = 158;
+
+/// 将原动画的时间点换算为本项目实际经过的毫秒，所有阶段统一换算。
+const fn wall_ms(animation: i32) -> i32 {
+    animation * 4 / 5
+}
+
+/// 按阶段起点的总时间取样，避免逐帧乘速丢失不足一毫秒的部分。
+fn animation_ms(wall: i32) -> i32 {
+    wall.saturating_add(wall / 4)
+}
 
 /// AA7A50 的 EC06E4 按发牌数设置第一张牌的横坐标，通知 35 的 42C033 固定发四张。
 fn card_position(index: usize) -> [i32; 2] {
@@ -45,6 +56,9 @@ fn alpha(ms: i32, duration: i32) -> u8 {
     (ms.clamp(0, duration) * 255 / duration) as u8
 }
 
+mod chest;
+mod experience;
+pub(super) use chest::Defeated;
 mod tower;
 pub(super) use tower::TowerWindow;
 
@@ -60,8 +74,14 @@ struct Actions {
 pub(crate) struct ResultWindow {
     pub(super) reward: ClearReward,
     layout: dnf_pvf::sd::Document,
+    bonuses: [u32; 8],
+    total: u32,
+    defeated: Defeated,
+    participants: [bool; 4],
     seat: u8,
     last_wall: Option<i32>,
+    divide_sound: bool,
+    wait_73: i32,
     dealing: bool,
     pub(super) elapsed: i32,
     pub(super) owners: [u8; 4],
@@ -74,19 +94,31 @@ pub(crate) struct ResultWindow {
     paid_at: [Option<i32>; 4],
     actions: Actions,
     closed: Option<i32>,
+    deal_at: i32,
     cards_at: i32,
 }
 
 impl ResultWindow {
-    /// 图标来自当前版本的金币 STK，经验坐标和分项顺序来自 AA2C3C 的 SD。
-    pub(super) fn new(assets: &Assets, reward: ClearReward, seat: u8) -> Result<Self> {
+    /// AA2C3C 读取经验坐标，AA7470 保留本次挑战的领主和精英顺序。
+    pub(super) fn new(assets: &Assets, reward: ClearReward, seat: u8, defeated: Defeated) -> Result<Self> {
         let layout = dnf_pvf::sd::Document::parse(&assets.pvf.read("data/ui/newresult.sd")?)?;
-
-        let mut window = Self {
+        let total = reward.total()?;
+        let bonuses = reward.bonuses()?;
+        // AA0FE6 跳过空分项，AA153E 各项一秒。AA8266 等精英队列播放完毕才开始发光。
+        let count = bonuses.iter().filter(|&&n| n > 0).count() as i32;
+        let deal_at = wall_ms(EXPERIENCE + (1 + count) * 1000 + 3000);
+        let cards_at = deal_at + wall_ms(CHEST + defeated.duration() + GLITTER + DIVIDE);
+        Ok(Self {
+            bonuses,
+            total,
+            defeated,
+            participants: reward.free.each_ref().map(|items| !items.is_empty()),
             reward,
             layout,
             seat,
             last_wall: None,
+            divide_sound: false,
+            wait_73: 0,
             dealing: false,
             elapsed: 0,
             owners: [u8::MAX; 4],
@@ -99,26 +131,9 @@ impl ResultWindow {
             paid_at: [None; 4],
             actions: Default::default(),
             closed: None,
-            cards_at: 0,
-        };
-        // AA0FE6 跳过没有奖励的项目，AA153E 各项计时一秒，AA24FC 在淡出阶段末请求选牌。
-        let count = window.bonuses().iter().filter(|(_, n)| *n > 0).count() as i32;
-        window.cards_at = EXPERIENCE + (1 + count) * 1000 + 3000 + DEAL;
-        Ok(window)
-    }
-
-    /// 通知 35 的组队部分包含于基础值，评级、装扮和对应频道另计。
-    fn bonuses(&self) -> [(&'static str, u32); 8] {
-        [
-            ("rank", self.reward.rank),
-            ("party", self.reward.party),
-            ("mem", 0),
-            ("ava", self.reward.avatar),
-            ("cre", 0),
-            ("evt", self.reward.item),
-            ("pcr", 0),
-            ("mat", self.reward.channel),
-        ]
+            deal_at,
+            cards_at,
+        })
     }
 
     /// 从 35 里按领取者席位取牌面，牌号不参与金币索引。
@@ -165,20 +180,27 @@ impl ResultWindow {
         }
         self.paid = owners;
         self.paid_items = items;
-        // AA3680 在所有参战席位的两排都选完时提前结束倒计时。
-        let members = self
-            .reward
-            .free
-            .iter()
-            .filter(|slot| !slot.is_empty())
-            .count();
-        if members > 0
-            && [self.owners, self.paid]
-                .iter()
-                .all(|row| row.iter().filter(|&&s| s != 255).count() == members)
+        self.finish_if_selected();
+    }
+
+    /// 退队保留已翻牌的归属，仅从待选席位中移除离开的成员。
+    pub(super) fn retain_seats(&mut self, present: impl Fn(u8) -> bool) {
+        for (seat, active) in self.participants.iter_mut().enumerate() {
+            *active &= seat as u8 == self.seat || present(seat as u8);
+        }
+        self.finish_if_selected();
+    }
+
+    /// AA3680 只按频道已确认的归属提前结束，重复应答不能重启翻牌时钟。
+    fn finish_if_selected(&mut self) {
+        if self.actions.rights.is_some()
+            && self.participants[usize::from(self.seat)]
+            && self.participants.iter().enumerate().all(|(seat, &active)| {
+                !active || (self.owners.contains(&(seat as u8))
+                    && (self.reward.cost == 0 || self.paid.contains(&(seat as u8))))
+            })
         {
-            let at = self.elapsed.min(self.cards_at + CARD_WAIT);
-            self.closed.get_or_insert(at);
+            self.closed.get_or_insert(self.elapsed);
         }
     }
 
@@ -208,7 +230,7 @@ impl ResultWindow {
 
     /// 419F8A…419FAA 收到 72 才切换到发牌阶段，丢弃等队友期间的时间。
     pub(super) fn score_scrolled(&mut self) {
-        if !self.dealing && self.elapsed == self.cards_at - DEAL {
+        if !self.dealing && self.elapsed == self.deal_at {
             self.dealing = true;
             self.last_wall = None;
         }
@@ -218,6 +240,7 @@ impl ResultWindow {
     pub(super) fn rights(&mut self, values: [u16; 4]) {
         if self.dealing && self.elapsed == self.cards_at && self.actions.rights.is_none() {
             self.actions.rights = Some(!values.contains(&0));
+            self.retain_seats(|seat| values[usize::from(seat)] != u16::MAX);
             self.last_wall = None;
         }
     }
@@ -226,7 +249,7 @@ impl ResultWindow {
     pub(super) fn commands(&self, previous: i32, out: &mut Vec<(u16, Vec<u8>)>) {
         use dnf_protocol::dungeon::*;
         for (at, op) in [
-            (self.cards_at - DEAL, SCORE_SCROLL_STATE),
+            (self.deal_at, SCORE_SCROLL_STATE),
             (self.cards_at, CARD_SELECT_RIGHT_STATE),
         ] {
             if previous < at && self.elapsed >= at {
@@ -253,7 +276,11 @@ impl ResultWindow {
         let delta = wall.wrapping_sub(self.last_wall.replace(wall).unwrap_or(wall)).max(0);
         self.elapsed = self.elapsed.saturating_add(delta);
         if self.actions.rights.is_none() {
-            let limit = if self.dealing { self.cards_at } else { self.cards_at - DEAL };
+            let limit = if self.dealing { self.cards_at } else { self.deal_at };
+            // AA8305 的光圈以发光起点为准，等待 73 的时间只允许光圈继续消退。
+            if self.dealing && self.elapsed > limit {
+                self.wait_73 = self.wait_73.saturating_add(self.elapsed - limit);
+            }
             self.elapsed = self.elapsed.min(limit);
             return None;
         }
@@ -264,44 +291,62 @@ impl ResultWindow {
     }
 
     /// 4498C0 与 449910 只在跨越阶段时触发，角色或鼠标重绘不重复播放。
-    pub(super) fn audio(&self, previous: i32, grade: u16, audio: &mut crate::audio::SceneAudio) {
+    pub(super) fn audio(&mut self, previous: i32, grade: u16, audio: &mut crate::audio::SceneAudio) {
         for (at, tag) in [
-            (OPEN + STEP, "RESULT_CHARACTER"),
-            (OPEN + 2 * STEP, "RESULT_CHARACTER"),
-            (OPEN + 3 * STEP, "RESULT_CHARACTER"),
+            (wall_ms(OPEN + STEP), "RESULT_CHARACTER"),
+            (wall_ms(OPEN + 2 * STEP), "RESULT_CHARACTER"),
+            (wall_ms(OPEN + 3 * STEP), "RESULT_CHARACTER"),
             (
-                RANK,
+                wall_ms(RANK),
                 if grade >= 55 {
                     "RESULT_RANK1"
                 } else {
                     "RESULT_RANK2"
                 },
             ),
-            (self.cards_at - DIVIDE - GLITTER, "REWARD_BOX_GLITTER"),
-            (self.cards_at - DIVIDE, "REWARD_DIVIDE"),
         ] {
             if previous < at && at <= self.elapsed {
                 audio.play(tag);
             }
         }
+        if self.bonuses.iter().any(|&v| v != 0)
+            && previous < self.total_at() && self.elapsed >= self.total_at()
+        {
+            audio.play("RESULT_FLASH");
+        }
+        self.chest_audio(previous, audio);
+        if self.actions.rights.is_some() && !self.divide_sound {
+            self.divide_sound = true;
+            audio.play("REWARD_DIVIDE_SET");
+        }
     }
 
     /// 0x821F 循环组在分数滚动结束或离开地下城时停止。
     pub(super) fn rolling(&self) -> bool {
-        (OPEN + 2 * STEP..RANK).contains(&self.elapsed)
+        (wall_ms(OPEN + 2 * STEP)..wall_ms(RANK)).contains(&self.elapsed)
     }
 
-    /// AA83B5 等待四秒或全员选完，随后保持五秒再淡出。
+    /// 全员确认时先收放牌面，剩余时间淡出。超时未全选时保留原版展示阶段。
     pub(super) fn fade_at(&self) -> i32 {
-        self.closed.unwrap_or(self.cards_at + CARD_WAIT) + CARD_SHOW
+        self.closed.map_or(self.cards_at + CARD_WAIT + CARD_SHOW, |at| at + 2 * FLIP)
+    }
+
+    /// 项目指定全员选完后半秒内开放 EPLP，与选牌超时和频道命令间隔分开。
+    fn finished_at(&self) -> i32 {
+        self.closed.map_or_else(|| self.fade_at() + EPLP_DELAY, |at| at + COMPLETE_MS)
+    }
+
+    /// 牌面绘制、全屏模态与按键放行共用同一个消失时刻。
+    fn cards_end(&self) -> i32 {
+        self.finished_at().min(self.fade_at() + CARD_FADE)
     }
 
     /// 离屏脚本使用和鼠标一致的窗口阶段，时间取自系统时钟组。
     pub(crate) fn stage(&self) -> &'static str {
         match self.elapsed {
-            t if t < OPEN => "waiting",
-            t if t < RANK => "score",
-            t if t < EXPERIENCE => "rank",
+            t if t < wall_ms(OPEN) => "waiting",
+            t if t < wall_ms(RANK) => "score",
+            t if t < wall_ms(EXPERIENCE) => "rank",
             _ if !self.dealing => "experience",
             _ => crate::global::stage::GetRewardState(self),
         }
@@ -311,7 +356,7 @@ impl ResultWindow {
     pub(crate) fn reward_stage(&self) -> &'static str {
         match self.elapsed {
             _ if self.actions.rights.is_none() => "deal",
-            t if t >= self.fade_at() + EPLP_DELAY => "finished",
+            t if t >= self.finished_at() => "finished",
             _ if self.owners.contains(&self.seat) => "revealed",
             _ => "cards",
         }
@@ -321,8 +366,8 @@ impl ResultWindow {
 impl DungeonScene {
     /// AA2A99、AA7B9E 的评分和翻牌占满画面。AA79B1 的第九阶段只占右上角。
     pub(crate) fn fullscreen_result(&self) -> bool {
-        self.combat.tower_window.as_ref().is_some_and(|w|w.actions.rights.is_none()) || self.combat.window.as_ref().is_some_and(|w| {
-            (OPEN..w.fade_at() + CARD_FADE).contains(&w.elapsed)
+        self.combat.tower_window.as_ref().is_some_and(|w| !w.menu()) || self.combat.window.as_ref().is_some_and(|w| {
+            (wall_ms(OPEN)..w.cards_end()).contains(&w.elapsed)
         })
     }
 
@@ -343,11 +388,10 @@ impl DungeonScene {
         self.eplp(action.map(|i| i as u8), false);
     }
 
-    /// 普通翻牌淡出或塔收到 158 后，才允许本机提交选择。
+    /// 只有普通翻牌淡出或塔奖励进入第七阶段，才允许本机提交选择。
     fn result_actions(&mut self)->Option<(&mut Actions,i32)> {
         if let Some(w)=&mut self.combat.tower_window {
-            w.actions.rights?;
-            return Some((&mut w.actions,w.elapsed));
+            return w.menu_actions();
         }
         let w=self.combat.window.as_mut()?;
         if crate::global::stage::GetResultState(w)!="finished" {return None;}
@@ -422,7 +466,7 @@ impl DungeonScene {
         if let Some(w)=&self.combat.tower_window {
             if self.fullscreen_result() {scene.begin_modal();}
             let mut panel=Panel {scene, assets, opacity:255};
-            if w.actions.rights.is_some() {return panel.eplp(&w.actions,leader);}
+            if w.menu() {return panel.eplp(&w.actions,leader);}
             let mut players=[None;4];
             players[usize::from(self.local_seat.unwrap_or(0))]=Some(character);
             for member in &self.others {
@@ -433,7 +477,7 @@ impl DungeonScene {
         let Some(w) = &self.combat.window else {
             return Ok(());
         };
-        if w.elapsed < OPEN {
+        if w.elapsed < wall_ms(OPEN) {
             return Ok(());
         }
         if self.fullscreen_result() {
@@ -447,8 +491,8 @@ impl DungeonScene {
         if !w.dealing {
             panel.score(w, &self.report, self.combat.battle.score.hit_count())?;
         } else if w.actions.rights.is_none() {
-            panel.deal(w.elapsed - w.cards_at + DEAL)?;
-        } else if w.elapsed < w.fade_at() + CARD_FADE {
+            panel.deal(w, font)?;
+        } else if w.elapsed < w.cards_end() {
             let mut players = [None; 4];
             players[usize::from(w.seat)] = Some(character);
             for member in &self.others {
@@ -480,7 +524,6 @@ impl Panel<'_> {
         let (spacing, alignment) = match first {
             46 => (-3, 2),
             150 => (-4, 2),
-            161 => (-4, 1),
             _ => (-5, 2),
         };
         self.digits(first, value, pos, spacing, alignment)
@@ -521,8 +564,8 @@ impl Panel<'_> {
         report: &dnf_protocol::dungeon::PlayResult,
         hits: i32,
     ) -> Result<()> {
-        let t = w.elapsed;
-        let opacity = alpha(t - OPEN, STEP).min(alpha(w.cards_at - DEAL - t, STEP));
+        let t = animation_ms(w.elapsed);
+        let opacity = alpha(t - OPEN, STEP).min(alpha(animation_ms(w.deal_at) - t, STEP));
         self.opacity = opacity.min(220);
         // AA1945 访问的 Reward 第 33 帧在本包画布为 0×0。
         let owner = self.sprite(RESULT, 0, [94, 63])?;
@@ -617,75 +660,6 @@ impl Panel<'_> {
         Ok(())
     }
 
-    /// AA1570 的经验分项表，未生效的分项使用图集内对应的暗色标题。
-    fn experience(&mut self, w: &ResultWindow, opacity: u8) -> Result<()> {
-        let position = |name: &str| -> Result<[i32; 2]> {
-            Ok([
-                w.layout.int(&format!("{name}x"))?,
-                w.layout.int(&format!("{name}y"))?,
-            ])
-        };
-        self.opacity = opacity.min(200);
-        self.sprite(RESULT, 178, [297, 269])?;
-        self.opacity = opacity;
-        let mut ms = w.elapsed - EXPERIENCE;
-        let base = w.reward.base.saturating_sub(w.reward.party);
-        let mut total = u64::from(base) * ms.min(1000) as u64 / 1000;
-        for (i, (key, value)) in w.bonuses().into_iter().enumerate() {
-            let [x, y] = position(key)?;
-            let active = value > 0 && ms >= 1000;
-            self.sprite(RESULT, 179, [x, y + 2])?;
-            let frame = 181 + 2 * i as i32 + i32::from(!active);
-            let width = self.assets.sprite(RESULT, frame)?.canvas[0];
-            self.sprite(RESULT, frame, [x + (116 - width) / 2, y + 3])?;
-            if value > 0 {
-                ms -= 1000;
-                if active {
-                    let shown = (u64::from(value) * ms.min(1000) as u64 / 1000) as u32;
-                    total += u64::from(shown);
-                    // AA135F 仅当前加成项向上浮动，下一项开始后保留已激活的标题。
-                    if ms < 1000 {
-                        self.opacity = opacity.min(alpha(1000 - ms, 350));
-                        self.number(
-                            161,
-                            value.min(9_999_999) as i32,
-                            [x + 58, y - 10 - 40 * ms / 1000],
-                        )?;
-                        self.opacity = opacity;
-                    }
-                }
-            }
-        }
-        self.sprite(RESULT, 139, position("totbg")?)?;
-        self.sprite(RESULT, 173, position("expstr")?)?;
-        self.number(150, total.min(9_999_999) as i32, position("expnum")?)
-    }
-
-    /// AA2F70、AA3070、AA3950 先让箱体和魔法阵出现，再从中央分向四个席位。
-    fn deal(&mut self, ms: i32) -> Result<()> {
-        self.opacity = alpha(ms, CHEST);
-        self.sprite(REWARD, 84, [0, -62])?;
-        self.sprite(REWARD, 35, [0, 0])?;
-        let time = ms - CHEST;
-        if time < GLITTER {
-            self.sprite(REWARD, 53, [0, 0])?;
-            if time >= 0 {
-                self.opacity = alpha(time, GLITTER);
-                let glow =
-                    additive_image(self.scene, self.assets, "reward-chest", REWARD, 54, [0, 0])?;
-                self.scene.set_alpha(glow, self.opacity)?;
-            }
-        } else {
-            let time = time - GLITTER;
-            for i in 0..4 {
-                let [x, y] = card_position(i);
-                let from = (640 - CARD_STEP) / 2;
-                let x = from + (x - from) * time.min(1200) / 1200;
-                self.sprite(REWARD, 36 + (time % 800) / 200, [x, y])?;
-            }
-        }
-        Ok(())
-    }
     /// AA4560、EC0708 和 EC0720。面板、发光叠层和按钮分别按各自的原点定位。
     fn eplp(&mut self, w: &Actions, leader: bool) -> Result<()> {
         self.sprite(EPLP, 0, [352, 22])?;
@@ -823,8 +797,9 @@ impl Panel<'_> {
         balance: u32,
     ) -> Result<()> {
         let elapsed = w.elapsed - w.cards_at;
-        self.opacity = alpha(w.fade_at() + CARD_FADE - w.elapsed, CARD_FADE);
+        self.opacity = alpha(w.cards_end() - w.elapsed, w.cards_end() - w.fade_at());
         self.sprite(REWARD, 84, [0, -62])?;
+        self.rings(w)?;
         let free = !w.owners.contains(&w.seat) && elapsed < CARD_WAIT;
         let paid = w.reward.cost > 0 && !w.paid.contains(&w.seat) && elapsed < CARD_WAIT;
         if free {
@@ -847,7 +822,7 @@ impl Panel<'_> {
                     let frame = if is_paid {
                         if affordable { 124 } else { 135 }
                     } else {
-                        36 + (elapsed % 800) / 200
+                        36 + (animation_ms(elapsed) % 800) / 200
                     };
                     let enabled = if is_paid {
                         paid && affordable && w.paid_pending.is_none()

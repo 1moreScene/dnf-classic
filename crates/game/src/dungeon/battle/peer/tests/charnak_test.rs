@@ -172,9 +172,7 @@ fn charnak_totem_freeze() -> Result<()> {
 /// 以布万加本体的四个标签检查发现目标、攻击、重复确认及实例注销。
 #[test]
 fn charnak_bwanga_audio() -> Result<()> {
-    use crate::character::runtime_resources::ActionOutput;
-    let (pvf, _, mut battle, _) = snow_room(16019, 0, 52)?;
-    let mut local = actor(pvf, 11, [680, 500, 0])?;
+    let (_, _, mut battle, _) = snow_room(16019, 0, 52)?;
     battle.install_control(11, None, 0);
     let m = &mut battle.monsters[0];
     assert_eq!(m.info.monster_index, 61806);
@@ -183,31 +181,38 @@ fn charnak_bwanga_audio() -> Result<()> {
     m.switch(State::Waiting, 0)?;
     let id = m.identity();
     let x = m.position()[0];
-    m.advance_ai_sound(&mut local);
-    m.advance_ai_sound(&mut local);
+    m.advance_ai_sound();
+    m.advance_ai_sound();
     assert_eq!(
         battle.take_object_audio(),
         [(id, x, 16, Some("BWANGA_AMB"))]
     );
+    // 7AB3F0 的脚本对象按 AI 目标发声，仅写入 500E20 的基类目标不触发首见。
+    let target = Some(Key::Character([0x111, 11]));
     let m = &mut battle.monsters[0];
-    for target in [
-        Some(Key::Character([0x111, 11])),
-        None,
-        Some(Key::Character([0x111, 11])),
-    ] {
-        m.assign_ai_target(target, 1, false);
-        m.advance_ai_sound(&mut local);
-    }
+    m.assign_ai_target(target, 1, false);
+    m.advance_ai_sound();
+    assert_eq!(m.action_target(), None);
+    assert!(battle.take_boss_appear_audio().next().is_none());
+    let m = &mut battle.monsters[0];
+    m.set_script_target(target, false);
+    assert_eq!(m.action_target(), target);
+    m.advance_ai_sound();
     assert_eq!(
-        local
-            .runtime
-            .resources
-            .outputs
-            .iter()
-            .filter(|v| matches!(v,ActionOutput::GlobalSound(tag) if tag=="R_BWANGA_MEET"))
-            .count(),
-        1
+        battle.take_boss_appear_audio().collect::<Vec<_>>(),
+        [(id, Some("R_BWANGA_MEET"))]
     );
+    // 旧目标失效并离场，下一次重新选中同一角色也不能重播。
+    let m = &mut battle.monsters[0];
+    m.set_script_target(None, false);
+    m.retain_script_targets(|_| false);
+    assert_eq!(m.action_target(), None);
+    m.advance_ai_sound();
+    m.set_script_target(target, false);
+    assert_eq!(m.action_target(), target);
+    m.advance_ai_sound();
+    assert!(battle.take_boss_appear_audio().next().is_none());
+    let m = &mut battle.monsters[0];
     m.switch(State::Attack(m.data.attack_slot(2).unwrap()), 2)?;
     assert_eq!(
         battle.take_object_audio(),
@@ -215,6 +220,7 @@ fn charnak_bwanga_audio() -> Result<()> {
     );
     battle.monsters[0].confirm_death()?;
     battle.monsters[0].confirm_death()?;
+    assert_eq!(battle.take_boss_appear_audio().collect::<Vec<_>>(), [(id, None)]);
     assert_eq!(
         battle.take_object_audio(),
         [(id, x, 16, None), (id, x, -1, Some("BWANGA_DIE"))]

@@ -187,7 +187,7 @@ def setup(t,players):
     """给已选角的测试角色分配四个跨频道公会。建房、入座、公告、名单和结算均走正式协议。"""
     with connect(database=t.database) as db, db.cursor() as cur:
         for g in range(4):
-            cur.execute('INSERT INTO guilds VALUES(%s,%s,%s)',(g+1,'同盟'+'甲乙丙丁'[g],f'test{g}'))
+            cur.execute('INSERT INTO guilds VALUES(%s,%s)',(g+1,'同盟'+'甲乙丙丁'[g]))
             cur.execute('INSERT INTO guild_state(guild_id,master) SELECT %s,character_id FROM characters WHERE name=%s',
                         (g+1,players[g].name))
             for p in players[g:40:4]:
@@ -235,8 +235,10 @@ def exercise(t,players,net,seconds,folder):
                 actor=struct.unpack_from('<H',v)[0]
                 assert actor_channel[actor]==p.number and actor!=p.actor,(p.index,actor)
                 traffic[p.index]['moves_received']+=1
-            if (k,o)==(0,70):
-                assert v.startswith(b.chars.wire_string('同盟'+'甲乙丙丁'[p.index%4])),(p.index,v[:16])
+            if (k,o)==(0,153):
+                # 153 只携带公告，正文写入会别和递增序号，逐条核验归属、顺序及重复投递。
+                expected='同盟'+'甲乙丙丁'[p.index%4]+'集合'+str(traffic[p.index]['guild_notify']+1)
+                assert v==b.chars.wire_string(expected),(p.index,v[:24])
                 traffic[p.index]['guild_notify']+=1
             if (k,o)==(kind,op):
                 if (kind,op)!=(0,2) or v[0]==3:
@@ -273,7 +275,7 @@ def exercise(t,players,net,seconds,folder):
                     samples[group+'_guild'].append(clock()-then)
                 if i<4 and traffic[i]['probes']%6==1:
                     then=clock()
-                    p.send(164,b.chars.wire_string('集合'+str(count)))
+                    p.send(164,b.chars.wire_string('同盟'+'甲乙丙丁'[i]+'集合'+str(traffic[i]['writes']+1)))
                     assert watch(p,1,164)==b'\1'
                     samples['announcement'].append(clock()-then)
                     traffic[i]['writes']+=1

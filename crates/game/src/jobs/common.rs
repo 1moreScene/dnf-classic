@@ -129,6 +129,30 @@ impl RecoveryVisual {
     }
 }
 
+/// 4C5DB0 的 +30h 逐项写回整数伤害，按各自实现区分整数比例和单精度百分比常量。
+#[derive(Clone, Copy)]
+pub(crate) enum DamageReduction {
+    Percent(i32),
+    Berith(i32),
+}
+
+impl From<i32> for DamageReduction {
+    /// 5CC270 的既有百分比减伤使用整数乘除。
+    fn from(percent: i32) -> Self { Self::Percent(percent) }
+}
+
+impl DamageReduction {
+    /// 886C30 先乘 D15FF4 指向的 0.01f，再乘当前伤害，按 C5C294 截断扣除值。
+    pub(crate) fn apply(self, damage: i32) -> i32 {
+        match self {
+            Self::Percent(p) => reduce_damage(damage, p),
+            Self::Berith(p) => damage.wrapping_sub(crate::numeric::truncate_i32(
+                f64::from(p) * f64::from(0.01f32) * f64::from(damage)
+            )),
+        }
+    }
+}
+
 pub(super) struct TimedEffect {
     pub(super) order: u64,
     /// 5B6429 只登记挂接当刻 CNChangeStatus 实际持有的属性行。
@@ -145,13 +169,13 @@ pub(super) struct TimedEffect {
     start: i32,
     pub(super) duration: i32,
     pub(super) icon: i32,
-    slot: Option<i32>,
-    /// 未注册图标或已经进入图标结束阶段时，不再发起结束闪烁。
-    pub(super) ending: bool,
+    /// 只有施法成功且 +54 有图像时才创建。重挂时连同旧实例的主图和光晕一起替换。
+    layers: Option<Box<TimedIcon>>,
+    pub(super) hide_icon: bool,
     pub(super) changes: Vec<ChangeStatus>,
     pub(super) weapon_wear_percent: Option<i32>,
     armor_percent: f32,
-    reduction: Option<i32>,
+    reduction: Option<DamageReduction>,
     /// 5D1540 的零期限只按余量结束，5CC110 的非零期限同时限制余量和时间。
     pub(super) stock: Option<i32>,
     /// 施放时由技能列算出的实参，读取消费者不再受换装或重新学技能影响。
@@ -166,7 +190,7 @@ impl TimedEffect {
             order, skill, start, status: None, category: 0, bound: true, particle: None,
             reduction: None, stock: None, parameters: [0; 2], reference_hp: false,
             clear_on_death: false, dispellable: false, duration: 0, changes: Vec::new(),
-            slot: None, icon: 0, ending: false, armor_percent: 0., weapon_wear_percent: None,
+            layers: None, icon: 0, hide_icon: false, armor_percent: 0., weapon_wear_percent: None,
         }
     }
 }
@@ -221,6 +245,8 @@ pub(crate) struct DelayedHits {
 
 #[derive(Default)]
 pub struct CommonSkills {
+    /// 4EF4E2 在主人受击时向本次的攻击者请求异常。
+    pub(crate) creature_counter: Option<crate::attack::AttackActiveStatus>,
     /// 75D24E 在净化落到受体时只移除已经存在的符文。
     pub(crate) purify_runes_at: Option<i32>,
     pub(in crate::jobs) priest_protection: super::priest::crusader::protection::ProtectionState,
@@ -394,7 +420,7 @@ impl CommonSkills {
     /// 来源不互斥时每次命中各有独立计时，已有实例不被延长或替换。
     pub(super) fn append_projection(&mut self, skill:i32, now:i32, duration:i32, changes:Vec<ChangeStatus>) -> &mut TimedEffect {
         self.active.push(TimedEffect {
-            duration, changes, ending: true,
+            duration, changes,
             ..TimedEffect::new(crate::character::appendage_order(), skill, now)
         });
         self.active.last_mut().unwrap()
@@ -439,9 +465,20 @@ impl CommonSkills {
         effect
     }
 
+    /// 8875EB 只替换主人已有的 CNBerithDamageGuardAppendage，保留其他同类减伤的挂接顺序。
+    pub fn creature_damage_guard(&mut self, now: i32, duration: i32, percent: i32) {
+        self.active.retain(|s| !matches!(s.reduction, Some(DamageReduction::Berith(_))));
+        if duration > 0 {
+            // 578D74、578D77 初始化为无技能编号、无类别。887651..887678 不设置驱散位。
+            let effect = self.append_projection(-1, now, duration, Vec::new());
+            effect.bound = false;
+            effect.reduction = Some(DamageReduction::Berith(percent));
+        }
+    }
+
     /// 4C1C82 在写入延时伤害或直接请求 HP 前按附加次序逐项调整伤害。
     pub(crate) fn adjust_damage(&self, damage:i32)->i32 {
-        self.active.iter().filter_map(|s|s.reduction).fold(damage,area::reduce_damage)
+        self.active.iter().filter_map(|s|s.reduction).fold(damage, |v, reduction| reduction.apply(v))
     }
     /// 5B5C4D 粒子跟随实际属性附加，不改变其 +40 死亡回调或 +52 驱散位。
     pub(super) fn attach_foreign_particle(&mut self,order:u64,source:std::sync::Arc<crate::particle_scene::GraphicSource>){
@@ -450,7 +487,7 @@ impl CommonSkills {
         }
     }
     /// 4C5DB0 的其他伤害附加存在时提供相同顺序的 5CC270 记录。
-    pub(crate) fn damage_reductions(&self)->impl Iterator<Item=(u64,i32)> + '_ {
+    pub(crate) fn damage_reductions(&self)->impl Iterator<Item=(u64,DamageReduction)> + '_ {
         self.active.iter().filter_map(|s|s.reduction.map(|p|(s.order,p)))
     }
 
@@ -465,11 +502,11 @@ impl CommonSkills {
         // DDC94C 的 +40 是空回调，鞭挞不写 4E933C 查询的 +6C，仍沿用原到期时刻。
         state.particle=Some(Box::new((effect.power,None)));
     }
-    /// 579160 将已经安装的状态交给公共图标时钟，过期前由 tick 播放消失动画。
-    pub(crate) fn show_timed_icon(&mut self, skill:i32, icon:i32, now:i32, height:i32)->Result<()> {
-        let i=self.active.iter().rposition(|e|e.skill==skill).context("missing timed effect")?;
-        self.active[i].icon=icon;
-        self.icon(i, now, height, false)
+    /// 579160 将最近挂接的同号附加交给公共图标时钟，后续由该实例的期限控制渐隐。
+    pub(crate) fn show_timed_icon(&mut self, skill: i32, icon: i32, now: i32, height: i32) -> Result<()> {
+        let i = self.active.iter().rposition(|e| e.skill == skill).context("missing timed effect")?;
+        self.active[i].layers = Some(Box::new(self.start_icon(icon, now, height)?));
+        Ok(())
     }
 
     /// 578F40 的 +52 由调用者传入。按次消耗与是否可以驱散是两个独立的条件。
@@ -775,9 +812,10 @@ impl CommonSkills {
         self.active.iter().find_map(|v| v.weapon_wear_percent)
     }
 
-    /// 主体附加层被打断时撤下，独立场景动画继续播放。
+    /// 头顶图标取自当前附加实例。重挂同一效果后，旧渐隐层不会与新图标叠在同一位置。
     pub fn visuals(&self) -> impl Iterator<Item = &Visual> {
         self.attached.iter().chain(&self.visuals)
+            .chain(self.active.iter().filter_map(|v| v.layers.as_ref()).flat_map(|i| &i.visuals))
             .chain(self.mp_protection_icon.iter().flat_map(|entry| &entry.1.visuals))
             .chain(self.recovery_visual.iter().map(|v|v.current()))
             .chain(self.recovery_visual.iter().filter_map(|v|v.layers.as_ref()).flat_map(|i|&i.visuals))
@@ -805,35 +843,25 @@ impl CommonSkills {
         })
     }
 
-    /// 5790D0 选最小空闲位置，579160/579400 分别创建三层和两层动画。
+    /// 5790D0 在同一受体上合并普通附加、恢复及复活保护的占位。
     fn free_icon_slot(&self) -> i32 {
-        let recovery = self.recovery_visual.as_ref()
-            .and_then(|effect| effect.layers.as_ref()?.slot());
-        let protection = self.mp_protection_icon.as_ref().and_then(|effect| effect.1.slot());
-        let mut slot = 0;
-        while recovery == Some(slot) || protection == Some(slot)
-            || self.active.iter().any(|v| v.slot == Some(slot))
-        {
-            slot += 1;
-        }
-        slot
+        let effects = self.active.iter().filter_map(|v| v.layers.as_deref());
+        let recovery = self.recovery_visual.as_ref().and_then(|v| v.layers.as_ref());
+        let protection = self.mp_protection_icon.as_ref().map(|v| &v.1);
+        TimedIcon::free_slot(effects.chain(recovery).chain(protection))
     }
+
+    /// 579160 普通技能、恢复和复活保护共用受体的图标位置。
+    fn start_icon(&self, frame: i32, now: i32, height: i32) -> Result<TimedIcon> {
+        TimedIcon::start(self, frame, now, height, self.free_icon_slot())
+    }
+
     /// 7520C8 将图标交给恢复对象，退场取恢复结束时间。
     pub(crate) fn begin_recovery(&mut self,mut visual:Box<RecoveryVisual>,now:i32,height:i32)->Result<()> {
-        visual.layers=Some(TimedIcon::start(self,visual.icon,now,height,self.free_icon_slot())?);
+        visual.layers = Some(self.start_icon(visual.icon, now, height)?);
         self.recovery_visual=Some(visual);
         Ok(())
     }
-    /// 共享图标按附加对象顺序占用头顶空位。
-    fn icon(&mut self, index: usize, now: i32, height: i32, ending: bool) -> Result<()> {
-        let slot=self.free_icon_slot();
-        let z = height + (slot + 1) * ICON_SPACING;
-        self.active[index].slot = Some(slot);
-        self.active[index].ending = ending;
-        let icon = self.active[index].icon;
-        area::icon_layers(&self.clips, &mut self.visuals, now, z, icon, ending)
-    }
-
     /// 578EA0 在剩余 1200 毫秒开始退出动画，能力仍保留到实际期限。
     fn tick(&mut self, now: i32, height: i32, dead: bool) -> Result<()> {
         if self.mp_protection_icon.is_some() {
@@ -841,8 +869,8 @@ impl CommonSkills {
             if let Some((end, icon)) = self.mp_protection_icon.as_deref_mut() {
                 if dead || end.wrapping_sub(now) <= 0 {
                     self.mp_protection_icon = None;
-                } else {
-                    icon.advance(now, *end, height, slot)?;
+                } else if icon.advance(now, *end)? {
+                    icon.begin_fade(now, height, slot)?;
                 }
             }
         }
@@ -852,7 +880,9 @@ impl CommonSkills {
                 self.recovery_visual=None;
             } else {
                 recovery.advance(now)?;
-                if let Some(icon)=&mut recovery.layers {icon.advance(now,recovery.end,height,slot)?;}
+                if let Some(icon) = &mut recovery.layers && icon.advance(now, recovery.end)? {
+                    icon.begin_fade(now, height, slot)?;
+                }
             }
         }
         for v in &mut self.visuals {
@@ -865,12 +895,9 @@ impl CommonSkills {
         }
         for i in 0..self.active.len() {
             let v = &mut self.active[i];
-            let age = now.wrapping_sub(v.start);
-            if age >= 1000 && !v.ending {
-                v.slot = None;
-            }
-            if age >= v.duration - 1200 && age < v.duration && v.slot.is_none() && !v.ending {
-                self.icon(i, now, height, true)?;
+            if let Some(icon) = &mut v.layers && icon.advance(now, v.start.wrapping_add(v.duration))? {
+                let slot = self.free_icon_slot();
+                self.active[i].layers.as_mut().unwrap().begin_fade(now, height, slot)?;
             }
         }
         self.active
@@ -930,7 +957,7 @@ impl PlayerCharacter {
     pub fn protect_mp(&mut self, duration: i32) -> Result<()> {
         let now = self.runtime.resources.now_ms;
         let skills = &mut self.runtime.common_skills;
-        let icon = TimedIcon::start(skills, 0x25, now, self.runtime.height, skills.free_icon_slot())?;
+        let icon = skills.start_icon(0x25, now, self.runtime.height)?;
         skills.mp_protection_icon = Some(Box::new((now.wrapping_add(duration), icon)));
         self.runtime.resources.play(ICON_SOUND);
         self.skill_environment.now_ms = now;
@@ -1176,16 +1203,15 @@ pub(super) fn exit(
     }
     // 792379 的类别 36h 也受 FD63D8 的单份上限约束。其它职业的同号技能互不影响。
     c.active.retain(|v| !(v.bound && v.skill == id || effect.category != 0 && v.category == effect.category));
-    let show_icon = !effect.ending;
     if matches!(caster, BuffCaster::Fighter(_)) {
         super::fighter::buff::before_registration(id, r, &mut env.modifier, &effect);
     }
     let c = &mut r.common_skills;
-    c.active.push(effect);
-    if show_icon {
-        c.icon(c.active.len() - 1, now, r.height, false)?;
+    if !effect.hide_icon {
+        effect.layers = Some(Box::new(c.start_icon(effect.icon, now, r.height)?));
         r.resources.play(ICON_SOUND);
     }
+    c.active.push(effect);
     match caster {
         BuffCaster::Gunner(job) => super::gunner::launcher::attach_buff(r, id, job == BasicJob::AtGunner)?,
         BuffCaster::Mage(Some(buffs)) if !refresh_chain => buffs.begin(r, fx, id)?,

@@ -64,11 +64,11 @@ impl Session {
             return Ok(denied);
         }
         if level == 1 {
-            if tx.execute(
-                "INSERT OR IGNORE INTO character_skills(character_id,skill_id,level) VALUES(?1,?2,1)",
+            if tx.insert_if_absent(
+                "INSERT INTO character_skills(character_id,skill_id,level) VALUES(?1,?2,1)",
                 params![id, skill],
-            )? != 1 || tx.execute(
-                "INSERT OR IGNORE INTO character_skill_slots(character_id,skill_id,slot_index) VALUES(?1,?2,?3)",
+            )? != 1 || tx.insert_if_absent(
+                "INSERT INTO character_skill_slots(character_id,skill_id,slot_index) VALUES(?1,?2,?3)",
                 params![id, skill, slot],
             )? != 1 {
                 return Ok(denied);

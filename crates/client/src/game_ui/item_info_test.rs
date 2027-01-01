@@ -37,7 +37,7 @@ fn item_icon_eligibility() -> Result<()> {
     let mut actual = Canvas::desktop()?;
     for pause in [PauseKind::Partial, PauseKind::Full, PauseKind::None] {
         player.runtime.movement.pause_kind = pause;
-        scene.items.bind_actor(&player.runtime);
+        scene.items.bind_actor(&player);
         actual.clear(0xffffff);
         scene.draw_item_decorations(owner.0, &mut assets, &mut font, &mut actual)?;
         if pause == PauseKind::Full {
@@ -62,10 +62,39 @@ fn item_icon_eligibility() -> Result<()> {
             assert!(actual.pixels == normal.pixels);
         }
     }
+    // 4C746E 图层用 DGN 的开关，不能按“在塔内”一律遮住，也不能把装备当作 STK。
+    for (dungeon, limited) in [(11000, true), (11001, false)] {
+        let script = dnf_pvf::town::dungeon::DungeonScript::load(&assets.pvf, dungeon)?;
+        let rates = dnf_pvf::parameter::TowerEqualization::load(&assets.pvf, &script)?;
+        player.install_tower_skills(&assets.pvf, &rates, &[])?;
+        scene.items.bind_actor(&player);
+        let mut expected = Canvas::desktop()?;
+        expected.pixels.copy_from_slice(&normal.pixels);
+        if limited {
+            expected.sprite_styled(
+                &assets.sprite("interface/iteminventorywindow.img", 4)?,
+                [0, 0],
+                SpriteStyle { rgba: [255, 255, 255, 77], ..Default::default() },
+            );
+        }
+        actual.clear(0xffffff);
+        scene.draw_item_decorations(owner.0, &mut assets, &mut font, &mut actual)?;
+        assert!(actual.pixels == expected.pixels, "{dungeon}");
+        for id in [1004, 3037, 4041, 6515, 6516, 6518, 6519, 6524, 27044, 24] {
+            assert_eq!(
+                dnf_game::inventory::meets_item_requirements(
+                    &catalog, &Item { id, durability: 1, ..Default::default() },
+                    0, 60, PauseKind::None, scene.items.tower_consumables_only, true, |_| None,
+                )?,
+                !(limited && matches!(id, 1004 | 3037 | 4041)),
+                "{dungeon}/{id}"
+            );
+        }
+    }
     let allowed = |id, job, level, pet, skill| {
         dnf_game::inventory::meets_item_requirements(
             &catalog, &Item { id, durability: 1, ..Default::default() },
-            job, level, PauseKind::None, pet, |index| {
+            job, level, PauseKind::None, None, pet, |index| {
                 assert_eq!(index, 33);
                 skill
             },
@@ -148,6 +177,8 @@ fn all_item_descriptions() -> Result<()> {
             ..Default::default()
         };
         let hit = ItemHover {
+            cash_slot: None,
+            store_price: None,
             context: 1,
             space: 0,
             slot: 9,

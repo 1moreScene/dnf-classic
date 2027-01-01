@@ -101,16 +101,22 @@ impl PlayerCharacter {
         level: i8,
         grow_type: u8,
     ) -> Result<crate::character::attributes::CharacterAttributes> {
-        if crate::global::stage::checkModuleType(&self.skill_environment.modifier, 4) && let Some(table) = &self.skill_table {
+        let mode = crate::global::stage::GetCurrentModuleType(&self.skill_environment.modifier);
+        if matches!(mode, 4 | 6) && let Some(table) = &self.skill_table {
             let (_, doc) = dnf_pvf::character::Document::for_job(
                 archive,
                 getJob(&self.skill_environment).try_into()?,
             )?;
+            if mode == 6 {
+                return self.war_room_attributes(&doc, level, grow_type, None);
+            }
             crate::character::attributes::CharacterAttributes::from_pvp(
                 &doc, level, grow_type, None, table,
             )
         } else {
-            self.runtime.growth_attributes(archive, level, grow_type)
+            let mut attributes = self.runtime.growth_attributes(archive, level, grow_type)?;
+            self.apply_dungeon_revision(&mut attributes)?;
+            Ok(attributes)
         }
     }
 
@@ -153,6 +159,12 @@ impl PlayerCharacter {
         }
         self.runtime.level = level;
         if let Some(table) = &self.skill_table {
+            if table.dungeon_revision {
+                self.runtime.regeneration_scene.hp_scale = f64::from(table.row(level.into())[2]);
+            }
+            if let Some((rate, _)) = &mut self.objects.owner_hp_scaling {
+                *rate = table.row(level.into())[2];
+            }
             for skill in self.runtime.skills.skills.values_mut() {
                 skill.register_pvp(level.into(), table);
             }

@@ -22,6 +22,9 @@ use std::collections::BTreeMap;
 #[cfg(test)]
 #[path = "equipment/equipment_test.rs"]
 pub(super) mod tests;
+#[cfg(test)]
+#[path = "equipment/warroom_groups_test.rs"]
+mod warroom_groups;
 mod native;
 
 #[derive(Default)]
@@ -148,7 +151,7 @@ impl Materials {
     }
 }
 
-/// 首房中已安装的角色均为同队，来源和目标始终使用网络对象的两段标识。
+/// 角色来源和目标使用网络对象的两段标识，战场和决斗场均取已登记的组号。
 fn actor(active: &ActiveCharacter) -> Result<AuraActor> {
     let r = &active.player.runtime;
     Ok(AuraActor {
@@ -294,10 +297,11 @@ impl DungeonScene {
             if active.attack_instances.advance_status(now) || growth {
                 active.sync_attack_status()?;
             }
-            if let Some(pvp)=&self.pvp && let Some(owner)=local.player.runtime.network_identity {
+            if (self.pvp.is_some() || self.war.is_some()) && let Some(owner)=local.player.runtime.network_identity {
                 let r=&mut active.player.runtime;
                 let count=r.resources.statuses.take_inflicted_by(owner);
-                if !count.is_empty() && pvp.team(local.actor_id)?!=pvp.team(active.actor_id)?
+                if !count.is_empty()
+                    && party::effect_team(self.pvp.as_ref(), &local.player.runtime)? != party::effect_team(self.pvp.as_ref(), r)?
                     && let Some(target)=r.network_identity {
                     for kind in count {inflicted.push((target,r.position(),kind));}
                 }
@@ -668,6 +672,21 @@ impl DungeonScene {
             self.combat.battle.object_aura_changes(now, &actors,
                 members.iter_mut().map(|m| &mut m.player))
         } else {Vec::new()};
+        // 889F94、8921AC 以宠物为场地中心，仅在副本更新队员附加和敌方挑衅。
+        if self.pvp.is_none() {
+            for (member, point) in members.iter().zip(&actors) {
+                if let Some(pet) = self.creatures.get_mut(&member.actor_id)
+                    && let Some(aura) = &mut pet.aura
+                {
+                    let source = AuraActor {
+                        identity: [dnf_protocol::peer::CREATURE_NETWORK, member.actor_id],
+                        position: pet.follow.position(),
+                        ..*point
+                    };
+                    aura.project(&mut self.combat.battle, now, source, &actors[..members.len()], &mut field_changes)?;
+                }
+            }
+        }
         if fields {
             self.combat.battle.advance_damage_auras(now, &actors, members.iter_mut().map(|m| &mut m.player))?;
         }
@@ -748,6 +767,12 @@ impl DungeonScene {
         let mut changes = vec![vec![]; members.len()];
         for (i, m) in members.iter().enumerate() {
             // 角色附加由 sync_actor_sources 统一采集，此处只提交本次场景扫描的来源。
+            // 88B856、88B6A0 只查出战存活和装备。决斗场的恢复期限由 4BCA10 统一控制。
+            if !m.player.runtime.hp.dead
+                && let Some(pet) = self.creatures.get(&m.actor_id)
+                && let Some(change) = pet.passive_change(i32::from(m.player.runtime.level)) {
+                changes[i].push(change);
+            }
             changes[i].extend(m.effects.changes.iter().chain(&m.effects.fairy_changes).map(|(c, _)| c.clone()));
             changes[i].extend(field_changes.iter().filter(|(id,_)| *id==actors[i].identity).map(|(_,v)|v.clone()));
             let party_size=if self.pvp.is_none() {members.len()}else{
@@ -843,7 +868,7 @@ impl DungeonScene {
                         .attack_instances
                         .extra_summon(&mut active.player, Some(id), None)
             {
-                let team = self.pvp.as_ref().map(|p| p.team(active.actor_id)).transpose()?.unwrap_or(0);
+                let team = party::effect_team(self.pvp.as_ref(), &active.player.runtime)?;
                 if self.summons.create_at(pvf, req, now, team.into(), true)? {
                     let seat = self.local_seat.unwrap_or_default();
                     let stats = active.player.runtime.attributes.primary_stats()?;
@@ -1175,7 +1200,7 @@ impl DungeonScene {
         if send && !self.others.is_empty() {
             self.outgoing.push(packet.message()?);
         }
-        let owner_team=self.pvp.as_ref().map(|p|p.team(packet.owner[1])).transpose()?.unwrap_or(0);
+        let owner_team = party::effect_team(self.pvp.as_ref(), &owner.player.runtime)?;
         let native=a.native_item();
         if let Some(item @ (10092|10094|33630|26033))=native
             && let Some(m)=std::iter::once(&mut *local).chain(self.others.iter_mut().map(|m|&mut m.active))
@@ -1199,15 +1224,22 @@ impl DungeonScene {
                     }
                     for m in std::iter::once(&*local).chain(self.others.iter().map(|m| &m.active)) {
                         let Some(id)=m.player.runtime.network_identity else {continue};
-                        let same=self.pvp.as_ref().map(|p|p.team(m.actor_id)).transpose()?.unwrap_or(0)==owner_team;
+                        let team = party::effect_team(self.pvp.as_ref(), &m.player.runtime)?;
+                        let same = team == owner_team;
                         let position=m.player.runtime.position();
                         let alive=!m.player.runtime.hp.dead && self.pvp.as_ref().is_none_or(|p|p.live(m.actor_id));
+                        // 46C270 的敌方选择与同队选择共用组号。战场观察组 2 不参与命中。
+                        let enemy = !same && self.pvp.as_ref().map_or_else(
+                            || self.war.as_ref().is_some_and(|w| w.live())
+                                && owner_team != 2 && team != 2 && m.player.runtime.live_on_field(),
+                            |p| p.hittable(m.actor_id, now),
+                        );
                         let chosen=match kind.as_str() {
                             "myself"=>id==packet.owner,
-                            "enemy"=>Some(id)==packet.target && !same && self.pvp.as_ref().is_some_and(|p|
-                                p.info.enemies(packet.owner[1],m.actor_id) && p.hittable(m.actor_id,now)),
+                            "enemy"=>Some(id)==packet.target && enemy && self.pvp.as_ref().is_none_or(|p|
+                                p.info.enemies(packet.owner[1],m.actor_id)),
                             "party"=>same && alive,
-                            "all enemy"|"enemy near"|"enemy far"|"enemy hp min"|"enemy hp max" if !same && alive && self.pvp.as_ref().is_some_and(|p|p.hittable(m.actor_id,now))=>{
+                            "all enemy"|"enemy near"|"enemy far"|"enemy hp min"|"enemy hp max" if enemy && alive=>{
                                 let distance=object_distance(origin,position);
                                 let limit=radius.unwrap_or_default();
                                 if distance>=limit && (limit>0 || kind!="all enemy") {continue;}
@@ -1346,7 +1378,6 @@ impl DungeonScene {
                     use dnf_pvf::summon::Kind;
                     for (_, position) in &targets {
                         let summon_duration = timing.resolve(duration, false);
-                        let team = self.pvp.as_ref().map(|p| p.team(packet.owner[1])).transpose()?.unwrap_or(0);
                         let created = self.summons.create_at(
                             pvf,
                             summon::SummonRequest {
@@ -1363,7 +1394,7 @@ impl DungeonScene {
                                 limit: *limit,
                                 duration: summon_duration,
                             },
-                            now, team.into(), true,
+                            now, owner_team.into(), true,
                         )?;
                         if created && let Some(seat) = summon_seat {
                             let summon = self

@@ -152,7 +152,7 @@ impl Store {
         }
         let mut load = learning::load_batch(&self.archive, job);
         for (&skill, &level) in &grants {
-            if !reset && tx.execute("UPDATE character_skills SET level=max(level,?3) WHERE character_id=?1 AND skill_id=?2",params![id,skill,level])? != 0 { continue; }
+            if !reset && tx.execute("UPDATE character_skills SET level=GREATEST(level,?3) WHERE character_id=?1 AND skill_id=?2",params![id,skill,level])? != 0 { continue; }
             let table = load(skill)?;
             let allocate = if reset {
                 slots::allocate_slot

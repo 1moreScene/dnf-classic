@@ -27,12 +27,11 @@ impl Session {
         );
         match action {
             Command::Revive => {
-                anyhow::ensure!(
-                    state.dead.contains(&actor)
-                        && state.revival_deadline.is_none_or(|t| Instant::now() < t),
-                    "not revivable"
-                );
+                let now = Instant::now();
+                anyhow::ensure!(state.revivable(actor, now), "not revivable");
                 state.restore_life(actor);
+                let seats = party.map_or([Some(actor), None, None, None], |p| p.members);
+                state.tower_deadline(entry, seats, now);
                 let mut body = actor.to_le_bytes().to_vec();
                 body.push(1);
                 let f = notification(CHANGE_CHARAC_LIVE, body);

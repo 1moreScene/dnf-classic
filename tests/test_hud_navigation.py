@@ -70,6 +70,11 @@ class Navigation(unittest.TestCase):
         cp = result['checkpoints']
         self.assertEqual(cp['favor']['game_ui']['personal']['page'], 2)
         self.assertIn('game-window:quest-info:close', cp['offer']['control_names'])
+        self.assertIn('quest:text:0', cp['offer']['control_names'])
+        for name in ('personal', 'profile', 'offer'):
+            self.assertFalse(any('COF' in (state.get('text') or '').upper() for state in cp[name]['ui']['states']))
+        self.assertNotIn('personal:cof', cp['profile']['control_names'])
+        self.assertIn('personal:blacklist', cp['profile']['control_names'])
         self.assertNotIn('game-window:quest-info:close', cp['events']['control_names'])
         npcs = [s for s in cp['lookup']['control_names'] if s.startswith('town-map:npc:')]
         self.assertGreater(len(npcs), 0)
@@ -432,12 +437,13 @@ class Navigation(unittest.TestCase):
                    menu(1), click('community:mail'), dict(type='wait_server'), shot('mail'), click('mail:close')]
         result, _ = self.ui(events)
         self.assertIn('game-window:community:line:0', result['checkpoints']['help']['control_names'])
+        self.assertFalse(any('COF' in (state.get('text') or '').upper() for state in result['checkpoints']['help']['ui']['states']))
         self.assertIn('party-close', result['checkpoints']['party']['control_names'])
 
     def test_guild(self):
         """已入会角色从菜单和社区页签进入同一成员窗口，每次都读取实际成员。"""
         with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
-            db.execute("INSERT INTO guilds VALUES(1,'Citris','citris')")
+            db.execute("INSERT INTO guilds(guild_id,name) VALUES(1,'Citris')")
             db.execute('INSERT INTO guild_state(guild_id,master) SELECT 1,character_id FROM characters')
             db.execute('INSERT INTO guild_members SELECT character_id,1,1 FROM characters')
         events = ENTER + [menu(1), click('community:guild'), dict(type='wait_server'), shot('guild-menu'),
@@ -460,16 +466,16 @@ class Navigation(unittest.TestCase):
             if row == 'auction':
                 events += [click('game-window:auction:name'), dict(type='text', text='太刀'),
                            save('typed'), click('game-window:auction:reset'), save('reset'),
-                           click('game-window:auction:tab:1'), shot('records')]
-            events += [click('game-window:' + row + ':close')]
+                           click('game-window:auction:tab:1'), dict(type='wait_server'), shot('records')]
+            events += [click('war:level:close' if row == 'war' else 'game-window:' + row + ':close')]
         result, _ = self.ui(events)
         self.assertIn('game-window:auction:record:0', result['checkpoints']['records']['control_names'])
         for name, value in [('typed', '太刀'), ('reset', '')]:
             state = result['checkpoints'][name]
             controls = dict(zip(state['control_names'], state['ui']['states']))
             self.assertEqual(controls['game-window:auction:name']['editor']['text'], value)
-            self.assertTrue(controls['game-window:auction:search']['disabled'])
-            self.assertTrue(controls['game-window:auction:action:0']['disabled'])
+            self.assertFalse(controls['game-window:auction:search']['disabled'])
+            self.assertFalse(controls['game-window:auction:action:0']['disabled'])
         self.assertEqual(result['flow']['page'], 'town')
 
     def test_service(self):

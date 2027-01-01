@@ -51,6 +51,7 @@ MISSING = """
 7E5EB0 7E5ED5 0 AI模式回调先过2%门槛
 7E5F50 7E5F7F 01 +3008为1时换状态
 7E68E0 7E6909 2 +274回调中472480判断通过
+7E7650 7E766C 1 起身后状态5且通过5041E7死亡判定
 7E9F10 7EA1E4 0 状态8的+2CC调用后
 7E9110 7E96AF 5 +194回调的7E96AF分支
 7E9110 7E96EF 6 +194回调的7E96EF分支
@@ -66,18 +67,21 @@ MISSING = """
 865490 86552F 6 状态23在862C20之后
 80BB40 80BB61 1 状态35且+310C小于3
 80BB40 80BBD9 2 攻击原槽2 LIGHT_GUARD_SHINE
-80CD00 80CD41 1 状态24提升计数
-80CD00 80CDF0 2 +238回调的80CDF0分支
-80CE50 80D0FB 0 +278回调的80D0FB分支
+80CD00 80CD41 1 状态24提升计数 CONDITION_HASTE
+80CD00 80CDF0 2 状态34 FIRE_GUARD_LAUGH
+80CEC0 80D0FB 0 +6F8地图守卫起身结束且+3097置位
 80DAC0 80DB14 2 攻击原槽3计数0 HAMMER_KING_01
 80DAC0 80DB14 3 攻击原槽3计数1 HAMMER_KING_02
 80DAC0 80DB14 4 攻击原槽3计数2 HAMMER_KING_03
 810780 810823 12 状态27或28且+3080等于负一
-812B20 812DAF 0 +194回调的812DAF分支
+812B20 812DAF 0 召唤时钟首次到期 R_HAMMER_KING
 824610 824757 1 +274回调的+2D0调用后
-8287F0 8288D9 2 +194回调的8288D9分支
-8287F0 828908 0 +194回调的827D10调用后
-83A1D0 83A321 2 +6E4条件变化挂附加后
+8287F0 8288D9 2 原槽3首次过帧7且在827D10前
+8287F0 828908 0 原槽2首次过帧7且在827F00前
+837E50 837E75 0 +60C回调先过2%门槛
+838000 838086 1 +410回调生命请求首次不高于四分之一
+8394C0 839607 2 状态5在50EF20前且通过5041E7死亡判定
+83A1D0 83A321 2 +6E4同伴列切入零 SHIELD_ICE,WINDSHIELD_LOOP
 83A530 83A589 01 退出状态17且+3014为2
 83A530 83A5A2 3 退出状态17且+3014为1
 83C7D0 83C834 3 退出状态17且+3014为1
@@ -85,16 +89,18 @@ MISSING = """
 83CB50 83CC02 01 +194回调检查+3014为2
 83F770 83F7BB 0 +164回调检查对象类别和派生类
 83F7D0 83F81E 1 +168回调检查对象类别和派生类
-841930 841ADC 01 状态切换后随机二选一
+841930 841ADC 01 状态18随机二选一 TAU_ROAR
 841930 841B78 2 防御分支
 843800 843A2B 0 启动抓取保护
 844150 8447EF 1 解除抓取保护
 848B20 848CA3 4 +274回调在B48BA0调用后
 84BAD0 84BBFC 234 +5EC命令接收分支三选一 GOBLIN_COMMAND
-84C1C0 84C2A4 8 +5F0回调的+46C检查通过
+84C570 84C2A4 8 84C280公共入口的+46C检查通过（+238和+60C调用）
 84C570 84C5AA 7 状态8且+304C等于1
-84D730 84D916 23 +6E4回调挂附加后二选一
+84C570 84C615 56 状态5的50%求援后随机二选一且通过5041E7死亡判定
+84D730 84D916 23 +6E4回调挂附加后二选一 AURA_FURY
 8522C0 8523EC 234 +5EC命令接收分支三选一 GOBLIN_COMMAND
+86D260 86D361 2 状态5在86D1A0后且通过5041E7死亡判定
 870F30 871021 0 攻击原槽1
 870F30 87103D 2 攻击原槽2
 870F30 8710A8 3 攻击原槽3
@@ -134,7 +140,7 @@ def write_table(file, fields, rows):
 
 def source_calls():
     """只取非测试模块的请求表达式，保留 Rust 路径和行号便于复核派生类范围。"""
-    pattern = re.compile(r"\b(?:request_speech(?:_with_chance)?|Request::(?:Action|Frame|Situation))\s*[({]")
+    pattern = re.compile(r"\b(?:request_speech(?:_with_chance)?|request_etc_(?:pair|choice)|Request::(?:Action|Frame|Situation|Choice))\s*[({]")
     callers = []
     for path in sorted([BATTLE.with_suffix(".rs"), *BATTLE.rglob("*.rs")]):
         if "tests" in path.parts or path.stem.endswith(("test", "tests")):
@@ -188,10 +194,13 @@ def callbacks(raw, offset, archive, listing):
     owners = defaultdict(list)
     for key, m in factory["monsters"].items():
         table = int(m["vtable"], 16)
-        methods = struct.unpack_from(f"<{0x6E8 // 4}I", raw, offset(table))
+        methods = struct.unpack_from(f"<{0x6FC // 4}I", raw, offset(table))
         if methods[0x568 // 4] != 0x501510 or methods[0x56C // 4] != 0x5041D0:
             raise ValueError(f"{key} 发言虚表改变")
         for slot, address in enumerate(methods):
+            # 80CEC0 是共有的唤醒回调。这里只复核第一版清单的 50064，扩展覆盖单独报告。
+            if address == 0x80CEC0 and key != "50064":
+                continue
             if address in wanted:
                 owners[address].append((int(key), m["type"][4:-2], slot * 4))
     if set(owners) != wanted:
@@ -233,7 +242,7 @@ def extra_calls(archive, listing, calls, owners, names, text):
             if len(candidates) != 1:
                 raise ValueError(f"{i} 台词需重新核查 {group}")
             key, = candidates
-            result.append([i, event, f"{site:X}", f"{group} {label}", sound, "仅有通用概率路径，缺派生直接请求",
+            result.append([i, event, f"{site:X}", f"{group} {label}", sound, "复核派生类直接请求",
                            text[names[i][4:-1]], kind, f"+{slot:X} {callback:X}", -1, key, text[key[4:-1]]])
     write_table("extra.tsv", HEADER, sorted(result))
     return result
@@ -272,7 +281,7 @@ def report():
                 if not (key.startswith("<7::") and key[4:-1] in text):
                     raise ValueError(f"词条不存在 {i} {key}")
                 reviewed.add(address)
-                out.append([i, event, site, "24 [on etc]", ",".join(sounds), "缺原生气泡请求",
+                out.append([i, event, site, "24 [on etc]", ",".join(sounds), "复核原生气泡请求",
                             text.get(names[i][4:-1], ""), kind, f"+{slot:X} {callback}", num,
                             key, text[key[4:-1]]])
     if len({(r[0], r[2], r[-3]) for r in out}) != len(out):
@@ -280,7 +289,7 @@ def report():
     write_table("missing.tsv", HEADER, sorted(out))
     extra = extra_calls(archive, listing, calls, owners, names, text)
     other = {int(r[2], 16) for r in extra}
-    write_table("native-sites.tsv", "地址 指令操作数 已列缺口",
+    write_table("native-sites.tsv", "地址 指令操作数 已列复核",
                 ((f"{va:X}", code, "24" if va in reviewed else "其他场合" if va in other else "未列")
                  for va, code in sorted(calls.items())))
     print("编号", len({r[0] for r in out}), "调用点", len(reviewed), "请求", len(out),

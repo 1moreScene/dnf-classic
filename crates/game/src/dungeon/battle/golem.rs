@@ -34,6 +34,8 @@ pub(super) struct Instance {
     origin: [i32; 3],
     distance: i32,
     last_sound: Option<usize>,
+    /// 80669E…8066B0 把 +3008 初始化为零，和受击、准备层的标志分开。
+    pending_speech: bool,
 }
 
 /// 804FD0 排除原灵魂，8050C0、8051D0 各自使用第二套登记号。
@@ -439,6 +441,15 @@ impl Monster {
         }
     }
 
+    /// 8048D6、804B95、804C00 消费 +3008 时先清零。未查到置位者，不借用受击或 AI 状态。
+    pub(super) fn consume_golem_speech(&mut self) {
+        if matches!(self.info.monster_index, 31 | 32 | 35)
+            && self.golem.as_mut().is_some_and(|g| std::mem::take(&mut g.pending_speech))
+        {
+            self.request_speech(24, Some(0), false);
+        }
+    }
+
     /// 807160 的十五秒计时独立于 AI 目标。结束时重新播放 ETC 1，再在 Z 偏移 50 创建爆炸。
     pub(super) fn advance_golem(
         &mut self,
@@ -449,6 +460,7 @@ impl Monster {
         now: i32,
     ) -> Result<()> {
         let id = self.info.monster_index;
+        self.consume_golem_speech();
         let p = self.data.golem.clone().unwrap();
         let ints = &p.ints;
         let age = now.wrapping_sub(self.created);

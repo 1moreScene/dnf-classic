@@ -310,8 +310,13 @@ impl ObjectWorld {
         else {
             return Ok(());
         };
+        self.queue_bullet_impact_at(i, p.target, now)
+    }
+
+    /// 已绑定原碰撞源的练习场命中直接使用所在槽，避免按可能复用的网络编号再次查找。
+    pub(super) fn queue_bullet_impact_at(&mut self, i: usize, target: Identity, now: i32) -> Result<()> {
         let mut out = Vec::new();
-        self.shoot_gunner_contact(i, p.target, now, &mut out)?;
+        self.shoot_gunner_contact(i, target, now, &mut out)?;
         self.contact_messages.extend(out);
         Ok(())
     }

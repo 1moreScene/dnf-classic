@@ -2,6 +2,12 @@
 use super::*;
 use dnf_protocol::peer::{HIT, HP_DAMAGE, HitPacket, MAP_OBJECT_NETWORK};
 
+#[path = "ridge_snowball_test.rs"]
+mod snowball;
+
+#[path = "ridge_snowball_solo_test.rs"]
+mod snowball_solo;
+
 /// 逐图核对管理者、地刺、投石车和栅栏，落雪与普通飘雪粒子不可混用。
 #[test]
 fn ridge_rooms() -> Result<()> {
@@ -134,8 +140,8 @@ fn ridge_monster_pixels() -> Result<()> {
         leader: 0,
         members: [Some(host), Some(active.actor_id), None, None],
     };
-    let mut full = Canvas::mobile()?;
-    let mut base = Canvas::mobile()?;
+    let mut full = Canvas::desktop()?;
+    let mut base = Canvas::desktop()?;
     for (id, row) in [(5604, 0), (5609, 0), (5609, 1), (5610, 1), (5611, 1)] {
         let index = maps.maps[&id].map.dungeon.placement(row).unwrap().index;
         scene.entry.loading_room()?.start.info = MapInfo::Create(MapCreateInfo {

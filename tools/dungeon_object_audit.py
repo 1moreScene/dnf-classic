@@ -226,7 +226,9 @@ def audit(data):
         if obj["damageable"]:
             status = "已登记" if obj["registered"] else "声明HP"
         elif obj["attack_trigger"]:
-            status = "ACT命中触发"
+            action = posixpath.join(posixpath.dirname(obj["path"]), obj["action"].lower().replace("\\", "/"))
+            status = ("ACT命中触发" if b"[ON ATTACKSUCCESS]" in pvf.read(posixpath.normpath(action)).upper()
+                      else "循环攻击")
         elif "!" in actions:
             status = "ACT受击触发"
         elif extra and not derived and "+" in direct + actions and not obj["dynamic"]:

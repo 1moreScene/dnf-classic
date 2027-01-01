@@ -81,7 +81,6 @@ pub(super) struct Instance {
     remaining: i32,
     pending: bool,
     checked: i32,
-    found: bool,
     pub(super) released: i32,
     pub(super) partner: Option<[u16; 2]>,
     boost: bool,
@@ -115,22 +114,10 @@ impl Monster {
         if id >= 1040 && matches!(previous,State::Attack(i) if self.data.skills[i].index==0) {
             self.rebirth.as_mut().unwrap().remaining -= 1;
         }
-        if matches!(id, 1038 | 1040..=1042) && self.state == State::Down && previous != State::Down
-        {
-            self.native.sounds.push("BELIEVER_DIE");
-        }
         if let State::Attack(i) = self.state {
             let slot = self.data.skills[i].index;
             if id >= 1040 && slot == 0 {
                 self.rebirth.as_mut().unwrap().pending = true;
-            }
-            // 4CB7EE 在安装攻击资料之前播放 +20E4。领主在 823F30 的构造路径中覆盖它。
-            if id >= 1040 {
-                self.native.sounds.push(if id == 1043 {
-                    "R_KATANAA_HIT"
-                } else {
-                    "KNIFE_HIT"
-                });
             }
             if matches!(id, 1040..=1042) {
                 self.request_speech(24, Some(usize::from(slot == 0)), false);
@@ -238,10 +225,6 @@ impl Monster {
         let id = self.info.monster_index;
         let p = self.data.rebirth.clone().unwrap();
         let s = self.rebirth.as_mut().unwrap();
-        if matches!(id, 1038 | 1040..=1042) && !s.found && self.control.target.is_some() {
-            self.native.sounds.push("BELIEVER_FIND");
-            s.found = true;
-        }
         if let (Some(clock), Some(g)) = (&mut s.emission, &p.power_down)
             && !player.particles.emit_following(
                 g,

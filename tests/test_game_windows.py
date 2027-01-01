@@ -1,6 +1,7 @@
 """使用 Python 对照原指令，验证固定窗口层、业务焦点、关闭队列及代际句柄。"""
 from pathlib import Path
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -13,7 +14,11 @@ class GameWindows(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """构建独立目标目录中的无窗口回放入口，避免与其它正在运行的构建混用产物。"""
-        subprocess.run(["cargo", "build", "-q", "-p", "dnf-client", "--example", "window_manager_probe", "--locked", "--target-dir", "target/game-ui"], cwd=ROOT, check=True)
+        if program := os.environ.get("DNF_TEST_WINDOW_MANAGER"):
+            cls.program = Path(program)
+        else:
+            subprocess.run(["cargo", "build", "-q", "-p", "dnf-client", "--example", "window_manager_probe", "--locked", "--target-dir", "target/game-ui"], cwd=ROOT, check=True)
+            cls.program = ROOT / "target/game-ui/debug/examples" / ("window_manager_probe.exe" if os.name == "nt" else "window_manager_probe")
         cls.native = OriginalGameWindows()
 
     def replay(self, operations):
@@ -21,7 +26,7 @@ class GameWindows(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "operations.json"
             path.write_text(json.dumps(operations), encoding="utf-8")
-            result = subprocess.run([str(ROOT / "target/game-ui/debug/examples/window_manager_probe.exe"), str(path)], cwd=ROOT, check=True, capture_output=True, text=True, encoding="utf-8")
+            result = subprocess.run([str(self.program), str(path)], cwd=ROOT, check=True, capture_output=True, text=True, encoding="utf-8")
             return json.loads(result.stdout)
 
     def test_native_popup_groups_and_tooltip_focus(self):
@@ -85,6 +90,51 @@ class GameWindows(unittest.TestCase):
         self.assertFalse(records[6]["gameplay_input"])
         self.assertTrue(records[7]["gameplay_input"])
         self.assertEqual(records[5]["visible"], records[7]["visible"])
+
+    def test_resident_open_and_close_callbacks(self):
+        """不经过任何 NPC，直接验证 +38h 的嵌套开窗和 +3Ch 的联动卸载。"""
+        actions = [
+            dict(op="open", kind=dict(Resident=4)),
+            dict(op="open", kind=dict(Popup=32)),
+            dict(op="open", kind=dict(Resident=7)),
+            dict(op="proc"),
+            dict(op="open", kind=dict(Resident=1)),
+            dict(op="open", kind=dict(Resident=2)),
+            dict(op="open", kind=dict(Popup=34)),
+            dict(op="open", kind=dict(Resident=5)),
+            dict(op="proc"),
+            dict(op="open", kind=dict(Resident=4)),
+            dict(op="close_all"),
+        ]
+        records = self.replay(actions)
+        self.assertTrue(all(step["error"] is None for step in records))
+        for index, windows in [(0, [5, 4]), (2, [0, 7]), (3, [0, 7]),
+                               (4, [7, 1]), (5, [7, 2]), (7, [5]), (8, [5]), (9, [5, 4])]:
+            visible = records[index]["visible"]
+            self.assertEqual([w["kind"]["Resident"] for w in visible if "Resident" in w["kind"]], windows)
+            self.assertEqual([w["kind"] for w in visible if w["focused"]], [dict(Resident=windows[-1])])
+        for index, popup in [(2, 32), (7, 34)]:
+            self.assertEqual(records[index]["visible"][-1]["kind"], dict(Popup=popup))
+            self.assertEqual(len(records[index + 1]["visible"]), len(records[index]["visible"]) - 1)
+        self.assertEqual(records[-1]["visible"], [])
+
+    def test_open_keeps_existing_companion(self):
+        """右窗被移动后，主窗的嵌套请求与重复打开都不能重置右窗或夺走主窗焦点。"""
+        for right, left in [(0, 7), (5, 4)]:
+            with self.subTest(right=right, left=left):
+                records = self.replay([
+                    dict(op="open", kind=dict(Resident=right)),
+                    dict(op="move", handle=0, position=[255, 63]),
+                    dict(op="open", kind=dict(Resident=left)),
+                    dict(op="open", kind=dict(Resident=right)),
+                ])
+                self.assertTrue(all(step["error"] is None for step in records))
+                moved = records[1]["visible"][0]
+                companion, main = records[2]["visible"]
+                self.assertEqual(companion["position"], [255, 63])
+                self.assertEqual(companion["handle"], moved["handle"])
+                self.assertTrue(main["focused"])
+                self.assertEqual(records[3]["visible"], records[2]["visible"])
 
 
 if __name__ == "__main__":

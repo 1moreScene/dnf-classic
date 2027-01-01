@@ -99,9 +99,7 @@ impl RoomCombat {
     ) -> Option<MoveMap> {
         if !self.battle.open()
             || self.cleared
-            || self.battle.monsters.iter().any(|m| {
-                m.is_map_monster() && m.hostile && IsBoss(m.info.monster_type)
-            })
+            || self.battle.monsters.iter().any(|m| m.clear_boss())
             || self
                 .battle
                 .apcs

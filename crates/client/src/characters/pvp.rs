@@ -1,11 +1,11 @@
 //! 频道弹窗、决斗房间与比赛共用本次选角的连接及角色资料。
-use crate::global::window::SetEnableControl;
 use super::*;
 use dnf_protocol::pvp::*;
 use dnf_pvf::pvp::Rules;
 mod bars;
 mod confirmation;
-mod invitation;
+pub(super) mod invitation;
+mod practice;
 use confirmation::Confirmation;
 const DEATHMATCH: &str = "interface/pvp_deathmatch.img";
 const TIME: &str = "interface/pvptimecount.img";
@@ -41,6 +41,8 @@ pub(super) fn room_title(room: &PvpRoomInfo, assets: &Assets) -> Result<String> 
 #[derive(Default)]
 pub(super) struct Lobby {
     rules: Option<std::sync::Arc<Rules>>,
+    /// 突袭复用战斗房间，但从不打开决斗场的房间列表。
+    pub(super) assault: bool,
     rooms: Vec<PvpRoomInfo>,
     room: Option<u16>,
     normalized: std::collections::BTreeSet<u16>,
@@ -52,10 +54,43 @@ pub(super) struct Lobby {
     confirmation: Option<Confirmation>,
     focus_form: bool,
     page: usize,
-    picker: Option<usize>,
+    picker: Option<MapPicker>,
     team_menu: bool,
     invite: Option<invitation::InviteWindow>,
+    practice: Option<practice::Panel>,
+    pub(super) practice_options: super::pvp_practice::Settings,
 }
+
+#[derive(Clone, Copy)]
+struct MapPicker {
+    choice: usize,
+    page: usize,
+}
+
+impl MapPicker {
+    /// A9912E…A99146 打开时按已选择的战场定位页码。
+    fn new(choice: usize) -> Self {
+        Self { choice, page: choice / 4 }
+    }
+
+    /// A9931E…A994E9 翻页只改 +20，点击本页的有效缩略图才写 +1E。
+    fn navigate(&mut self, name: &str, count: usize) -> Result<()> {
+        match name {
+            "map-prev" => self.page = self.page.saturating_sub(1),
+            "map-next" if self.page + 1 < count.div_ceil(4) => self.page += 1,
+            _ => {
+                if let Some(n) = name.strip_prefix("choice:") {
+                    let n = n.parse::<usize>()?;
+                    if n < count && n / 4 == self.page {
+                        self.choice = n;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Default)]
 struct Form {
     join: Option<u16>,
@@ -204,7 +239,7 @@ impl Form {
 impl Lobby {
     /// 名单和房内面板不独占输入，只有编辑、战场选择和结算覆盖下层窗口。
     pub(super) fn blocked(&self) -> bool {
-        self.team_menu || self.invite.is_some() || self.form.is_some() || self.picker.is_some() || self.confirmation.is_some() || self.result.is_some()
+        self.team_menu || self.invite.is_some() || self.form.is_some() || self.picker.is_some() || self.confirmation.is_some() || self.result.is_some() || self.practice_expanded()
     }
     /// 点击选项以外区域只收起下拉列表，不将按下交给下方的房间和角色。
     pub(super) fn dismiss_team_menu(&mut self, scene: &mut Scene) -> bool {
@@ -216,14 +251,16 @@ impl Lobby {
     }
     /// 频道内未开战时显示列表或房间面板，只有本人入座后才切换场景。
     pub(super) fn showing_panel(&self) -> bool {
-        self.rules.is_some() && self.entry.is_none()
+        self.rules.is_some() && self.entry.is_none() && !self.assault
     }
     /// 与 draw_pvp 共用房间快照，确认窗与建房框保留底下的常驻面板。
     pub(super) fn panel_width(&self) -> i32 {
         if !self.showing_panel() || self.result.is_some() {
             return 0;
         }
-        let left = if self.form.is_none() && self.current().is_some() {
+        let left = if self.practicing() {
+            practice::LEFT
+        } else if self.form.is_none() && self.current().is_some() {
             WAIT_X
         } else {
             LIST_X
@@ -267,6 +304,28 @@ impl Lobby {
 }
 
 impl CharacterFlow {
+    /// 4263AE 给本人的队伍刷新强化，B02322 在突袭加载后再按实际参战席位检查远端队伍。
+    pub(super) fn sync_party_power_up(&mut self, assets: &Assets) -> Result<()> {
+        let Some(active) = self.active.as_mut() else { return Ok(()) };
+        let party = &self.party;
+        let enabled = self.game_ui.data.power_war.joined;
+        let mut rules = None;
+        let mut sync = |actor: &mut crate::active_character::ActiveCharacter| -> Result<bool> {
+            let boosted = enabled && party.has_party_title(actor.actor_id);
+            if boosted && rules.is_none() {
+                rules = Some(assets.power_rules()?);
+            }
+            actor.projection.sync_power_up(
+                &mut actor.player, if boosted { rules.as_deref() } else { None },
+            )
+        };
+        self.dirty |= sync(active)?;
+        if let Some(room) = &mut self.dungeon {
+            self.dirty |= room.sync_assault_power_up(sync)?;
+        }
+        Ok(())
+    }
+
     /// 实体空格、待战普攻和出战提示共用输入限制，聊天与模态窗口优先。
     pub(super) fn request_fight(&mut self, scene: &Scene) -> Result<bool> {
         if self.state.pending || self.pad.editing() || self.touch_blocked(scene) {
@@ -294,6 +353,9 @@ impl CharacterFlow {
         assets: &mut Assets,
         scene: &Scene,
     ) -> Result<()> {
+        if let Some(panel) = &mut self.pvp.practice {
+            self.dirty |= panel.advance(scene.elapsed_ms);
+        }
         if self.pvp.waiting_confirmed
             && self
                 .dungeon
@@ -307,14 +369,23 @@ impl CharacterFlow {
                 .context("missing PVP return location")?;
             self.pvp.waiting_confirmed = false;
             self.pvp.result = None;
-            self.restore_town(assets, scene, entry)?;
-            if let Some(town) = &mut self.town {
-                let local = town.entry.actor_id;
-                town.world
-                    .object_scene
-                    .receive_rooms(local, &self.pvp.rooms);
-                town.load_waiting_map(assets, false)?;
-            }
+            self.restore_pvp_waiting(assets, scene, entry)?;
+        }
+        Ok(())
+    }
+
+    /// 普通结算与练习结束都恢复入场前的城镇位置，再按仍在房的席位重建待机地图。
+    pub(super) fn restore_pvp_waiting(
+        &mut self,
+        assets: &mut Assets,
+        scene: &Scene,
+        entry: dnf_protocol::town::AreaState,
+    ) -> Result<()> {
+        self.restore_town(assets, scene, entry)?;
+        if let Some(town) = &mut self.town {
+            let local = town.entry.actor_id;
+            town.world.object_scene.receive_rooms(local, &self.pvp.rooms);
+            town.load_waiting_map(assets, false)?;
         }
         Ok(())
     }
@@ -329,6 +400,13 @@ impl CharacterFlow {
         let number = own.map(|r| r.state.room);
         let previous = self.pvp.room;
         if number != previous {
+            self.pvp.practice_options = Default::default();
+            self.pvp.practice = if own.is_some_and(PvpRoomInfo::practice) {
+                assets.mount("pvp-practice-resources.json")?;
+                Some(practice::Panel::new(&assets.pvp_rules)?)
+            } else {
+                None
+            };
             self.pvp.normalized.clear();
             self.pvp.invite = None;
             self.pvp.confirmation = None;
@@ -339,6 +417,7 @@ impl CharacterFlow {
             self.pvp.room = number;
             self.game_ui.navigation.in_pvp_room = number.is_some();
             if number.is_some() {
+                self.game_ui.close_auction()?;
                 self.party.close_town_windows();
             }
         }
@@ -353,7 +432,7 @@ impl CharacterFlow {
             }
         }
         // 比赛中断没有 47。正常结算则由命令 60 和通知 42 共同恢复待机。
-        let interrupted = self.pvp.result.is_none() && own.is_some_and(|r| r.state.state == 1);
+        let interrupted = self.pvp.result.is_none() && own.is_some_and(|r| !r.practice() && r.state.state == 1);
         if number.is_none() || interrupted {
             if let Some(entry) = self.pvp.entry.take() {
                 self.pvp.waiting_confirmed = false;
@@ -453,6 +532,13 @@ impl CharacterFlow {
         match f.opcode {
             PVP_ROOMS => {
                 let rooms = PvpRoomInfo::parse_list(&f.body)?;
+                if self.pvp.assault && rooms.is_empty() {
+                    self.pvp.rooms.clear();
+                    self.sync_pvp_membership(assets, scene, local)?;
+                    self.pvp = Lobby::default();
+                    self.dirty = true;
+                    return Ok(true);
+                }
                 if self.pvp.rules.is_none() {
                     assets.mount("pvp-ui-resources.json")?;
                     assets.mount("pvp-room-resources.json")?;
@@ -544,6 +630,15 @@ impl CharacterFlow {
                 self.pvp.entry = Some(entry);
                 self.game_ui.reopen_dungeon_map = false;
                 self.enter_dungeon(now)?;
+                self.sync_party_power_up(assets)?;
+                // 4DE6D9 按实际战斗上限折算。所有已入座者先装好强化，再一次性恢复双方生命。
+                if self.pvp.assault && self.game_ui.data.power_war.joined {
+                    self.party.assault_hp.enter(
+                        self.dungeon.as_mut().context("missing assault room")?,
+                        self.active.as_mut().context("missing assault fighter")?,
+                        &self.game_ui.data.power_war,
+                    )?;
+                }
             }
             TURN_PLAYER | REQUEST_FIGHT | REVIVE => {
                 let now = self.session_elapsed.wrapping_add(scene.elapsed_ms) as i32;
@@ -660,12 +755,33 @@ impl CharacterFlow {
         &mut self,
         events: &[crate::scene::UiEvent],
         scene: &Scene,
-        assets: &Assets,
+        assets: &mut Assets,
     ) -> Result<bool> {
         if self.state.pending {
             return Ok(self.pvp.blocked());
         }
         for e in events {
+            if matches!(e.kind, EventKind::Clicked)
+                && let Some(name) = e.name.strip_prefix("pvp:")
+            {
+                if self.pvp.practicing() {
+                    self.practice_action(name, assets, scene)?;
+                    return Ok(true);
+                }
+                if name == "practice" && self.pvp.showing_panel() && self.pvp.room.is_none()
+                    && !self.pvp.blocked()
+                {
+                    // A306CA…A30759，练习房仅凭末字节进入独立流程，地图在本机选择。
+                    self.send_pvp(Command::Create {
+                        title: 0,
+                        name: assets.strings.getStr(13052)?.into(),
+                        map: 0,
+                        password: String::new(),
+                        practice: true,
+                    })?;
+                    return Ok(true);
+                }
+            }
             if let Some(number) = e.name.strip_prefix("game-window:pvp:channel:")
                 && matches!(e.kind, EventKind::Clicked)
             {
@@ -844,29 +960,22 @@ impl CharacterFlow {
                 }
                 return Ok(());
             }
-            if let Some(choice) = self.pvp.picker {
+            if let Some(mut picker) = self.pvp.picker {
                 let count = self.pvp.rules.as_ref().unwrap().order.len();
                 match name {
                     "close" => self.pvp.picker = None,
                     "map-confirm" if host => {
-                        self.send_pvp(Command::Map(choice as u16))?;
+                        // A99523…A9953E 练习选择只写本地房间，普通房才发送 62。
+                        if let Some(panel) = &mut self.pvp.practice {
+                            panel.select_map(picker.choice);
+                        } else {
+                            self.send_pvp(Command::Map(picker.choice as u16))?;
+                        }
                         self.pvp.picker = None;
                     }
-                    "map-prev" => {
-                        self.pvp.picker = Some(if choice < 4 {
-                            (count - 1) / 4 * 4
-                        } else {
-                            choice / 4 * 4 - 4
-                        })
-                    }
-                    "map-next" => self.pvp.picker = Some(((choice / 4 + 1) * 4) % count),
                     _ => {
-                        if let Some(n) = name.strip_prefix("choice:") {
-                            let n = n.parse::<usize>()?;
-                            if n < count {
-                                self.pvp.picker = Some(n);
-                            }
-                        }
+                        picker.navigate(name, count)?;
+                        self.pvp.picker = Some(picker);
                     }
                 }
                 return Ok(());
@@ -878,7 +987,7 @@ impl CharacterFlow {
                     self.send_pvp(Command::Ready(host || !self.pvp.ready[i]))?;
                 }
                 "sides" => self.pvp.team_menu = true,
-                "map" if host => self.pvp.picker = Some(room.state.map as usize),
+                "map" if host => self.pvp.picker = Some(MapPicker::new(room.state.map as usize)),
                 "solo" if host => self.send_pvp(Command::Mode(0))?,
                 "team" if host => self.send_pvp(Command::Mode(1))?,
                 "relay" if host => self.send_pvp(Command::Mode(2))?,
@@ -1204,6 +1313,9 @@ impl CharacterFlow {
                 )?;
                 scene.sync_game_animation(id, clock, false, 1.0)?;
             }
+            if self.pvp.practicing() {
+                self.draw_practice_panel(scene, assets, font, rules)?;
+            }
             return Ok(());
         }
         if self.pvp.result.is_some() {
@@ -1296,6 +1408,8 @@ impl CharacterFlow {
                         (age - time::REWARD).min(end - age),
                     )?;
                 }
+            } else if room.practice() {
+                self.draw_practice_panel(scene, assets, font, rules)?;
             } else {
                 self.draw_waiting_room(scene, assets, font, room, i, rules)?;
             }
@@ -1435,11 +1549,7 @@ impl CharacterFlow {
             ("practice", 21152, [444, 410]),
             ("close", 21153, [501, 411]),
         ] {
-            let id =
-                layout::numbered_button(scene, assets, font, &format!("pvp:{name}"), key, [x, y + shift], 12)?;
-            if name == "practice" {
-                SetEnableControl(scene, id, false)?;
-            }
+            layout::numbered_button(scene, assets, font, &format!("pvp:{name}"), key, [x, y + shift], 12)?;
         }
         // A2FA91..A2FAAC 的本体为 280×400。页脚图会超出本体，按钮按自己的区域命中。
         scene.align_right_from(first.index());
@@ -1654,10 +1764,20 @@ impl CharacterFlow {
         if let Some(window) = &self.pvp.invite {
             self.draw_pvp_invites(scene, assets, font, window)?;
         }
-        if let Some(choice) = self.pvp.picker {
+        self.draw_map_picker(scene, assets, font, rules)
+    }
+
+    /// 普通房和练习共用四格选图窗口，A98662 和 A988A8 取同一张 PVP.img 第 72 帧。
+    fn draw_map_picker(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut Font,
+        rules: &Rules,
+    ) -> Result<()> {
+        if let Some(MapPicker { choice, page }) = self.pvp.picker {
             scene.begin_modal();
             let picker = layout::image(scene, assets, "pvp-map-window", IMG, 72, [382, 127])?;
-            let page = choice / 4;
             for (index, map) in rules.order.iter().enumerate().skip(page * 4).take(4) {
                 let x = 389 + 116 * (index % 2) as i32;
                 let y = 136 + 90 * (index % 4 / 2) as i32;

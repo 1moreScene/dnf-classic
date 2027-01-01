@@ -31,9 +31,14 @@ struct Pending {
     boss_clear: Option<Instant>,
     revival_timeout: Option<Instant>,
     pvp_deadline: Option<Instant>,
+    war_deadline: Option<Instant>,
     settlement: Option<Instant>,
     experience: Option<crate::experience::Request>,
     patches: Vec<Frame>,
+    guild_identity: Option<wire::guild::PublicGuild>,
+    guild_roster_all: bool,
+    friends_changed: bool,
+    mentor_reward: bool,
     frames: VecDeque<Queued>,
     bytes: usize,
     overflow: bool,
@@ -49,6 +54,11 @@ impl Outbox {
     }
     /// 对端通知和待合入的快照增量同序。慢连接两个方向均受可靠队列上限约束。
     pub(crate) fn patch(&self, frames: Vec<Frame>) {
+        self.patch_guild(frames, None)
+    }
+
+    /// 公会资料随选角租约传到目标线程，由目标合并最新穿戴、变身，跨频道不直接写名册。
+    pub(crate) fn patch_guild(&self, frames: Vec<Frame>, guild: Option<wire::guild::PublicGuild>) {
         if let Ok(mut p) = self.0.lock() {
             let bytes: usize = p.patches.iter().chain(&frames).map(|f| f.body.len()).sum();
             if p.patches.len() + frames.len() > MAX_PENDING_COUNT || bytes > MAX_PENDING_BYTES {
@@ -56,6 +66,12 @@ impl Outbox {
                 return;
             }
             let wake = p.frames.is_empty().then(|| p.wake.upgrade()).flatten();
+            if let Some(guild) = guild {
+                p.guild_identity = Some(guild);
+            }
+            if frames.iter().any(|f| f.opcode == wire::guild::GUILD_MEMBER_GRADE && f.body == [5]) {
+                p.guild_roster_all = false;
+            }
             p.patches.extend_from_slice(&frames);
             for frame in frames {
                 if !Self::push(&mut p, Arc::new(frame), false) {
@@ -67,6 +83,66 @@ impl Outbox {
                 let _ = wake.notify();
             }
         }
+    }
+
+    /// 同一租约内多次升级只改最新公开字段，技能和资产通知仍逐条消费。
+    pub(crate) fn take_guild_identity(&self) -> Option<wire::guild::PublicGuild> {
+        self.0.lock().unwrap().guild_identity.take()
+    }
+
+    /// 师徒奖励只记一次待刷新标志。合并同批余额刷新仍保留各个徒弟的通知 76。
+    pub(super) fn mentor_reward(&self, frame: &Frame) {
+        self.enqueue_with_refresh(Arc::new(frame.clone()), false, true);
+    }
+
+    /// 当前选角线程读取本批已提交的奖励。快照查询期间的新奖励留到下一轮。
+    pub(super) fn take_mentor_reward(&self) -> bool {
+        std::mem::take(&mut self.0.lock().unwrap().mentor_reward)
+    }
+
+    /// MarkFriendsChanged 合并同一读周期内的好友状态变化，空闲连接也要及时唤醒。
+    pub(super) fn mark_friends_changed(&self) {
+        let mut pending = self.0.lock().unwrap();
+        if !pending.friends_changed {
+            pending.friends_changed = true;
+            let wake = pending.wake.upgrade();
+            drop(pending);
+            if let Some(wake) = wake {
+                let _ = wake.notify();
+            }
+        }
+    }
+
+    /// TakeFriendsChanged 在读角色库前复位，使同步期间到达的状态变化保留到下一轮。
+    pub(super) fn take_friends_changed(&self) -> bool {
+        std::mem::take(&mut self.0.lock().unwrap().friends_changed)
+    }
+
+    /// 等候账号锁期间，其他角色可能已提交拉黑或加回。按原顺序先发到最后一条联动通知为止，
+    /// 避免旧的删除通知覆盖本轮的添加应答。角色快照仍由各自的 tick 合入。
+    pub(super) fn before_social_command(&self, before: &mut Vec<Frame>) -> Result<()> {
+        let mut pending = self.0.lock().unwrap();
+        ensure!(!pending.overflow, "town notification queue overflow");
+        let Some(last) = pending.frames.iter().rposition(|item| {
+            item.frame.kind == 1
+                && matches!(item.frame.opcode, wire::friends::REMOVE_FRIEND | wire::blacklist::DELETE_TO_BLACKLIST)
+        }) else {
+            return Ok(());
+        };
+        let first = before.len();
+        before.extend(pending.frames.drain(..=last).map(|item| Arc::unwrap_or_clone(item.frame)));
+        pending.bytes -= before[first..].iter().map(|frame| frame.body.len()).sum::<usize>();
+        Ok(())
+    }
+
+    /// 保存上一次名册请求的范围，离会或重新选角后恢复默认在线列表。
+    pub(crate) fn set_guild_roster_all(&self, all: bool) {
+        self.0.lock().unwrap().guild_roster_all = all;
+    }
+
+    /// 通知名册变化时按各连接自己的范围选择分页。
+    pub(crate) fn guild_roster_all(&self) -> bool {
+        self.0.lock().unwrap().guild_roster_all
     }
 
     /// 等待本公会的前一条命令时，前一批公告可能刚到达。将它们放在本次直接回复之前，
@@ -113,6 +189,9 @@ impl Outbox {
         }
         if let Some(at) = pending.settlement {
             out.schedule_settlement(at);
+        }
+        if let Some(at) = pending.war_deadline {
+            out.schedule_war(at);
         }
         if let Some(at) = pending.pvp_deadline {
             out.schedule_pvp(at);
@@ -162,6 +241,18 @@ impl Outbox {
             .ok()?
             .settlement
             .take_if(|at| Instant::now() >= *at)
+    }
+
+    /// 战场各席共享同一阶段截止时刻，保留原有决斗场和地下城时钟。
+    pub(super) fn schedule_war(&self, deadline: Instant) {
+        if let Ok(mut pending) = self.0.lock() {
+            pending.war_deadline = Some(deadline);
+        }
+    }
+
+    /// 先释放收件箱锁，再让频道按房号、席位和阶段期限二次核验。
+    pub(super) fn due_war(&self) -> Option<Instant> {
+        self.0.lock().ok()?.war_deadline.take_if(|at| Instant::now() >= *at)
     }
 
     /// 战斗阶段登记本人复活，结算阶段由房间的所有成员登记同一回房期限。
@@ -233,6 +324,11 @@ impl Outbox {
     }
     /// 只在内存里排队。可靠通知无法保留时交由接收线程终止会话，不能静默丢掉离场。
     pub(crate) fn enqueue(&self, frame: Arc<Frame>, area_scoped: bool) -> bool {
+        self.enqueue_with_refresh(frame, area_scoped, false)
+    }
+
+    /// 同一把锁内发布 76 和刷新标志，避免对端先刷新余额、再收到本批提示。
+    fn enqueue_with_refresh(&self, frame: Arc<Frame>, area_scoped: bool, refresh: bool) -> bool {
         let Ok(mut pending) = self.0.lock() else {
             return false;
         };
@@ -242,6 +338,7 @@ impl Outbox {
             .then(|| pending.wake.upgrade())
             .flatten();
         let ok = Self::push(&mut pending, frame, area_scoped);
+        pending.mentor_reward |= ok && refresh;
         drop(pending);
         if ok && let Some(wake) = wake {
             let _ = wake.notify();
@@ -397,6 +494,29 @@ pub fn user_state(actor_id: u16) -> Frame {
 }
 
 impl TownPresence {
+    /// 258 返回战区时只为本人补发新场景的可见角色。仍在原街道的同行者不重复进出。
+    pub(super) fn refresh_assault_area(&self, parties: &crate::party::PartyRegistry, actor: u16) -> Result<()> {
+        let Some(current) = self.members.get(&actor).filter(|m|m.state.town == 7) else {
+            return Ok(());
+        };
+        let mut rows = Vec::new();
+        if let Some(hp) = parties.assault_hp_notice(actor)? {
+            current.outbox.queue_area(&hp);
+        }
+        for peer in self.peers(current.channel, &current.state, current.scope) {
+            rows.push(&peer.state);
+            current.outbox.queue_area(&peer.identity);
+            current.outbox.queue_area(&parties.street_state(peer.state.actor_id));
+            if let Some(hp) = parties.assault_hp_notice(peer.state.actor_id)? {
+                current.outbox.queue_area(&hp);
+            }
+        }
+        current.outbox.queue_area(&notification(
+            town::AREA_USERS, town::area_users_body(&current.state, &rows)?,
+        ));
+        Ok(())
+    }
+
     /// 只有仍在公开区域的角色会参加同区离开广播。
     pub fn contains(&self, actor_id: u16) -> bool {
         self.members.contains_key(&actor_id)
@@ -471,6 +591,7 @@ impl TownPresence {
     /// 新人先得同区资料与状态，再得本人 23 和全表 24。原有成员先收身份，再收通知 23。
     pub fn enter(
         &mut self,
+        parties: &crate::party::PartyRegistry,
         channel: u8,
         state: &AreaState,
         identity: &Frame,
@@ -483,15 +604,21 @@ impl TownPresence {
         let area = notification(town::USER_AREA, state.body());
         let mut rows = Vec::new();
         if !private {
-            let activity = user_state(state.actor_id);
+            let activity = parties.street_state(state.actor_id);
+            let arriving_hp = parties.assault_hp_notice(state.actor_id)?;
             for peer in self.peers(channel, state, scope) {
                 rows.push(&peer.state);
                 replies.push(peer.identity.clone());
-                replies.push(user_state(peer.state.actor_id));
+                replies.push(parties.street_state(peer.state.actor_id));
+                replies.extend(parties.assault_hp_notice(peer.state.actor_id)?);
                 peer.outbox.queue_area(identity);
                 peer.outbox.queue_area(&activity);
+                if let Some(hp) = &arriving_hp {
+                    peer.outbox.queue_area(hp);
+                }
                 peer.outbox.queue_area(&area);
             }
+            replies.extend(arriving_hp);
         }
         replies.push(area);
         replies.push(notification(

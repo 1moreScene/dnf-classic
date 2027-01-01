@@ -20,7 +20,7 @@ use crate::{
         basic::ActionTable,
         player::{EffectAnimation, PlayerEffects},
     },
-    passive_object::{ObjectDefinition, ObjectSpawn, ObjectWorld, StationaryCreation, moving},
+    passive_object::{ObjectDefinition, ObjectWorld, moving},
     skill::SkillModifierChain,
 };
 use anyhow::{Context, Result};
@@ -288,28 +288,19 @@ impl NenAura {
         else {
             return Ok(false);
         };
-        let id = world.stationary_with_binding(
-            ObjectSpawn {
-                definition: self.guard.clone(),
-                level: packet.parameter,
-                master,
-            },
-            packet.position.map(i32::from),
-            packet.direction.initial_right(),
+        crate::global::projectile::SendCreatePassiveObjectPacket(
+            world,
+            self.guard.clone(),
+            packet,
+            Vec::new(),
             r.resources.now_ms,
-            (!IsMyControlObject(r)).then_some((packet.identity[0], Some(packet.identity[1]))),
+            IsMyControlObject(r),
+            |o, _| {
+                o.install_nen_guard(s, m, self.quality)?;
+                o.team = r.pvp_group.map(i32::from);
+                Ok(())
+            },
         )?;
-        let o = world
-            .instances
-            .iter_mut()
-            .find(|o| o.id == id)
-            .context("missing NenGuard")?;
-        o.install_nen_guard(s, m, self.quality)?;
-        o.team = r.pvp_group.map(i32::from);
-        if IsMyControlObject(r) && packet.owner.is_some() {
-            o.stationary_creation =
-                Some(Box::new(StationaryCreation::Additional(packet, Vec::new())));
-        }
         self.pending = None;
         Ok(true)
     }

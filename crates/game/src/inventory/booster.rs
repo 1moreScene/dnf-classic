@@ -81,19 +81,12 @@ pub fn booster_info<'a>(
                 1 => continue, // 复活币写进度余额，不进入普通槽
                 _ if cargo_reward_capacity(id).is_some() => continue,
                 _ if catalog.1.premium.contract(id).is_some() => continue,
-                137 | 193 => {
-                    bail!("账号权益 {id}")
-                }
                 _ => {}
             }
             if choice.avatar.is_some() || catalog.0.get(&id).is_some_and(|v| v.avatar.is_some()) {
                 booster_avatar(catalog, archive, &group.tag, choice)?;
                 continue;
             }
-            ensure!(
-                !catalog.0.get(&id).is_some_and(|v| v.slot == 19),
-                "宠物实例 {id}"
-            );
             ensure!(
                 !catalog
                     .1

@@ -435,8 +435,8 @@ fn additive_empty_tiles_match_repaint() {
     let mut full = Canvas::new(224, 128).unwrap();
     let mut partial = Canvas::new(224, 128).unwrap();
     for (x, scale, alpha) in [
-        (110, 2., 255),
-        (110, 2., 120),
+        (102, 2., 255),
+        (102, 2., 120),
         (117, -2., 1),
         (60, 1.33, 2),
         (191, -1.25, 255),
@@ -465,11 +465,17 @@ fn additive_empty_tiles_match_repaint() {
             "x={x} scale={scale} alpha={alpha}"
         );
         if alpha == 120 && partial.retained.is_some() {
-            // 中间两列映射到全透明或纯黑的源区，亮边横跨的缓存块不能一并删掉。
-            let clear = [96, 0, 64, partial.height as i32];
+            // 透明白和不透明黑在第 122 列附近插值，交界所在的块也必须重画。
+            // 两侧完全落在透明区或纯黑区的块仍应剔除。
             for &tile in partial.damage_regions().unwrap() {
-                assert_eq!(intersection(tile, clear)[2], 0);
+                for left in [64, 128] {
+                    assert_eq!(
+                        intersection(tile, [left, 0, 32, partial.height as i32])[2],
+                        0
+                    );
+                }
             }
+            assert_ne!(partial.pixels[60 * partial.width + 122], 0x102030);
             assert!(partial.frame_damage[1] > 0);
         }
     }

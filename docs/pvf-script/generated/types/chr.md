@@ -20,7 +20,7 @@
 | [/category] | 2 | 1 | sample/charactersample.chr:59 | 词法识别；语义待验证 |
 | [/etc attack info] | 7 | 7 | character/gunner/gunner.chr:627 | 词法识别；语义待验证 |
 | [/etc motion] | 7 | 7 | character/gunner/gunner.chr:607 | 词法识别；语义待验证 |
-| [/ghost motion] | 6 | 6 | character/gunner/gunner.chr:543 | 词法识别；语义待验证 |
+| [/ghost motion] | 6 | 6 | character/gunner/gunner.chr:543 | 结束 [ghost motion] 的有序 ANI 列表。 |
 | [/skill] | 32 | 7 | character/gunner/gunner.chr:62 | 词法识别；语义待验证 |
 | [/upgrade weapon attack power rate] | 6 | 6 | character/gunner/gunner.chr:717 | 词法识别；语义待验证 |
 | [/weapon hit info] | 7 | 7 | character/gunner/gunner.chr:677 | 结束按武器位置排列的命中资料。 |
@@ -60,7 +60,7 @@
 | [fire resistance] | 6 | 1 | sample/charactersample.chr:16 | 词法识别；语义待验证 |
 | [freeze resistance] | 6 | 1 | sample/charactersample.chr:23 | 词法识别；语义待验证 |
 | [getitem motion] | 7 | 7 | character/gunner/gunner.chr:526 | 状态 13 的角色拾取主体 ANI，动作结束请求站立。 见[副本掉落](../../../resources/dungeon-loot.md)。 |
-| [ghost motion] | 6 | 6 | character/gunner/gunner.chr:540 | 词法识别；语义待验证 |
+| [ghost motion] | 6 | 6 | character/gunner/gunner.chr:540 | 907FB3 载入职业的城镇幽灵 ANI 列表。4B412D..4B41D2 使用首项作主体，后续依次挂为附层。参见[幽灵复活](../../power-ghost.md)。 |
 | [growtype 1] | 7 | 7 | character/gunner/gunner.chr:68 | 词法识别；语义待验证 |
 | [growtype 2] | 7 | 7 | character/gunner/gunner.chr:92 | 词法识别；语义待验证 |
 | [growtype 3] | 7 | 7 | character/gunner/gunner.chr:191 | 词法识别；语义待验证 |

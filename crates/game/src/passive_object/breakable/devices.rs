@@ -359,7 +359,7 @@ impl PassiveObject {
             && !self.dead
             && self.attack.is_some()
             && (self.independent || self.definition.index == 1014 || self.target_controlled_field()
-                || matches!(self.definition.index, 866 | 881..=883 | 1063 | 344)
+                || matches!(self.definition.index, 866 | 881..=883 | 1063)
                 // 51EF52 取当前动作的攻击框。MAP 上的附加 ACT 也可在换动作时启用攻击，
                 // 例如倒下的书柜从未声明 ON ATTACKSUCCESS，待机时由 ATTACKRECT OFF 关闭。
                 || (self.peer_id.is_some_and(|id| id[0] == dnf_protocol::peer::MAP_OBJECT_NETWORK)
@@ -382,6 +382,7 @@ impl PassiveObject {
                 // 只有无怪物攻击来源的机关地雷由房主在地图表判交。
                 || self.kind() == Some(Breakable::MinePressure) && self.inherited_attack.is_none()
                 || matches!(self.master, Some(Key::Passive(None, _)))
+                    && !self.monster_object_child()
                     && matches!(
                         self.definition.index,
                         48045
@@ -461,7 +462,6 @@ impl ObjectWorld {
         actor: &mut ObjectWorld,
     ) -> Result<()> {
         if actor.instances.iter().any(|o| o.local_identity() == p.identity) { return Ok(()); }
-        if actor.instances.iter_mut().any(|o|o.expect_falling_child(p)) {actor.collect_outputs();return Ok(());}
         let mut tripwire=false;
         for o in &mut self.instances {if o.expect_tripwire_child(p,o.last)? {tripwire=true;break;}}
         if tripwire {
@@ -473,29 +473,8 @@ impl ObjectWorld {
                 && o.remote
                 && o.peer_id == p.owner
                 && (matches!(o.definition.index, 1039 | 1043 | 1047)
-                    || matches!(
-                        o.kind(),
-                        Some(
-                            Breakable::StarfishEgg
-                                | Breakable::EventBarrier
-                                | Breakable::MinePressure
-                        )
-                    ))
+                    || matches!(o.kind(), Some(Breakable::StarfishEgg | Breakable::EventBarrier)))
         }) {
-            if o.kind() == Some(Breakable::MinePressure) {
-                let d = &o.definition.document.int_data;
-                if o.stage.device.active
-                    && !o.stage.mechanism.started
-                    && i32::from(p.index) == d[0]
-                    && p.parameter == d[1]
-                    && p.position.map(i32::from) == o.position()
-                    && p.direction == ObjectDirection::Neutral
-                {
-                    o.pressure_child();
-                    self.route_map_children(seat, actor);
-                }
-                return Ok(());
-            }
             if o.kind() == Some(Breakable::EventBarrier) {
                 let [x, y, z] = o.position();
                 if !o.stage.mechanism.started

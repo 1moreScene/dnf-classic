@@ -314,6 +314,59 @@ fn particle_scene_monster_batch() -> Result<()> {
     Ok(())
 }
 
+/// 食人花的混乱气体与冰奈斯的冰冻气体各有本地编号。降档只减少烟雾，不推迟 6B756D。
+#[test]
+fn monster_gas_particle_lifetime() -> Result<()> {
+    let (archive, mut scene, mut world) = fixture()?;
+    for (index, quality) in [(48021, 0), (48023, 2)] {
+        scene.set_effect_rate(quality);
+        let def = Arc::new(ObjectDefinition::load(&archive, index)?);
+        let owner = world.create_at_level(def, [300., 300., 0.], true, 0, 10)?;
+        let mut local = None;
+        for now in [0, 289, 290, 291, 4291] {
+            world.advance(now, [0; 3], false)?;
+            scene.advance_instances(&mut world, now)?;
+            scene.advance_monster_particles(&archive, &mut world, &mut local, now)?;
+            assert_eq!(local.is_some(), now < 290);
+            assert_eq!(world.instances.iter().any(|o| o.id == owner && !o.dead), now < 290);
+            assert_eq!(scene.particles.is_empty(), now == 4291);
+        }
+        assert!(world.instances.is_empty());
+        assert_eq!(world.outputs.iter().filter(|v| matches!(v.3, Command::StopSound)).count(), 1);
+        world.outputs.clear();
+    }
+    Ok(())
+}
+
+/// 4ADC33 只交付一批。用正频率的销毁粒子检查角色物件表和怪物物件表，移除来源后仍能显示。
+#[test]
+fn particle_scene_destroy_batch() -> Result<()> {
+    let (archive, mut scene, mut world) = fixture()?;
+    let def = Arc::new(ObjectDefinition::load(&archive, 8105)?);
+    for (monster, now) in [(false, 0), (true, 3000)] {
+        world.create(def.clone(), [300., 200., 0.], false, now)?;
+        world.instances[0].destroy()?;
+        world.instances[0].destroy()?;
+        world.advance(now, [0; 3], true)?;
+        assert!(world.instances.is_empty());
+        if monster {
+            let mut local = None;
+            scene.advance_monster_particles(&archive, &mut world, &mut local, now)?;
+            assert!(local.is_none());
+        } else {
+            scene.advance(&archive, &mut world, now)?;
+        }
+        assert_eq!(scene.generator_count(), 0);
+        assert_eq!(scene.particles.len(), 1);
+        assert_eq!(scene.particles[0].motion.spawn.position, [300., 200., 0.]);
+        for age in [999, 1000, 2000] {
+            scene.advance_instances(&mut world, now + age)?;
+            assert_eq!(scene.particles.len(), usize::from(age < 1000));
+        }
+    }
+    Ok(())
+}
+
 /// 两个共享 OBJ、ANI 和 PTL 的爆炸使用独立倍率。前一个对象先回收，后者的下标随之改变。
 #[test]
 fn particle_scene_flower_explosion() -> Result<()> {

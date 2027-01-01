@@ -84,6 +84,13 @@ impl Instance {
 impl Monster {
     /// 8334E0 仅在第二项切入零时替换自己施加的附加，+6E0 对该类是空函数。
     pub(in crate::dungeon::battle) fn zealot_condition(&mut self, columns: [i32; 2]) {
+        if columns[1] == 0 && native_rtti::keraha(self.info.monster_index) {
+            // 83A235、83A271 的第二列切入零。83A321 直接请求，随后固定重开 1E91 音组。
+            self.request_speech(24, Some(2), false);
+            self.chilling_sound(0x1e91);
+            self.native.keraha_loop = true;
+            return;
+        }
         if columns[1] != 0 || !matches!(self.info.monster_index, 50009 | 56414) {
             return;
         }
@@ -135,6 +142,9 @@ impl Monster {
 
     /// 834B48、83329B 在死亡和自身移除两条路径停止第 170 组。
     pub(in crate::dungeon::battle) fn stop_chilling(&mut self) {
+        if std::mem::take(&mut self.native.keraha_loop) {
+            self.native.sound_groups.push((0x1e91, None));
+        }
         if self.native.aura.as_ref().is_some_and(|a| a.sharedo.is_some()) {
             // 84F50F、84E7F6 在死亡和自身注销时停止同一音组。
             self.native.sound_groups.push((0xdbd, None));

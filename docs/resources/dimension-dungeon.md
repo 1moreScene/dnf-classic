@@ -23,14 +23,14 @@
 ## 入场条件
 
 - `Rules/Dungeon/DungeonAdmissionAndMonsters.cs:296…330` 读最低人数 0～4 和异界组号、次数。`Services/GameServices.cs:1081…1098` 遍历 DGN，0 组不计次，非零组只允许 1～3、上限 1～127，重复组必须同上限。[登记表解析](../../crates/pvf/src/town/dungeon.rs)与收集入场物品共用一次遍历。
-- `DungeonTicketPolicy.Load` 位于上述规则文件 491…506。配置包 `config/dungeon_tickets.ini` 的 `[DungeonTickets]` 下 `RequirePartySize=0`，读取缺省值也为 0。项目在 SQLite 文件或 MySQL 配置同目录读取这一项。默认允许单人，启用后检查非空席位数。原服另有调用方提供的 dataDir 备用目录，项目没有该目录参数。
+- `DungeonTicketPolicy.Load` 位于上述规则文件 491…506。配置包 `config/dungeon_tickets.ini` 的 `[DungeonTickets]` 下 `RequirePartySize=0`，读取缺省值也为 0。项目在 MySQL 配置同目录读取这一项。默认允许单人，启用后检查非空席位数。原服另有调用方提供的 dataDir 备用目录，项目没有该目录参数。
 - `DungeonEntryHandler.cs:196…204、253…292、339…344` 中，次数不足先报队长，再按物理席位递增查队员。命令 16 拒绝正文 `00 AC seat`，席位从零起，不压缩空位。人数不足为 `00 AA`，任务未解锁为 `00 08`。次数错误优先于人数和疲劳。客户端 `4124A5` 对应字符串 27005，`412562` 读席位、经 `403CD0` 取名并使用 27007。
 - `Data/CharacterStore.Core.cs:422…423、541…546、833、989` 保存账号标志和按角色、组号唯一的 `character_entry_usage`。普通账号 `gm_enabled=0`，启用标志的账号免异界任务与次数，仍核验人数并扣疲劳。局域网和本机开发指令权限不参与判定。
-- `Rules/World/ExperienceAndFatigueRules.cs:786` 的游戏日换算和项目 [stamina::day](../../crates/server/src/stamina.rs)一致。北京时间每日 06:00 换日，前一天的次数在成功入场时归 1，日期回退不得覆盖未来记录。`Data/Character/CharacterStore.Records.cs:308…330` 计算剩余次数，`CharacterStore.DungeonState.cs:641…697` 的 ChargeDungeonEntryLocked 仅允许小于本组上限时递增。`DungeonEntryHandler.cs:887…976` 将全队扣费放在同一入场事务。项目[异界收费](../../crates/server/src/dungeon/dimension.rs)以条件更新兼容 SQLite 和 MySQL，失败回滚全队次数、门票与疲劳，提交后才发布通知 28、29。转房不再扣入场次数。退出仍按[原规则免虚弱](return-town.md)。
+- `Rules/World/ExperienceAndFatigueRules.cs:786` 的游戏日换算和项目 [stamina::day](../../crates/server/src/stamina.rs)一致。北京时间每日 06:00 换日，前一天的次数在成功入场时归 1，日期回退不得覆盖未来记录。`Data/Character/CharacterStore.Records.cs:308…330` 计算剩余次数，`CharacterStore.DungeonState.cs:641…697` 的 ChargeDungeonEntryLocked 仅允许小于本组上限时递增。`DungeonEntryHandler.cs:887…976` 将全队扣费放在同一入场事务。项目[异界收费](../../crates/server/src/dungeon/dimension.rs)在 MySQL 事务中执行条件更新，失败回滚全队次数、门票与疲劳，提交后才发布通知 28、29。转房不再扣入场次数。退出仍按[原规则免虚弱](return-town.md)。
 - `Rules/World/WorldAndPvpPackets.cs:599…604` 在角色资料中写入三项剩余次数及复仇计数。`Proto/Core/CitrisCompat.cs:958…964` 面向此客户端时裁掉这四字节，改写三个零。`424418…424434` 实际只读三个 u8。沿用现有角色资料长度，不将次数或新消息附加到角色资料。
 
 ## 存档与验证
 
-SQLite 启动时自动补列及表。MySQL 新库使用 [mysql.sql](../../crates/server/mysql.sql)，已有版本 3 由本地启动检查和 Ubuntu 安装器调用 [ensure_dimension_schema](../../tools/migrate_mysql.py)。补表前核对游戏账号和管理连接的实例 UUID、库名及版本，不修改已有权限标记。未运行启动检查或安装器的独立部署需先由管理员在对应库补齐此结构，游戏账号无建表权限。
+MySQL 新库使用 [mysql.sql](../../crates/server/mysql.sql)，已有版本 3 由本地启动检查和 Ubuntu 安装器调用 [ensure_dungeon_schema](../../tools/migrate_mysql.py)。补表前核对游戏账号和管理连接的实例 UUID、库名及版本，不修改已有权限标记。未运行启动检查或安装器的独立部署需先由管理员在对应库补齐此结构，游戏账号无建表权限。
 
-[临时频道测试](../../tests/test_dimension_dungeon.py)覆盖单人、组队、三张图、GM、任务、拒绝码及席号、首房与加载确认。设置 `DNF_TEST_UBUNTU_MYSQL=1` 另测独占 MySQL 8 实例的旧 SQLite 迁移、旧 MySQL 补表、次数更新与原标志保留。[Rust 测试](../../crates/server/src/dungeon/dimension.rs)覆盖四席、非首席队长、空席、跨日与日期倒退。这些测试只检查入场链和存档，没有覆盖三图全程怪物机制或跨设备实机联机。
+[临时频道测试](../../tests/test_dimension_dungeon.py)覆盖单人、组队、三张图、GM、任务、拒绝码及席号、首房与加载确认。另在隔离 MySQL 库验证已有角色库补表、次数更新与原标志保留。[Rust 测试](../../crates/server/src/dungeon/dimension.rs)覆盖四席、非首席队长、空席、跨日与日期倒退。这些测试只检查入场链和存档，没有覆盖三图全程怪物机制或跨设备实机联机。

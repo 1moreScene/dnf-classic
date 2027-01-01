@@ -542,8 +542,10 @@ class NpcSession(unittest.TestCase):
         events += open_shop + click(160, 380) + [esc] + snap('closed')
         events += open_shop + [dict(type='click', control='learn:page:3')] + click(160, 380)
         events += [dict(type='click', control='learn:skill:5')] + snap('confirm')
+        events += click(30, 235) + snap('blocked')
         events += [dict(type='click', control='learn:cancel')] + snap('cancel')
         events += [dict(type='click', control='learn:skill:5'), esc] + snap('cancel_all')
+        events += open_shop + click(30, 235) + [dict(type='click', control='npc:shop')] + snap('smith')
         states = self.ui(events, 'learning-buttons')[0]['checkpoints']
         self.assertIn('learn:mode', states['both']['control_names'])
         self.assertIn('learn:exit', states['both']['control_names'])
@@ -559,6 +561,10 @@ class NpcSession(unittest.TestCase):
         self.assertNotIn(states['closed']['ui']['cursor']['frame'], range(64, 68))
         self.assertFalse(states['closed']['game_ui']['options']['menu'])
         self.assertIn('learn:accept', states['confirm']['control_names'])
+        self.assertIn('learn:accept', states['blocked']['control_names'])
+        self.assertNotIn('npc:menu', states['blocked']['control_names'])
+        self.assertIn('shop:buy', states['smith']['control_names'])
+        self.assertNotIn('learn:mode', states['smith']['control_names'])
         self.assertNotIn(states['confirm']['ui']['cursor']['frame'], range(64, 68))
         self.assertNotIn(states['cancel']['ui']['cursor']['frame'], range(64, 68))
         self.assertIn('learn:mode', states['cancel']['control_names'])
@@ -1047,6 +1053,57 @@ class NpcSession(unittest.TestCase):
         self.assertNotIn('GOLD_DROP1', tags)
         self.assertNotIn('GOLD_DROP2', tags)
         self.assertEqual(self.state(), before)
+
+    def test_popup_menu_while_learning(self):
+        """按录像在赛丽亚房间点奥菲利亚，验证命令优先、技能栏卸载、物品栏复用和商店焦点。"""
+        self.student(60).close()
+
+        def snap(name):
+            """保留宽屏控件、两侧常驻槽、按键及技能状态。"""
+            return [dict(type='checkpoint', name=name)]
+
+        def residents(frame):
+            """按真实侧槽取活动窗口，排除已回收到池的旧代际。"""
+            manager = frame['game_ui']['manager']
+            return [manager['instances'][h['slot']]['kind']['Resident'] if h else None
+                    for h in manager['resident_sides']]
+
+        menu = click(43, 326)
+        # 录像里的物品店左侧图标。居中界面坐标在 854×480 画布上另有 INSET。
+        icon = click(59, 358)
+        events = ENTER + click(373, 202) + [
+            dict(type='click', control='npc:learn'), dict(type='click', control='skills:page:4')]
+        events += menu + snap('menu') + click(160, 380) + snap('outside')
+        events += menu + icon[:2] + snap('held') + [pointer(160, 380), icon[-1]] + snap('cancel')
+        events += icon[:2] + [dict(type='tick', milliseconds=50)] + icon[-1:] + snap('shop')
+        events += [dict(type='key', key='Escape'), dict(type='key', key='I')]
+        events += [pointer(440, 30), dict(type='mouse', down=True), pointer(460, 54),
+                   dict(type='mouse', down=False)] + snap('bag')
+        # 同一行的文字部分与学习栏重叠，再用已经移动过的物品栏打开一次。
+        events += menu + click(100, 358) + snap('reuse')
+        states = self.ui(events, 'npc-menu-over-learning')[0]['checkpoints']
+        for name in ('menu', 'held', 'cancel', 'outside'):
+            self.assertEqual(residents(states[name]), [4, 5], name)
+            self.assertEqual('npc:shop' in states[name]['control_names'], name != 'outside', name)
+            self.assertNotIn('learn:accept', states[name]['control_names'])
+        self.assertNotIn(states['outside']['ui']['cursor']['frame'], range(64, 68))
+        for name in ('shop', 'reuse'):
+            frame = states[name]
+            self.assertEqual(residents(frame), [7, 0], name)
+            manager = frame['game_ui']['manager']
+            self.assertEqual(manager['focus'], manager['resident_sides'][0])
+            self.assertEqual(manager['layers']['Resident'], manager['resident_sides'][::-1])
+            self.assertFalse({'npc:menu', 'learn:mode', 'skills:page:4', 'trade:accept'}
+                             & set(frame['control_names']))
+            self.assertIn('shop:buy', frame['control_names'])
+            self.assertEqual(sum(key.startswith('shop:item:') for key in frame['control_names']), 9)
+            self.assertEqual(frame['game_ui']['data']['skill_info']['sp'], 35)
+        bag = states['bag']['game_ui']['manager']
+        reuse = states['reuse']['game_ui']['manager']
+        handle = bag['resident_sides'][1]
+        self.assertEqual(handle, reuse['resident_sides'][1])
+        for manager in (bag, reuse):
+            self.assertEqual(manager['instances'][handle['slot']]['position'], [354, 64])
 
     def test_shop_ui(self):
         """鼠标切换购买和出售，先取消一笔，再通过两次确认买入并卖出。"""

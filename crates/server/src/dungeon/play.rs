@@ -1,5 +1,5 @@
 //! 地下城每次挑战一份世界记录。角色资料仍由所在连接持有，切图只更换当前房间。
-use super::rewards::{RewardRules, grant_item};
+use super::rewards::{ClearBonuses, ClearEvents, RewardRules, grant_item};
 use super::*;
 use crate::town_presence::notification;
 use dnf_game::dungeon::EntryPhase;
@@ -7,6 +7,7 @@ use dnf_protocol::{Reader, dungeon::*};
 use std::{collections::BTreeMap, time::Instant};
 
 mod discard;
+mod dummy;
 mod tower;
 mod tower_settlement;
 pub(crate) use tower_settlement::cleanup as clear_tower_items;
@@ -17,6 +18,7 @@ pub(super) mod room_random;
 #[cfg(all(debug_assertions, not(feature = "packaged")))]
 mod gm;
 mod revival;
+pub(crate) use revival::consume as consume_revival_coin;
 #[cfg(test)]
 #[path = "play/play_test.rs"]
 mod tests;
@@ -40,11 +42,16 @@ pub(crate) struct Combat {
     alive: BTreeMap<u16, MapMonster>,
     /// DungeonWorldState.RemoveNonBlockingActor。只保留本房已实现的可受击友方 MOB，和必杀表分开。
     nonblocking: std::collections::BTreeSet<u16>,
+    /// 86A638 在 CNColdHeart 保护失败后取消本次挑战的复活币资格。
+    cold_heart_destroyed: bool,
     /// 同房已结算的来源仍能在注销时触发其他对象的死亡。只记录实际收到并结算的行。
     retired: Vec<MapMonster>,
     /// DungeonWorldState 按房间保留当前仍未击杀的条件怪物，不能在相邻房间接收其死亡。
     dormant: BTreeMap<[u8; 2], BTreeMap<u16, MapMonster>>,
     bosses: BTreeMap<u16, bool>,
+    /// 同一次挑战的所有席位共用后续目标。假领主只参加死亡结算，不登记入 127。
+    dummy_route: std::collections::VecDeque<[u8; 2]>,
+    dummy_bosses: std::collections::BTreeSet<u16>,
     /// 命令 42 的被动物件只有模板号。按迷宫格及模板限制次数，折返不恢复已消耗的行。
     destroyed_objects: BTreeMap<([u8; 2], u16), usize>,
     boss_clear: Option<Instant>,
@@ -67,6 +74,7 @@ pub(crate) struct Combat {
     hunts: BTreeMap<[u8; 2], Vec<i32>>,
     pub(crate) started: Option<Instant>,
     clear: Option<(u32, usize)>,
+    clear_events: Option<ClearEvents>,
     /// SettlementHandler 在本次挑战结算成功后保存通知 34 的最后两个分数字节之和。
     pub(crate) quest_score: Option<u16>,
     elapsed: u32,
@@ -75,7 +83,7 @@ pub(crate) struct Combat {
     revival_deadline: Option<Instant>,
     /// 神圣祝福药水按使用者登记，换房保留，挑战结束随战斗实例释放。
     holy_blessings: BTreeMap<u16, Instant>,
-    dead: std::collections::BTreeSet<u16>,
+    pub(crate) dead: std::collections::BTreeSet<u16>,
     /// 每次挑战按使用者独立保存。换房、换格或其他成员使用同组道具不重置。
     recovery: BTreeMap<u16, (Instant, dnf_game::character::item_cool_time::StackableCoolTimes)>,
     /// 4EF0DC 的角色技能报告只用于校验 6E2E2F 的同物品第二次使用。
@@ -105,6 +113,11 @@ impl Default for CardSelection {
 }
 
 impl Combat {
+    /// 命令 32 的补币和 47 的道具使用都要求本人存活且没有开始回城等待。
+    pub(crate) fn can_use_item(&self, actor: u16) -> bool {
+        !self.dead.contains(&actor) && !self.return_at.contains_key(&actor)
+    }
+
     /// 419F8A 开始发牌，419FB4 启动四秒选择。最后一个应答和离队共用此检查。
     pub(crate) fn release_selection(&mut self, seats: [Option<u16>; 4]) -> Option<Frame> {
         let (opcode, body) = match &self.selection {
@@ -142,7 +155,7 @@ impl Combat {
         self.clear.is_some()
     }
 
-    /// AA3680 的提前结束条件覆盖全队两排，队长单独选完不能带走仍在选牌的队员。
+    /// AA3680 的提前结束条件覆盖全队可选行，队长单独选完不能带走仍在选牌的队员。
     pub(crate) fn finished_cards(&self, seats: [Option<u16>; 4]) -> bool {
         self.tower_result.finished() || self.cleared()
             && self.selection_deadline().is_some_and(|at| {
@@ -388,6 +401,14 @@ impl Combat {
             .filter(|m| maps.maps[&map].map.dungeon.hostile_row(m.list_index,m.is_apc()))
             .map(|m| (m.monster_unique_id, m.clone()))
             .collect();
+        // DungeonLoader.ParseMapEntities 与 DungeonAndTowerPackets 分开保存结算类型和通知 29 类型。
+        self.dummy_bosses.clear();
+        if maps.maps[&map].map.kind.as_deref() == Some("[dummy]") {
+            for m in self.alive.values_mut().filter(|m| m.monster_type == 3) {
+                self.dummy_bosses.insert(m.monster_unique_id);
+                m.monster_type = 1;
+            }
+        }
         self.bosses = self
             .alive
             .values()
@@ -511,12 +532,17 @@ impl Combat {
         let mut rng = rand::rng();
         // 仅在合法过门时暂存战斗状态。建图或扣费失败时，原房间的 UID、地面物品及计时保持不变。
         let mut next = self.clone();
+        let reload = layout.reload_boss(pos);
+        if reload {
+            next.discard_room(entry.loaded_room(pos).context("missing previous boss room")?);
+        }
         next.switch_cleared_room(room.start.position, pos);
-        let (map_random_seed, info) = if let Some(previous) = entry.loaded_room(pos) {
+        let (map_random_seed, info) = if !reload && let Some(previous) = entry.loaded_room(pos) {
             // DungeonWorldState.RoomSeed 在回访时仍取已发送的值，不再计划或追加活动怪。
             (previous.start.map_random_seed, MapInfo::Reuse)
         } else {
-            let map_index = if let Some(room) = self.quest_room.filter(|r| r.position == pos) {
+            let map_index = if pos != layout.info.boss_position
+                && let Some(room) = self.quest_room.filter(|r| r.position == pos) {
                 room.map
             } else {
                 *layout
@@ -530,7 +556,18 @@ impl Combat {
             let data = next.prepare_room(
                 pvf, entry, maps, map_index, seats.iter().flatten().count(), pos, db, seed,
             )?;
-            (seed, MapInfo::Create(data))
+            if reload {
+                next.creature_exp = false;
+                (seed, MapInfo::Recreate(data))
+            } else {
+                (seed, MapInfo::Create(data))
+            }
+        };
+        let reveal = if pos == layout.info.boss_position && layout.dummy_remaining() != 0 {
+            let uid = *next.dummy_bosses.first().context("missing dummy boss")?;
+            Some((uid, next.dummy_route.pop_front().context("missing dummy route")?))
+        } else {
+            None
         };
         // 地图 APC 使用频道分配的唯一编号，召唤 APC 过门时避开这些编号。
         // 550997 仅转交带随行标记且有存活角色来源的 APC。地图行在此处结束。
@@ -550,6 +587,9 @@ impl Combat {
         })
         .frame()?;
         entry.notify_with_map_commit(pvf, maps, &frame, commit)?;
+        if let Some((uid, target)) = reveal {
+            entry.reveal_boss(uid, target)?;
+        }
         next.stop_clock();
         *self = next;
         frames.push(frame);
@@ -594,6 +634,7 @@ impl Combat {
                 == entry.room().map(|r| r.start.position)
         }) {
             self.boss_clear = None;
+            self.revival_deadline = None;
             self.stop_clock();
             self.clear = Some((self.elapsed, members));
             frames.push(notification(DUNGEON_CLEAR, vec![]));
@@ -607,6 +648,7 @@ impl Combat {
         position: [u8; 2],
         actor: u16,
         store: &crate::db::Connection,
+        world: &crate::world::World,
         seats: [Option<(u16, i64)>; 4],
         updates: &mut Vec<(u16, Frame)>,
         party: Option<(&dnf_pvf::equipment::Catalog, [u8; 4])>,
@@ -638,6 +680,7 @@ impl Combat {
                 let Some((_, update)) = grant_item(&tx, id, rules, 0, share)? else {
                     return Ok(Err(0x15));
                 };
+                world.record_mentor_contribution(&tx, id, share, 0)?;
                 staged.push((recipient, update));
                 b.push(1);
                 b.extend(share.to_le_bytes());
@@ -762,14 +805,23 @@ impl Session {
         let (Some(row), Some(data), Ok(req)) = (
             &self.selected, &mut self.loading_data, UseStackable::parse(body)
         ) else { return Ok(denied) };
-        let Some((entry, combat)) = (if let Some(party) = store.parties.find(actor) {
-            store.parties.battle(party)
+        let war = store.parties.war_room(actor).is_some();
+        let (tower, combat) = if war {
+            let Some(combat) = store.parties.war_combat(actor) else { return Ok(denied) };
+            (None, combat)
         } else {
-            self.dungeon.as_mut().map(|i| (&mut i.entry, &mut i.combat))
-        }) else { return Ok(denied) };
-        if entry.phase() != EntryPhase::Ready || combat.dead.contains(&actor)
-            || combat.return_at.contains_key(&actor) || !store.leases.contains(&row.id)
-            || self.loading_mask != Some(data.inventory_value()? ^ req.check)
+            let Some((entry, combat)) = (if let Some(party) = store.parties.find(actor) {
+                store.parties.battle(party)
+            } else {
+                self.dungeon.as_mut().map(|i| (&mut i.entry, &mut i.combat))
+            }) else { return Ok(denied) };
+            if entry.phase() != EntryPhase::Ready { return Ok(denied) }
+            (entry.script().tower_consumables_only(), combat)
+        };
+        let mask = data.inventory_value()? ^ req.check;
+        if !combat.can_use_item(actor)
+            || !store.leases.contains(&row.id)
+            || !valid_inventory_mask(self.loading_mask, mask, war)
         {
             return Ok(denied);
         }
@@ -778,7 +830,9 @@ impl Session {
         let Some(stk) = store.equipment.1.stackables.get(&id) else { return Ok(denied) };
         let unix = crate::avatar::now()?;
         if item.additional == 0
-            || !stk.usable_in_room(id,row.character.level.into(),unix,entry.script().tower_consumables_only())
+            // 47D840 只允许普通地下城模块 3 消耗召唤 APC 的物品，战场模块为 6。
+            || war && stk.consumable.as_ref().and_then(|c| c.summon).is_some_and(|s| s.apc)
+            || !stk.usable_in_room(id,row.character.level.into(),unix,tower)
             || !dnf_game::inventory::destination(&store.equipment, &store.archive, id)?.accepts(0, req.slot)
         {
             return Ok(denied);
@@ -829,15 +883,13 @@ impl Session {
             return Ok(denied);
         }
         tx.commit()?;
+        self.loading_mask = Some(mask);
         data.inventory = inventory;
         times.confirm_use(id, stk.cool_time, now, repeat);
         if let Some(ms) = stk.consumable.as_ref().and_then(|c| c.holy_blessing_ms) {
             // 扣除事务已提交。只对使用者保留一次自动复活，18h 不授予频道资格。
             let until = accepted_at + std::time::Duration::from_millis(ms as u64);
-            combat.holy_blessings.insert(actor, until);
-            if let Some(outbox) = &self.outbox {
-                outbox.schedule_revival_timeout(until);
-            }
+            combat.schedule_holy_blessing(actor, until, self.outbox.as_ref());
         }
         if let Some(summon) = stk.consumable.as_ref().and_then(|v|v.summon).filter(|v|v.apc) {
             combat.item_apcs.entry(actor).or_default().push(summon);
@@ -1006,6 +1058,10 @@ impl Session {
         frame: &Frame,
         out: &mut Vec<Frame>,
     ) -> Result<Option<Vec<u8>>> {
+        // RevivalHandler 的 43 没有命令应答，加载中或已离场时只丢弃迟到的报告。
+        if frame.opcode == DIE_CHARACTER && !self.room_ready(store) {
+            return Ok(None);
+        }
         self.play_event(store, PlayEvent::Command(frame), out)
     }
 
@@ -1016,6 +1072,7 @@ impl Session {
         deadline: Instant,
     ) -> Result<()> {
         let mut store = shared.actor_store(self.channel,self.actor_id)?;
+        store.parties.sync_progress(self);
         let actor = self.actor_id;
         let party = store.parties.find(actor);
         let state = if let Some(p) = party {
@@ -1030,6 +1087,15 @@ impl Session {
         };
         if state.tower_result.deadline.is_some() {
             return self.tick_tower(&mut store,deadline);
+        }
+        // ServerSession.MainLoop 的团灭回城独立于翻牌，复活、换局或通关会使旧期限失效。
+        if state.revival_deadline == Some(deadline) && !state.cleared() && Instant::now() >= deadline {
+            if let Some(p) = party {
+                store.return_defeated_party(p)?;
+                store.parties.sync_progress(self);
+                return Ok(());
+            }
+            return self.giveup_game(&mut store);
         }
         if let Some(&at) = state.return_at.get(&actor) {
             if at == deadline {
@@ -1106,7 +1172,7 @@ impl Session {
             // 战斗对象与成长包先在本队快照中推进，数据库失败时还原地面掉落、死亡集合及加载值。
             let saved=session.clear_state(room)?.clone();
             let previous=(session.selected.clone(),session.loading_data.clone(),session.town_identity.clone());
-            let db=room.database.for_room()?;
+            let db=room.database.for_room();
             let result=(||->Result<()>{
                 let tx=db.unchecked_transaction()?;
                 session.clear_state(room)?.boss_clear=None;
@@ -1172,27 +1238,15 @@ impl Session {
         let members = seats.iter().flatten().count();
         let host = party.map_or(actor, |p| p.host());
         let is_host = host == actor;
-        let mut rates = [0_f32;4];
         let mut levels = [None; 4];
         let mut recipients = [None; 4];
         let mut jobs = [0;4];
-        let mut avatar = false;
         for (seat, id) in seats.iter().enumerate() {
             let Some(id) = id else { continue };
             let (member, _) = store.parties.participant(*id)?;
             levels[seat] = Some(member.character.level);
             jobs[seat]=member.character.job;
-            if opcode == SET_PLAY_RESULT && is_host {
-                rates[seat] = crate::timed_items::bonus(&store.database,&store.equipment,member.id,crate::avatar::now()?)?;
-            }
             recipients[seat] = Some((*id, member.id));
-            // SettlementHandler.HasAvatar 查询仍在队内的角色，使用穿戴读取器排除到期装扮。
-            if opcode == SET_PLAY_RESULT && is_host && !avatar {
-                avatar = store
-                    .inventory(&store.database, member, false)?
-                    .iter()
-                    .any(|(_, item, _)| item.slot <= 8 && item.id != 0);
-            }
         }
         let mut frames = vec![];
         let mut updates = vec![];
@@ -1232,7 +1286,7 @@ impl Session {
                 let alive = seats.iter().flatten().any(|id| !state.dead.contains(id));
                 let ok = entry.tower_floor().is_some() && alive && state.advance_tower_stage(request);
                 if ok && let Some(at)=state.tower_deadline(entry,seats,Instant::now()){
-                    store.parties.schedule_tower(seats,at);
+                    store.parties.schedule_dungeon_settlement(seats,at);
                 }
                 return Ok(Some(if ok { vec![1] } else { vec![0, 19] }));
             }
@@ -1245,7 +1299,7 @@ impl Session {
                 let commit = || -> Result<()> {
                     if fatigue {
                         ensure!(
-                            crate::stamina::charge(&store.database, &store.guild_rules, &recipients, false)?.is_none(),
+                            crate::stamina::charge(&store.database, &store.guild_rules, &store.world, &recipients, false)?.is_none(),
                             "换房疲劳扣除失败"
                         );
                     }
@@ -1271,38 +1325,34 @@ impl Session {
                 }
             }
             DIE_CHARACTER => {
-                reader.take(4)?;
-                reader.padding()?;
+                if reader.take(4).is_err() || reader.padding().is_err() {
+                    return Ok(None);
+                }
                 if state.clear.is_none() && state.dead.insert(actor) {
                     if let Some((_, times)) = state.recovery.get_mut(&actor) {
                         times.cancel_repeat();
                     }
-                    state.resolve_death(entry, seats, actor, Instant::now(), &mut frames);
-                    if let Some(at)=state.tower_deadline(entry,seats,Instant::now()){
-                        store.parties.schedule_tower(seats,at);
+                    if let Some(at) = state.resolve_death(entry, seats, actor, Instant::now(), &mut frames) {
+                        store.parties.schedule_dungeon_settlement(seats, at);
                     }
                 }
             }
             USE_COIN => {
-                let target = reader.u16()?;
-                reader.padding()?;
+                let Ok(target) = reader.u16() else { return Ok(None) };
+                if reader.padding().is_err() {
+                    return Ok(None);
+                }
                 if !state.allowed(entry, actor) {
                     return Ok(Some(vec![0, 22]));
                 }
-                if state.clear.is_some()
-                    || !state.dead.contains(&target)
-                    || !seats.contains(&Some(target))
-                    || state
-                        .revival_deadline
-                        .is_some_and(|deadline| Instant::now() >= deadline)
-                {
+                if !seats.contains(&Some(target)) || !state.revivable(target, Instant::now()) {
                     return Ok(Some(vec![0, 19]));
                 }
-                let Some(balance) = revival::consume(&store.database, row.id)? else {
+                let account = self.account.context("missing revival account")?;
+                let Some(balance) = revival::consume(&store.database, account, row.id)? else {
                     return Ok(Some(vec![0, 19]));
                 };
                 state.revive(actor, target);
-                state.tower_deadline(entry,seats,Instant::now());
                 let mut notice = target.to_le_bytes().to_vec();
                 notice.push(1);
                 frames.push(notification(CHANGE_CHARAC_LIVE, notice));
@@ -1331,6 +1381,13 @@ impl Session {
                 };
                 // CombatHandler.processMonsterDeath 只发无掉落、无勋章的 38，不进入奖励与清场路径。
                 if state.nonblocking.remove(&uid) {
+                    // 86A4F0 → 86A638 要求确实是保护目标，不能按非阻塞标记一概禁用复活。
+                    if let MapInfo::Create(data) | MapInfo::Recreate(data) = &room.start.info {
+                        state.cold_heart_destroyed |= data.monsters.iter().any(|m| {
+                            m.monster_unique_id == uid && !m.is_apc()
+                                && dnf_game::dungeon::battle::cold_heart(m.monster_index)
+                        });
+                    }
                     state.masters.remove(&uid);
                     let died = MonsterDied {uid, drops: Vec::new(), marks: u8::MAX, boss: None};
                     frames.push(notification(MONSTER_DIED, died.body()?));
@@ -1399,7 +1456,7 @@ impl Session {
                                 enemy_type:if monster.is_apc(){2}else{1},
                             }),
                             exp,
-                            guild_base: exp,
+                            bonus_base: exp,
                             bonus: rules.party_bonus(exp, members)?,
                             ..Default::default()
                         });
@@ -1413,12 +1470,20 @@ impl Session {
                     uid,
                     drops,
                     marks: if kind > 0 { marks } else { 255 },
-                    boss: None,
+                    boss: if state.dummy_bosses.contains(&uid) {
+                        Some(entry.layout().context("missing dummy route")?.info.boss_position)
+                    } else {
+                        None
+                    },
                 };
                 frames.push(notification(MONSTER_DIED, died.body()?));
+                // CombatHandler 在精英死亡后同步全队印记。抽取未增加时也会发出。
+                if kind == 1 {
+                    frames.push(notification(CITRIS_NOTIFICATION_50, vec![marks]));
+                }
                 death = Some((died, marks));
             }
-            BOSS_CHECK => {
+            BOSS_CHECK => 'check: {
                 let uid = match event {
                     #[cfg(all(debug_assertions, not(feature = "packaged")))]
                     PlayEvent::GmBoss(uid) => uid,
@@ -1427,6 +1492,11 @@ impl Session {
                         let uid = reader.u16()?;
                         let skill = reader.u32()?;
                         reader.padding()?;
+                        if state.dummy_bosses.contains(&uid) {
+                            // PartyRun.sendDungeonPacket 与正常 127 使用相同的队伍保序队列。
+                            frames.push(notification(BOSS_CHECK, vec![0, 21]));
+                            break 'check;
+                        }
                         let Some(mask) = self.loading_mask else {
                             return Ok(None);
                         };
@@ -1454,7 +1524,7 @@ impl Session {
                 state.finish(entry, &mut frames, members);
                 if last
                     && state.clear.is_none()
-                    && entry.script().normal_entry()
+                    && (entry.script().normal_entry() || entry.script().power_entry())
                     && entry.layout().is_some_and(|l| l.info.boss_position == pos)
                 {
                     let deadline = Instant::now() + std::time::Duration::from_millis(1000);
@@ -1477,6 +1547,7 @@ impl Session {
                         pos,
                         actor,
                         &store.database,
+                        &store.world,
                         recipients,
                         &mut pickups,
                         party.map(|_| (store.equipment.as_ref(), jobs)),
@@ -1510,6 +1581,20 @@ impl Session {
                 let script = &store.channels.script;
                 let channel = script.channel(crate::SERVER_GROUP, self.channel)?;
                 let percent = script.clear_rate(channel, index);
+                let now = crate::avatar::now()?;
+                let events = match state.clear_events {
+                    Some(locked) => locked,
+                    None if count > 1 => return Ok(None),
+                    None => ClearEvents::read(&store.database, [Some(jobs[0]), None, None, None], now)?,
+                };
+                let bonuses = ClearBonuses::for_members(
+                    &store.database,
+                    &store.equipment,
+                    recipients,
+                    rules,
+                    events,
+                    now,
+                )?;
                 let mut free: [Vec<(u32, u32)>; 4] = Default::default();
                 let mut settlements = Vec::new();
                 for (seat, (id, level)) in seats.into_iter().zip(levels).enumerate() {
@@ -1518,24 +1603,22 @@ impl Session {
                     };
                     let mut prize =
                         rules.settle(entry, level, count, score, elapsed, state.kills)?;
-                    prize.apply_bonuses(level, percent, avatar, members);
-                    if level < dnf_game::character::experience::CHARACTER_LEVEL_LIMIT {
-                        prize.reward.item = (f64::from(prize.reward.base)*f64::from(rates[seat])) as u32;
-                    }
+                    prize.apply_bonuses(percent, bonuses[seat])?;
                     let rolled=rules.clear_cards(pvf,entry,&prize,&mut rand::rng())?;
                     free[seat].clone_from(&rolled.rows[0]);
                     cards.insert(id,rolled);
                     let eligible=entry.script().risk_dungeon.unwrap_or_default()!=0
                         || super::rewards::penalty(level,entry.script().basis_level.context("missing level")?.try_into()?)>=1.;
-                    settlements.push((id, prize, eligible));
+                    settlements.push((id, level, prize, eligible));
                 }
-                for (id, mut prize, eligible) in settlements {
+                for (id, level, mut prize, eligible) in settlements {
                     prize.reward.free.clone_from(&free);
+                    let (exp, bonus_base) = prize.experience_award(level)?;
                     grants.push(Grant {
                         actor: id,
                         tower_points: 0,
-                        guild_base: prize.reward.base,
-                        exp: prize.reward.total()?,
+                        bonus_base,
+                        exp,
                         bonus: 0,
                         grow: false,
                         clear: Some((index, prize.unlocked)),
@@ -1554,7 +1637,7 @@ impl Session {
                         )),
                         guild_eligible: eligible,
                         result: Some(prize.result),
-                        reward: Some(prize.reward.body()?),
+                        reward: Some(prize.reward),
                     });
                 }
             }
@@ -1603,12 +1686,12 @@ impl Session {
                         .values()
                         .any(|p| p.selected[kind].is_some_and(|(_, c)| c == card))
                     && let Some(frames) =
-                        prize.claim(&store.database, row.id, state.rules.as_ref().unwrap(), kind)?
+                        prize.claim(&store.database, &store.world, row.id, state.rules.as_ref().unwrap(), kind)?
                 {
                     updates.extend(frames);
                     state.cards.get_mut(&actor).unwrap().selected[kind] =
                         Some((party.and_then(|p| p.seat(actor)).unwrap_or(0), card));
-                    if state.cards[&actor].selected.iter().all(Option::is_some) {
+                    if state.cards[&actor].finished() {
                         let next =
                             Instant::now().min(deadline) + std::time::Duration::from_secs(60);
                         state.return_at.insert(actor, next);
@@ -1681,6 +1764,7 @@ impl Session {
                     .remove(&died.uid)
                     .context("missing live monster")?;
                 state.retired.push(monster.clone());
+                state.dummy_bosses.remove(&died.uid);
                 if monster.prefix != 0
                     && let Some(plan) = &mut state.hell
                 {
@@ -1703,7 +1787,14 @@ impl Session {
             }
             state.cards.append(&mut cards);
         }
-        // 两种领主通知顺序和超时补杀都经过 finish。只对本次新产生的通关通知累计一次。
+        // 两种领主通知顺序、破坏目标与超时补杀都经过 finish。组队活动按通关时的职业锁定。
+        if let Some(p) = party && frames.iter().any(|f| f.opcode == DUNGEON_CLEAR)
+            && let Some((_, state)) = store.parties.battle(p)
+        {
+            let active = std::array::from_fn(|seat| seats[seat].map(|_| jobs[seat]));
+            state.clear_events = Some(ClearEvents::read(&store.database, active, crate::avatar::now()?)?);
+        }
+        // 只对本次新产生的通关通知累计一次。
         if let Some(p)=party && members>=2 && frames.iter().any(|f|f.opcode==DUNGEON_CLEAR)
             && let Some((entry,state))=store.parties.battle(p)
             && state.hell.is_none() && entry.script().uses_fatigue() {
@@ -1752,8 +1843,9 @@ impl Session {
         }
         let mut guild_updates = std::collections::BTreeMap::new();
         for (id, stored, data, private) in paid {
-            // 同会席位只广播一次，最后结算的成员已持有最终进度。
+            // syncGuild 的被动推送只在公会经验首次达到当前等级升级门槛时触发。
             if private.iter().any(|frame| frame.opcode == dnf_protocol::guild::GUILD_INFO)
+                && data.guild.as_ref().is_some_and(|g| store.guild_rules.upgrade_ready(g.level, g.experience))
                 && let Some((guild, _)) = crate::guild::membership(&store.database, stored.id)?
             {
                 guild_updates.insert(guild, stored.id);
@@ -1795,14 +1887,14 @@ struct Grant {
     tower_points: u32,
     grow: bool,
     quest:Option<dnf_pvf::quest::QuestEvent>,
-    guild_base: u32,
+    bonus_base: u32,
     guild_eligible: bool,
     actor: u16,
     exp: u32,
     bonus: u32,
     clear: Option<(u16, u8)>,
     result: Option<Vec<u8>>,
-    reward: Option<Vec<u8>>,
+    reward: Option<ClearReward>,
 }
 
 type Paid = (u16, crate::Stored, PlayerData, Vec<Frame>);
@@ -1820,11 +1912,19 @@ impl Store {
     /// 普通击杀和清场共用逐怪结算，后续怪物按上一次已暂存的等级与任务进度计算。
     fn stage_grants(&self,tx:&crate::db::Transaction<'_>,grants:Vec<Grant>)->Result<Vec<Paid>>{
         let mut paid=Vec::new();
+        // 同一公会的多个席位可能一起入账。先累计完本队的贡献，再给有增量的本人发最终值。
+        let mut guild_changed = std::collections::BTreeSet::new();
+        for grant in grants.iter().filter(|g| g.clear.is_some()) {
+            let (row, _) = self.parties.participant(grant.actor)?;
+            if crate::guild::settle(tx, &self.guild_rules, row.id, grant.guild_eligible)? {
+                guild_changed.insert(row.id);
+            }
+        }
         for grant in grants {
             let id = grant.actor;
             let (row, data) = self.parties.participant(id)?;
             let (mut row, mut data) = (row.clone(), data.clone());
-            let bonus = self.guild_rates.bonus(&tx, row.id, row.character.job, grant.guild_base)?;
+            let bonus = self.guild_rates.bonus(&tx, row.id, row.character.job, grant.bonus_base)?;
             let exp = grant.exp.checked_add(bonus).context("guild skill experience overflow")?;
             let mut packets=Vec::new();
             if grant.tower_points > 0 {
@@ -1840,10 +1940,24 @@ impl Store {
             if let Some(event)=grant.quest{
                 self.advance_quests(&tx,&row,event,&mut packets)?;
             }
-            if exp>0||grant.clear.is_some(){
-                packets.extend(self.stage_experience(&tx, &mut row, id, exp, grant.bonus, grant.clear)?.1);
+            let mut reward = grant.reward;
+            if exp > 0 || grant.clear.is_some() {
+                // AwardExperience 只按公会技能之前的基础经验取整。击杀写 37，通关写 35。
+                let mentor = if exp > 0 {
+                    self.mentor_bonus(tx, row.id, grant.bonus_base, grant.clear.is_some())?
+                } else {
+                    0
+                };
+                let exp = exp.checked_add(mentor).context("mentor experience overflow")?;
+                let details = if let Some(prize) = &mut reward {
+                    prize.mentor = mentor;
+                    [0; 2]
+                } else {
+                    [grant.bonus, mentor]
+                };
+                packets.extend(self.stage_experience(tx, &mut row, id, exp, details, grant.clear)?.1);
             }
-            if grant.grow && self.grow_creature(&tx, row.id)? {
+            if grant.grow && self.grow_creature(&tx, row.id, &mut packets)? {
                 packets.extend(self.worn_frames(&tx, &row, id)?);
                 packets.push(crate::quest::available(
                     self,
@@ -1852,8 +1966,8 @@ impl Store {
                     row.character.level,
                 )?);
             }
-            if grant.clear.is_some() {
-                packets.extend(crate::guild::settle(&tx,&self.guild_rules,row.id,grant.guild_eligible)?);
+            if grant.clear.is_some() && guild_changed.contains(&row.id) {
+                packets.extend(crate::guild::notice(tx, row.id)?);
             }
             for frame in &packets {
                 data.receive(frame.opcode, &frame.body)?;
@@ -1862,8 +1976,8 @@ impl Store {
             if let Some(body) = grant.result {
                 packets.insert(0, notification(PLAY_RESULT, body));
             }
-            if let Some(body) = grant.reward {
-                packets.push(notification(CLEAR_REWARD, body));
+            if let Some(prize) = reward {
+                packets.push(notification(CLEAR_REWARD, prize.body()?));
             }
             paid.push((id, row, data, packets));
         }

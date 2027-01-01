@@ -16,6 +16,8 @@ use anyhow::{Result, ensure};
 use dnf_protocol::player::PlayerData;
 use serde::Serialize;
 
+mod power;
+
 /// 9A1A90 的他人窗口只保留查询时的属性和穿戴，不能成为第二个可操作的角色。
 #[derive(Clone, Debug)]
 pub(super) struct CNRDAnotherUserPopUpWindow {
@@ -40,19 +42,18 @@ impl super::GameUi {
         &mut self,
         assets: &mut Assets,
         character: &dnf_protocol::Character,
-        mut profile: dnf_protocol::player::PublicProfile,
+        profile: dnf_protocol::player::PublicProfile,
         info: dnf_protocol::player::CharacterInspection,
     ) -> Result<()> {
         let actor = info.details.actor_id;
-        let active = crate::active_character::ActiveCharacter::from_assets(
-            assets, character, &info.details, false, 0,
+        let active = crate::active_character::ActiveCharacter::from_assets_with_creature(
+            assets, character, &info.details, false, 0, profile.creature_alive,
         )?;
         let data = PlayerData {
             actor_id: Some(actor),
             details: vec![info.details],
             ..Default::default()
         };
-        profile.cof = info.cof;
         let mut character = character.clone();
         character.pvp_grade = info.grade.try_into()?;
         let other = CNRDAnotherUserPopUpWindow {
@@ -81,15 +82,19 @@ impl super::GameUi {
         details: &dnf_protocol::player::CharacterDetails,
     ) -> Result<bool> {
         let Some(other) = &mut self.another else { return Ok(false) };
+        let alive = assets.title_overrides.creature_alive(details);
         if Some(details.actor_id) != other.data.actor_id
-            || other.data.local_details().is_some_and(|old| old.same_equipment(details))
+            || (alive == other.panel.profile.creature_alive
+                && other.data.local_details().is_some_and(|old| old.same_equipment(details)
+                    && old.guild_skill_levels() == details.guild_skill_levels()))
         {
             return Ok(false);
         }
         crate::characters::apply_equipment(&mut other.character, details)?;
-        let active = crate::active_character::ActiveCharacter::from_assets(
-            assets, &other.character, details, false, 0,
+        let active = crate::active_character::ActiveCharacter::from_assets_with_creature(
+            assets, &other.character, details, false, 0, alive,
         )?;
+        other.panel.profile.creature_alive = alive;
         other.data.details = vec![details.clone()];
         other.attributes = active.player.runtime.attributes;
         other.hp = active.player.runtime.hp;
@@ -190,6 +195,8 @@ pub struct CNRDNewMyInfoPopUpWindow {
     pub(crate) profile: dnf_protocol::player::PublicProfile,
     #[serde(skip)]
     record: [u32; 2],
+    #[serde(skip)]
+    pub(crate) power_open: bool,
     pub page: usize,
     pub attribute_scroll: usize,
     pub favor_scroll: usize,
@@ -210,20 +217,15 @@ impl CNRDNewMyInfoPopUpWindow {
             |c| (c.expert_job, c.expert_experience),
         );
         let expert = super::expert::expert_title(assets, job, exp)?;
-        let cof = format!("{:.2}%", self.profile.cof as f32 * 0.0001);
-        let cof_label = assets.strings.getStr(42022)?.to_owned();
         let blacklist_label = assets.strings.getStr(42023)?.to_owned();
         // 中文词条宽于原坐标间距时把数字右移，保留一个字体空格。
         let gap = font.width(" ")?;
-        let cof_x = 45.max(4 + font.width(&cof_label)? + gap);
         let blacklist_x = 182.max(147 + font.width(&blacklist_label)? + gap);
         for (key, left, top, value) in [
             ("expert-label", 4, 285, assets.strings.getStr(42020)?.to_owned()),
             ("duel-label", 4, 303, assets.strings.getStr(42021)?.to_owned()),
-            ("cof-label", 4, 321, cof_label),
             ("blacklist-label", 147, 321, blacklist_label),
             ("expert", 45, 285, expert),
-            ("cof", cof_x, 321, cof),
             ("blacklist", blacklist_x, 321, self.profile.blacklist_points.to_string()),
         ] {
             layout::text(scene, assets, font, &format!("{prefix}:{key}"), &value,
@@ -508,10 +510,13 @@ impl CNRDNewMyInfoPopUpWindow {
             worn_slots(scene, assets, font, frame.first, [x, y], data, prefix, "avatar", 0..9)?;
             // A0C280 先取宠物本体，存在时才由 A0AE80 绘制本体和三件宠物装备。
             if item_info::worn(data, 19).is_some() {
+                super::creature_inventory::panel(scene, assets, font, data, prefix, window)?;
                 worn_slots(scene, assets, font, frame.first, [x, y], data, prefix, "creature", 19..23)?;
             }
         } else if self.page == 2 {
             self.favor_list(scene, assets, font, window.position, data)?;
+        } else if self.page == 3 && !other {
+            power::draw(scene, assets, font, window.position, data)?;
         }
         frame.finish(scene, window.handle.generation, focused)?;
         Ok(())

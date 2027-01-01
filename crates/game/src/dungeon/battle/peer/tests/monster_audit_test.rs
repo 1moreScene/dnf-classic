@@ -57,6 +57,28 @@ fn simulate_room(
     probe: Option<(u32, i32, i32)>,
     reactions: bool,
 ) -> Result<Value> {
+    sample_room(pvf, room, battle, player, forced, probe, reactions, None)
+}
+
+/// 对照原地图上固定站位、贴地判交与高空判交。只调整测试目标，不改动 OBJ 运动和攻击框。
+#[derive(Clone, Copy, PartialEq)]
+enum Placement {
+    Ground,
+    Air,
+    Fixed,
+}
+
+/// 以独立战斗实例推进指定动作。逐槽复查保留 ACT 自身的连招，关闭无关的下一轮周期选招。
+fn sample_room(
+    pvf: &Archive,
+    room: &Room,
+    battle: &mut Battle,
+    player: &mut PlayerCharacter,
+    forced: Option<(usize, bool)>,
+    probe: Option<(u32, i32, i32)>,
+    reactions: bool,
+    placement: Option<Placement>,
+) -> Result<Value> {
     battle.install_control(11, None, 0);
     let origin = battle.monsters.first().map_or_else(
         || battle.apcs[0].player.runtime.position(),
@@ -76,6 +98,16 @@ fn simulate_room(
     // 完整房间回放还要执行 15 的子对象链，粒子推进本身只消费 PARTICLE。
     let mut room_effects = std::env::var_os("MONSTER_ROOM_REPLAY")
         .map(|_| crate::particle_scene::ParticleScene::default());
+    let mut lifetime = std::env::var_os("MONSTER_OBJECT_AUDIT").map(|_| object_lifetime::Trace::default());
+    let contact_probe = lifetime.is_some() && reactions && forced.is_some();
+    // 逐槽复查另开新场次。原始取样沿用 20ms、地面目标和初次换招即停止的口径。
+    let recheck = placement.is_some();
+    if contact_probe {
+        battle.monsters[0].audit_object_hits = Some(Vec::new());
+    }
+    if recheck && probe.is_some() {
+        player.runtime.attributes.set_base("[stuck resistance]", -100_000)?;
+    }
     let mut graphics = 0;
     let mut boxes = false;
     let mut displacement = [0; 3];
@@ -117,12 +149,21 @@ fn simulate_room(
         (a.clip.duration_ms().max(0) as f32 * 100. / a.speed_percent.max(1.)).ceil() as i32
     });
     let end = 20000 + entrance + duration.min(120000);
-    for now in (start..=start+end).step_by(20) {
+    let step = if recheck && probe.is_some() { 10 } else { 20 };
+    for now in (start..=start+end).step_by(step) {
+        if contact_probe && exit.is_some_and(|end| if recheck {
+            now - end > 20000
+        } else {
+            now - end > 4000 || matches!(battle.monsters[0].state, State::Attack(i) if forced.is_some_and(|(prev, _)| i != prev))
+        })
+        {
+            break;
+        }
         elapsed = now;
         if reactions {
             player.update(now, &Default::default(), Some(&room.collision))?;
             // 依次测试高、中、低生命分支。直接调整生命不冒充 DAMAGE 或人工指定攻击。
-            if now > entrance && (now - entrance) % 5000 < 20
+            if !recheck && now > entrance && (now - entrance) % 5000 < 20
                 && let Some(&percent) = [100, 65, 40, 15].get(((now - entrance) / 5000) as usize)
                 && let Some(m) = battle.monsters.first_mut()
                 && m.hp > 0
@@ -139,11 +180,14 @@ fn simulate_room(
         );
         let position = if let Some((_, distance, dy)) = probe {
             let m = &battle.monsters[0];
-            let [x, y, _] = m.position();
+            let [x, y, _] = if placement == Some(Placement::Fixed) { origin } else { m.position() };
             let max_x=room.collision.columns() as i32*16-1;
             let max_y=room.collision.rows() as i32*12-1;
-            let point=[x + if m.right { distance } else { -distance }, y+dy, 0];
-            if bounded {
+            let right = if placement == Some(Placement::Fixed) {
+                forced.is_some_and(|(_, right)| right)
+            } else { m.right };
+            let point=[x + if right { distance } else { -distance }, y+dy, 0];
+            if bounded || recheck {
                 [point[0].clamp(0,max_x),point[1].clamp(0,max_y),0]
             } else {point}
         } else {
@@ -154,6 +198,33 @@ fn simulate_room(
                 0,
             ]
         };
+        // 受击复测将目标放在当前未命中过的攻击物件下方。落空组保持固定站位。
+        let position = if contact_probe {
+            let m = &mut battle.monsters[0];
+            m.next_attack = i32::MAX;
+            if recheck {
+                m.next_think = i32::MAX;
+            }
+            m.objects.instances.iter()
+                .filter(|_| placement != Some(Placement::Fixed))
+                .find(|o| !o.dead && o.attack_enabled && o.attack.is_some()
+                    && o.history.objects.is_empty() && !o.attack_box_slice().is_empty())
+                .map(|o| {
+                    if recheck && probe.is_some() {
+                        let [x, y, z] = crate::collision::CollisionBox::from_bounds(o.attack_box_slice()[0])
+                            .in_world(o.position(), o.motion.right).center();
+                        let height = if placement == Some(Placement::Air) {
+                            (z - player.runtime.height / 2).max(0)
+                        } else { 0 };
+                        [x, y, height]
+                    } else {
+                        [o.position()[0], o.position()[1], 0]
+                    }
+                })
+                .filter(|p| (0..room.collision.columns() as i32 * 16).contains(&p[0])
+                    && (0..room.collision.rows() as i32 * 12).contains(&p[1]))
+                .unwrap_or(position)
+        } else { position };
         for (axis, n) in player.runtime.physics.axes.iter_mut().zip(position) {
             axis.position = n as f32;
         }
@@ -162,7 +233,8 @@ fn simulate_room(
         player
             .objects
             .install_scene([0x111, 11], false, Arc::from([candidate]));
-        if exit.is_none() {
+        if exit.is_none() || contact_probe {
+            // 受击复测保留正式判交入口，落空组退招后只推进既有物件。
             battle
                 .update(player, &room.collision, now, &[])
                 .with_context(|| format!("更新 {now}ms"))?;
@@ -187,6 +259,12 @@ fn simulate_room(
                 winds: &mut battle.winds,
             };
             m.advance_projectiles(player, &mut party, &room.collision, now)?;
+            if lifetime.is_some() && !m.objects.instances.is_empty() {
+                // 8214 在同一行为里先 APPEND HIT 后 DESTROY。关闭角色受击也必须消费完本帧请求。
+                m.native_character_contacts(
+                    player, &mut party, &mut battle.apcs, &battle.rules, &mut battle.effects, now,
+                )?;
+            }
         }
         if let Some(scene) = &mut room_effects {
             battle.resolve_monster_summons(pvf, &room.collision, player, scene, now)?;
@@ -227,6 +305,9 @@ fn simulate_room(
                 &mut m.object_particles,
                 now,
             )?;
+            if let Some(trace) = &mut lifetime {
+                trace.observe(m, now);
+            }
             graphics = graphics.max(player.particles.particles.len());
             for obj in &m.objects.instances {
                 if obj.definition.is_pooled() {
@@ -262,19 +343,23 @@ fn simulate_room(
             exit.get_or_insert(now);
         }
         if exit.is_some()
+            && !(recheck && matches!(battle.monsters[0].state, State::Attack(_) | State::Custom(_)))
             && battle.monster_circles().is_empty()
             && battle.monsters[0].objects.instances.is_empty()
         {
             break;
         }
     }
-    Ok(
-        json!({"exited":exit.is_some(),"states":states,
+    let mut report = json!({"exited":exit.is_some(),"states":states,
         "mapped":battle.monsters.first().map(|m|&m.audit_replaced_entries),
         "entries":battle.monsters.first().and_then(|m|m.audit_attack_entries.as_ref()),"delta":displacement,"ms":exit.unwrap_or(elapsed),"observed_ms":elapsed,"attack_boxes":boxes,
         "player_hp_loss":initial_hp.saturating_sub(player.runtime.hp.value),
-        "objects":objects.into_values().collect::<Vec<_>>(),"last_actions":last_actions.into_values().collect::<Vec<_>>(),"throw_slots":throw_slots,"emitted":battle.summons.emitted,"moving":moved,"graphics":graphics,"summoned":summoned.into_values().collect::<Vec<_>>(),"circles":circles.len()}),
-    )
+        "objects":objects.into_values().collect::<Vec<_>>(),"last_actions":last_actions.into_values().collect::<Vec<_>>(),"throw_slots":throw_slots,"emitted":battle.summons.emitted,"moving":moved,"graphics":graphics,"summoned":summoned.into_values().collect::<Vec<_>>(),"circles":circles.len()});
+    if let Some(trace) = lifetime {
+        report["lifetime"] = trace.report(elapsed);
+        report["hits"] = json!(battle.monsters.first().and_then(|m| m.audit_object_hits.as_ref()));
+    }
+    Ok(report)
 }
 
 /// 复用通知 29 的单行摆放、原图碰撞和对应档位的地下城参数，保留模板原始攻击序号。
@@ -519,6 +604,9 @@ fn monster_action_audit() -> Result<()> {
 #[test]
 fn monster_salvo_peer() -> Result<()> {
     for (map, row, level, slot, expected) in [
+        (1001, 0, 6, 0, vec![30047, 30048]),
+        (6416, 2, 53, 4, vec![30530]),
+        (6416, 2, 53, 5, vec![30531]),
         (2001, 2, 25, 0, vec![30022]),
         (2001, 3, 25, 0, vec![30022]),
         (2001, 4, 25, 1, vec![30009]),
@@ -534,6 +622,8 @@ fn monster_salvo_peer() -> Result<()> {
         (7007, 5, 47, 2, vec![343, 343, 343, 343, 343, 340]),
         (2805, 3, 17, 3, vec![30023, 30024]),
         (7007, 5, 47, 1, vec![340]),
+        (7011, 5, 48, 0, vec![30570]),
+        (7011, 5, 48, 1, vec![30571]),
         (5402, 6, 46, 3, vec![48012]),
         (5402, 6, 46, 5, vec![30402; 2]),
         (2005, 3, 25, 2, vec![30068; 4]),
@@ -642,7 +732,7 @@ fn monster_salvo_peer() -> Result<()> {
                         p.position[1] -= 100;
                         assert_eq!(peer.receive_impact(11, &p, now)?, Some(true));
                         assert_eq!(peer.receive_impact(11, &p, now)?, None);
-                    } else if matches!(p.index, 30304 | 30078 | 30024) {
+                    } else if matches!(p.index, 30304 | 30078 | 30024 | 30048) {
                         assert!(
                             peer.receive_followup(11, &p, now)?,
                             "child {} at {now}",
@@ -3640,3 +3730,15 @@ fn monster_slot_piper_rush() -> Result<()> {
 
 #[path = "monster_audit/remaining_test.rs"]
 mod remaining;
+
+#[path = "monster_audit/object_lifetime_test.rs"]
+mod object_lifetime;
+
+#[path = "monster_audit/hwaian_test.rs"]
+mod hwaian;
+
+#[path = "monster_audit/object_summon_test.rs"]
+mod object_summon;
+
+#[path = "monster_audit/object_impact_test.rs"]
+mod object_impact;

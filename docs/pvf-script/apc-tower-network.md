@@ -4,12 +4,31 @@
 
 ## 从选图到下一层
 
-* 登记的地下城为死亡之塔 11000 和迷妄之塔 11001。世界地图按 DGN 的 tower map 列表开放入口，普通迷宫与两塔共用选图和入场材料检查。门票 4183 由频道扣除。154、155、楼层生成表与 APC 随机选择见[原有地图证据](apc-modes.md)。频道在扣票前检查排名和发奖两张表。已有 MySQL 库的增量建表脚本为 [tower_upgrade.sql](../../crates/server/tower_upgrade.sql)，新库由 mysql.sql 创建。升级只在隔离测试库执行过。
+* 死亡之塔 11000 和迷妄之塔 11001 的 DGN 均声明 `[required item] 4183 1 1`。角色每次进塔消耗一张「死神的邀请函」。世界地图按 DGN 的 tower map 列表开放入口，普通迷宫与两塔共用选图和入场材料检查。154、155、楼层生成表与 APC 随机选择见[原有地图证据](apc-modes.md)。
+* 频道在扣票前检查 `tower_records` 和 `tower_reward_runs`。缺任一表时，命令 16 返回 `0x15`，客户端按词条 726 显示地下城不存在，未进入扣票事务。实际缺票返回 `0x11` 并携带席位，见[库存发放](../resources/inventory-grant.md)。旧库的启动检查和独立部署升级见 [MySQL 角色库](../resources/mysql.md)。
+* 客户端 `412452` 比较物品 4183，`412463` 取词条 6663，提示凌晨 6 点补充。数量依据参考服 `config/daily_items.etc` 中的 `[refill] 4183 0 5`。该配置的 SHA-256 为 `5fb4a8dc24aa7f39cc0ae7ee646caf43b0dc0a0a11d9de1b57e2e98fba86cf3f`。参考服 `ExperienceAndFatigueRules.cs:706…795` 按东八区 06:00 换日，`ServerSession.MainLoop.cs:109…189` 在选角及在线跨日时检查，`CharacterStore.Quests.cs:515…673` 按角色和物品记日。已有数量不足 5 张时补差额，超过 5 张的保留，同日消耗后重登不重复发放。以上为参考服规则，客户端提示只证明补充时间。
 * 8AD421 读取 [tower dialog]，8AD4D3 和 8AD509 写入 on start 与 on complete 标志。B08680 从 DGN +29C 按 36 字节记录查层，A65D10 和 5514F0 分别查询开场和结束。54F4CD、54F58D → 951100 打开 107 号窗口，类型 3 经 9933E7 → 9A06F0 构造 CNRDNewNPCDialogWindow。A17B85 → A13380 → A16120 的分段与发言者沿用[对话窗口](../resources/dialog-window.md)。A17C11、A17C55 给出 10000 和 5000 毫秒，A0F16C、A0F198 用严格大于比较。清场时允许拾取。
 * A0EF46 关闭开场对话后发 169 的阶段一。A17A9D…A17AAE 开清场窗口时即发阶段二。TowerHandler.cs 65…105 检查入场、存活、加载、状态和剩余怪物，阶段二第一次成功时停本层计时。54F131 写 5000，54F63F 比较移图计时，末层不移图。54F695 的 2000 分支有模块限制。当前客户端由队长提交，拒绝后可重试。TowerHandler.cs 118…225 切换本层房间键、种子与计时。
+* 本机客户端的 `Request::Battle` 异步发送 169。[协议接收](../../crates/protocol/src/lib.rs)将该命令的成功和拒绝应答与换房应答一起放入队列，经 `channel_frames`、`battle_frame` 交回 `Tower::reply`。开发回放曾在首层击杀全部怪物后长时间停在第 1 层，原因为协议队列漏收 169，开场阶段的等待标记无法清除。只用频道脚本发送阶段命令无法覆盖这条接收路径。
+* [楼层挂旗及右上角标题](tower-hud.md)分别使用通知 155 的层号和选图返回的可选难度。换层必须重新构造当前地图的挂旗，不能沿用上一层的数字。
+* 两塔的 MAP 各自声明[死神德莱弗斯](tower-npc.md)，其商店与楼层对话分开处理。[换层](tower-transition.md)时存活队员解除旧动作和异常，场景物件按随行条件移交。穿戴部位的[耐久提示](../resources/durability-hud.md)取本机角色的装备记录。
+* 死亡之塔第 8 层的[燃烧之赫拉](monster-fire-animation.md)使用通用灼伤动画。第 14 层的魔法师 APC 在装备变化时会引用超出图集范围的帧，按[原版图像管理器的回退规则](avatar-image-frames.md)继续播放。
 * 429E99 → 52D470 清理计分，429EA6 → 422FF0 启用计分。4DB3BE → 52C3B0 重置各席 +54。B47350 维护按键历史，B474E4 检查是否已按下，B4752C 插入新记录，B47535…B47583 只给逻辑键 5 加一。rdarkeyindex.dat 对应普通攻击。51E229 → 52D3F0 取本机角色虚表 +75C 的 CNCommandChecker，再取 +8C 正增量。52D445 → 52CBF0 以类别 7、本人 UID 提交，52D462 → 52DC50 清零。441A70 的分支表仅含模块 4…9，模块 10 走 52CD6A…52CDB6 的可靠 23h。52D320 → 52CDC0，52CEA7…52CEB4 累加到各席四字节浮点项。A17ADB…A17B79 与 4900C5…490146 读 52C320，C5C294 向零截断，169 清场及 MOVE_MAP 均保留四席次序。当前实现只在塔内提交这项计数，普通评分的七类不变。
 
+## 每日补足死神的邀请函
+
+参考服 `GameServices.cs:1039…1067` 先查 `etc/chn_server_limititemusageinfo.etc`，再应用服务端配置。此版本客户端 PVF 缺少该 ETC。项目直接使用参考服同版本的 [daily_items.etc](../../config/daily_items.etc)。这份服务端配置随程序编译，不修改客户端 PVF。
+
+* [每日物品处理](../../crates/server/src/daily_items.rs)按 `[refill]` 与 `[/refill]` 之间的物品编号、最低等级和目标数量读取。4183 对应 `stackable/quest/invitation_drapyus.stk`。按 STK 的任务栏槽位 105 至 136 合计有效数量，不计仓库，不回收超额物品。两座塔共用这份库存。
+* 与疲劳共用北京时间 06:00 的游戏日。在线角色由频道读循环检查，离线角色在下次选角时只处理当前游戏日。角色升级会复核资格。新角色没有记录，达到五张也登记。领取记录表 `character_daily_items` 的主键是 `(character_id,item_id)`，`refresh_day` 是最近一次成功检查的游戏日。同日重选、换频道和重启均复用记录。自助领取不写入每日记录。
+* 补差额复用 `Store::store_item`。先锁定角色，补票和登记在同一事务内完成。没有可用格子时不登记，参考服读循环每五秒重试。选角先发原 13 号通知，库存改变后只向该角色发 14 号通知，刷新本人和队伍的入场校验数据。通知顺序依据参考服 `CharacterHandlers.cs:174,258…284` 与 `ServerSession.MainLoop.cs:109…189`。
+* 项目在通知 29 或 155 到加载完成通知 30 之间冻结校验数据。若六点恰逢这一段，房间就绪后立即复查。此处沿用技能换位的同一加载判断。
+* [临时频道回归](../../tests/test_daily_items.py)检查不同角色、同日消耗、跨日、超额、到期、满栏重试以及存档升级。[加载回归](../../crates/server/src/dungeon/play/tests/daily_items_test.rs)在同一会话推进游戏日，核对实际入场扣票、加载口令、数据库和两份库存快照。
+
 ## 清场恢复与临时物品
+
+* [图标和使用资格](tower-item-visuals.md)由本层的 DGN 开关决定。死亡之塔在受限物品上绘制半透明红色遮罩，迷妄之塔允许普通药剂。6515 是技能材料，其余 25 件临时消耗品分别走 STK 或物品工厂的使用入口。
+* 两塔都允许按[交易、稀有度和装备类型](tower-discard.md)把物品丢到当前层。换层时移除地面记录及其对应的原实例，已捡入背包的塔内临时物品保留到离塔。
 
 * 8AD31F 将 [tower recovery] 读入 +38C。54F18F → 54F1D1 → B08720 以 D161C0 的 0.001 将房间毫秒换成秒。B084E0、B08550 跳过死亡角色。B081F0 逐项查找 28 字节楼层区间，两端包含，末层 0 无上界。B08371…B08388 在该行的 12 字节时间区间内取百分比，左闭右开，未匹配时用本层缺省。无楼层记录返回 F14264 的零。
 * D15FF4 为 0.01。B08584、B0859F 分别乘 +244 和 +420 的 HP、MP 上限并经 C5C294 截断。B085E2、B0862E → 472690、472880 用 500 毫秒交付。Rust 每个客户端在本层首次清场时调用同一个 Restore::attached_recovery。注册资料中死亡之塔 1…5、6…10、11…40、41…45 层分别为 25%、15%、6%、0%，迷妄之塔 1…10、11…25 层为 100%、50%。
@@ -22,7 +41,8 @@
 * 157 的 42ADAB 读取本机经验 u32。42AE1E…42AEC1 逐席读取张数及编号、附加值各 u32，每席至多十张。42AE8C → ACBF90、42AEDD → ACB580 交付显示。158 的 42AF24…42AF4C 读取一字节再入场资格。
 * TowerSettlementHandler.cs 1…405、HellAndTowerRules.cs 1257…1385、GameServices.cs 722…740 决定奖励。末层清场或团灭到期时结算，失败取上个已通过楼层及本层开始时累计时长，首层失败保底按一层。先比较旧成绩再写入。同层用时短者在前，个人纪录和第一名有原记录且被刷新时分别增加一、两张牌，失败不加。按 etc/deathtower.etc 的 [reward card num]、DGN 和包长限制取张数。金币和装备分界由 [reward item prob] 及层数给出，层数系数最高十。普通难度、单人参数和 Rank[1] 是参考服整塔金币的输入。经验按等级、层数、[reward exp weight] 和频道加成计算，受等级上限限制，升级沿用项目整级发 SP 的公共入口。参考服的活动、黑钻、网吧和 COF 输入另见下文。
 * [频道实现](../../crates/server/src/dungeon/play/tower_settlement.rs) 在一个事务内处理本队每席的成绩、奖品、经验及临时物品。先发 156，一秒后发 157，再过五秒发 158 和物品变更，允许再次挑战或回城。测试同时检查重复入账拦截。原服多会话按成员结算在本项目以同一事务开始前的榜单比较，尚未与原服并发对照。
-* ACAD87、AD4184 引用 EBE940 的 DeathTower_Rank.img。AC9970 绘主框，AC9F00 绘本场和最佳，AC9A90 排五行，AC9DD6 分解计时。ACCD57、584637 引用 D34DE0、EBE900 的 DeathTower_Reward.img。ACD015 按人数居中，ACC957、ACCABD 排奖励，ACD088、ACD0BC、ACD0FA 绘经验。用 [重打包工具](../../tools/tower_resources.py) 从原 sprite_interface1.NPK 提取这两个 IMG 生成 dungeon-tower.json 及其 NPK。当前[宽屏结算窗口](../../crates/client/src/dungeon/result/tower.rs) 验证了记录、四席十张牌和继续菜单的静帧，原版过场动画、字体位置和完整音画时序仍需比对。
+* ACAD87、AD4184 引用 EBE940 的 DeathTower_Rank.img。AC9970 绘主框，AC9F00 绘本场和最佳，AC9A90 排五行，AC9DD6 分解计时。ACCD57、584637 引用 D34DE0、EBE900 的 DeathTower_Reward.img。ACD015 按人数居中，ACC957、ACCABD 排奖励，ACD088、ACD0BC、ACD0FA 绘经验。用 [重打包工具](../../tools/tower_resources.py) 从原 sprite_interface1.NPK 提取这两个 IMG 生成 dungeon-tower.json 及其 NPK。
+* [两塔结算窗口](../../crates/client/src/dungeon/result/tower.rs) 共用[排名和计时](tower-ranking.md)、[通知和窗口](tower-result-flow.md)与[发牌规则](tower-prize.md)。每席槽数读地下城脚本，死亡之塔 10 槽，迷妄之塔 5 槽。收到 157 后按席保存奖励，头像裁剪自角色穿戴，物品按目录取图，名称按字体测宽居中。运行[宽屏回放](../../tests/test_tower_result.py)可分别核对两塔通关和途中团灭时从排名到菜单的过程。多人排版由[离屏用例](../../crates/client/src/dungeon/result/tower_test.rs)核对，原客户端逐像素比对、声音混合和跨机联机尚未验证。
 
 ## APC 与联机
 
@@ -57,6 +77,10 @@
 
 [频道用例](../../tests/test_apc_tower.py) 只用临时角色和隔离的 MySQL。死亡之塔双席、迷妄之塔单席按 154、155、40、30、169、48 遍历，按频道的本层存活名单模拟击杀 42。另走 43 团灭、第三层失败按第二层结算、158 有票与无票、75 悬停和提交、回城再进、缺表拒绝和两次增量升级。再进场检查首层和门票，核对上一轮奖励事务仍只有一次。真实 70 层逐层加载并各运行一秒的检查在 [apc_tower_floors](../../crates/game/src/dungeon/tower.rs)。以上没有进行双客户端从头实打至两座塔末层的验收。
 
+[选图回归](../../tests/test_apc_tower.py) 还覆盖旧库同时缺两张表的情况。连续选择两塔都收到 `0x15`，补表后在同一连接重试，核对只扣一张门票且首层加载完成。宽屏离屏客户端用临时角色从西海岸步行到亡者峡谷。首次选角领到五张，进入死亡之塔后剩四张。同日重新选角仍有四张，另自助领取 1000 张，进入迷妄之塔后剩 1003 张。首层地图为 30001 和 31001，两次均应进入 Ready。临时开发频道通过已有清场命令代替战斗，等待两次 169 确认，检查 155 换层、30 加载完成，以及 30002 和 31002 挂旗由 1 变成 2。
+
+宽屏客户端另用两个独立临时角色，从西海岸步行选图，分别从第一层连续进入第十层。每次使用开发频道清场命令，等待 169 应答及 155、30 通知。逐层核对 5108 的动画编号、地图就绪状态和标题底板，检查第十层的两个数字。两名角色均从五张扣到四张。帧保存在本地 `artifacts/tower-entry-fixed/run-11000-1.png` 至 `run-11000-10.png` 及对应的 11001 文件。该回放没有验证正常战斗击杀或公网同步。
+
 复跑需要同版 Script.pvf 和处理后的本地素材，频道测试需要项目的隔离 MySQL 测试环境。下面的脚本可在仓库根目录调用，回放逐条结果写入 artifacts/apc-final。
 
 ```sh
@@ -64,7 +88,7 @@ export PYTHONPATH=tests
 .venv/bin/python -m unittest -v test_apc_modes.NativeApcModes test_apc_modes.ApcModes.test_floors test_apc_modes.ApcModes.test_followup_keys test_apc_coverage.NativeApc
 .venv/bin/python -m unittest -v test_apc_network.ApcNetwork
 .venv/bin/python -c 'from test_apc_network import write_evidence; write_evidence()'
-.venv/bin/python -m unittest -v test_apc_tower.TowerChannel
+DNF_TEST_PEER_TIMEOUT=45 .venv/bin/python -m unittest -v test_apc_tower
 ```
 
 [汇总表](evidence/apc-network.tsv) 按场景和两塔分列。共 20997 例，其中 11007 例产生 31998 条 13h，10834 例产生 30403 条 14h。54 例等待同步，最终 HP 差异为零。888 条 17h 到达时两侧物件均已消失。没有其他拒收或运行错误。各批的前置序列均至少在一个指定站位复现。逐例表为 artifacts/apc-final/apc-network-cases.tsv，含模板、原始路径、输入与实际技能序列、碰撞、创建、召唤、注销、生命报告和最终余额。以 full 开头的行共四批，各覆盖一个 SKL 数据段。shared 为其余七个实际模式号各 69 例。tower 为套用各自 DGN、ETC 的两个完整批次。没有将共用技能段的抽测计作七次完整回放。未覆盖任意自定义连招、穷举随机分支、外网丢包重连、决斗场和战场完整配对流程或原进程逐帧比对。

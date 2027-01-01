@@ -10,6 +10,11 @@
 
 ## 鬼剑士技能
 
+连突刺（技能 11、状态 29）的声音分为武器和剑气两部分，详见[同版动作和对象](../pvf-script/mastery-actions.md)。
+
+- `79AC43..79AC76` 经 +6B8 取武器槽 1，立即由 +118 播放。槽 3 写入本次攻击的命中声。前冲攻击和连突刺各取一次，空挥也能听到两次武器声。短剑、太刀、钝器、巨剑、光剑的 CHR 槽 1 依次为 `MINERALSWDB`、`KATANAB`、`STICKB_01`、`SQUARESWDB`、`BEAMSWDB`。
+- `79AD15..79ADDC` 仅控制端持光剑、已学技能 27 且光剑精通达到静态列 0（本版 3 级）时创建 20020。`5FBD90 → 5ECCB0` 写入攻击加成，`5ECCF8..5ECD18` 将 `THRUST_BEAMS`（`sounds/char/swordman/effect/thrust_beams.wav`）写入 +7C8。虚表 `D732AC` 的 +194 指向 `4AAE90`，`4AAE9F..4AAED8` 首次更新经 +118 播放并置位 +7E4。控制端与收到 15 的角色均由剑气实例发声，和命中无关。原指令、收包及混音分别见 `test_thrust_beams_sound`、`mastery_actions_objects`、`swordman_thrust_audio`。
+
 银光落刃使用[同版动作和对象](../pvf-script/mastery-actions.md)的两组声音。
 
 - 起手时 `7960F1..79611D` 通过 +6B8 取武器槽 1 播放，槽 3 留作本击命中声。`796166 → 79C780` 另播 `SKYRADE_SWING`（`sounds/effect/skyraid.wav`）。
@@ -149,7 +154,9 @@ cargo test --locked -p dnf-client --lib audio:: -- --include-ignored
 
 [打包脚本](../../tools/audio_resources.py) 从 TWN 引用的 MAP 的 `[sound]`、控件与动作标签递归选取 ITEM。保留原 `audio.xml`，在 `dnf-client/audio-resources.json` 登记 82 个标签、11 首 Ogg、9 个重新打包的 NPK，合计 57 个 WAV。整份 XML 有 7123 条顶层声明，包含重名项。`BE9DC0–BE9E08 → BEA420` 查询已登记的哈希节点，已有记录时销毁新对象，首条成功登记生效；节点 `+10` 是记录指针，并非标签的 `LOOP_DELAY`。打包器与运行时共用这一顺序，重复组的 ITEM 不进入先前的组。诺伊佩拉召唤物的 `SHU_DIE` 因而使用 XML 首条 `sounds/char/wizard/effect/shu_die.wav`。原指令十二组查表/注册门、真实 XML 消费者和实际样本混音见 [noirpera-ador.json](../pvf-script/evidence/noirpera-ador.json)、`test_audio.AudioTests.test_noirpera_duplicate_registration` 与 `noirpera_audio_doll_duplicate_sample`。
 
-音效支持 44100 Hz 单声道 PCM8/PCM16 和 22050 Hz 单声道 PCM8。`BE82D1` 设置的 44100 Hz 是混音频率。Citris-60 的 `SoundPacks/sounds_mon_act2.npk` 中，`drgm_die.wav` 和 `drgm_jail.wav` 的 RIFF `fmt ` 均声明 22050 Hz，分别有 31021 和 24255 个采样。两者在项目包中与原包逐字节一致。混音时偶数帧取原值，奇数帧取相邻采样的均值，最后一帧保持末值。播放游标和结束时刻按混音帧计算，分别输出 62042 和 48510 帧。
+WAV 音效支持 44100 Hz 单声道 PCM8/PCM16、双声道 PCM8 和 22050 Hz 单声道 PCM8。`BE82D1` 设置的 44100 Hz 是混音频率。Citris-60 的 `SoundPacks/sounds_mon_act2.npk` 中，`drgm_die.wav` 和 `drgm_jail.wav` 的 RIFF `fmt ` 均声明 22050 Hz，分别有 31021 和 24255 个采样。两者在项目包中与原包逐字节一致。混音时偶数帧取原值，奇数帧取相邻采样的均值，最后一帧保持末值。播放游标和结束时刻按混音帧计算，分别输出 62042 和 48510 帧。
+
+两塔在 `ACC513` 调用 `R_EVILTOWER_UI_OPEN`。原 `audio.xml` 按 35、35、30 的权重抽取三个 `EFFECT`。前两项是单声道，第三项 `sounds/ui/eviltower_ui_open_03.wav` 是 44100 Hz 双声道 PCM8。原包与 `finale_sounds_ui.npk` 的第三项 SHA-256 均为 `8e18860581ef82ba6cde0c9446081d19b8b1c43fc885cea24c5a07577cb46c07`。其 `data` 有 23460 字节，每帧按左、右排列，首个非静音帧下标为 9。索引、起音缓存、后台读取与混音都按 11730 帧处理。由 `test_tower_wave_formats` 比对原包，`tower_stereo_effect` 检查抽签与完整混音，`realtime_wave_handoff` 检查预读交接，`silent_device` 在设备回调中检查信号并向扬声器交付静音。
 
 音乐为双声道 Vorbis。44.1 kHz 音乐直接混音。`vilmark.ogg`、`vilmark_boss.ogg`、`odesa.ogg`、`odesa_boss.ogg` 和 `grozny_boss.ogg` 的原版文件头声明 48 kHz。按原采样率解码，复用设备输出的线性插值，在 44.1 kHz 混音时钟上保留跨包相位。源文件不转码。音效和音乐的线性插值均未验证与 FMOD 逐样本相同。
 
@@ -161,7 +168,7 @@ cargo test --locked -p dnf-client --lib audio:: -- --include-ignored
 
 [Python 测试](../../tests/test_audio.py) 核对原始正文、Rust NPK 目录、登录到角色创建、删除和城镇选图的真实回环会话，并在独立 x86 内存中执行原设置函数。两个 FMOD 导入替换为参数记录器，零位置差、零标签修正下比较 101 个输入值的两路结果。音乐输入先限制到原设置范围。
 
-[Rust 测试](../../crates/client/src/audio/tests.rs) 检查解码、混音、重叠、曲尾重开、静音恢复、分组停止、控件边界和 ANI 事件交付。显式包含忽略项时，设备测试分别提交 `CLICK_BUTTON2` 和 `M_CHARACTER_SELECT`，在本机默认设备的回调内检查重采样后的非零信号，再把送给扬声器的采样清零。选角音乐开头约 1.09 秒为源文件自身的静音。
+[Rust 测试](../../crates/client/src/audio/audio_test.rs) 检查解码、混音、重叠、曲尾重开、静音恢复、分组停止、控件边界和 ANI 事件交付。显式包含忽略项时，设备测试分别提交 `CLICK_BUTTON2` 和 `M_CHARACTER_SELECT`，在本机默认设备的回调内检查重采样后的非零信号，再把送给扬声器的采样清零。选角音乐开头约 1.09 秒为源文件自身的静音。
 
 ## 实现边界
 

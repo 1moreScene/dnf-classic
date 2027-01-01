@@ -132,6 +132,8 @@ pub const CHANGE_SKILLSLOT: u16 = 30;
 /// 公会技能编号和公会栏位是两个独立区间，学习响应的 0xff 不参与栏位换算。
 pub const GUILD_SKILL_FIRST: u8 = 200;
 pub const GUILD_SKILL_LAST: u8 = 211;
+/// 415C50..415C78 遍历 FB59F4 的全部十二个编号，与 FB59C4 的保留槽逐项配对。
+pub const GUILD_SKILL_COUNT: usize = (GUILD_SKILL_LAST - GUILD_SKILL_FIRST + 1) as usize;
 pub const GUILD_SLOT_FIRST: u8 = 204;
 const GUILD_SLOT_LAST: u8 = GUILD_SLOT_FIRST + (GUILD_SKILL_LAST - GUILD_SKILL_FIRST);
 

@@ -8,6 +8,7 @@ pub mod character;
 pub mod collision;
 pub mod combat;
 pub mod command;
+pub mod creature;
 pub mod dungeon;
 pub mod global;
 pub mod input;

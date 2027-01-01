@@ -20,6 +20,22 @@ def letter(to, gold=0, slot=0, item=0, count=0, body=""):
     return wire(to) + struct.pack("<IBHII", gold, 0, slot, item, count) + wire(body) + bytes(4)
 
 
+class GuildDispatch(unittest.TestCase):
+    """用固定原版客户端的实际写包顺序核对公会信与普通信。"""
+
+    def test_native_dispatch(self):
+        """9FF7F3 对公会编号和职级都复核一次，两个分支只改变首尾两个字段。"""
+        from reference_mail_exe import OriginalGuildMail
+        original = OriginalGuildMail()
+        group = 0x11223344
+        body = letter("g", body="集合")[:-4] + struct.pack("<I", group)
+        for grade in (1, 2):
+            self.assertEqual(original.send(group, grade), (97, body, None))
+        for guild, grade in [(0, 1), (group, 0), (group, 3), (group, 4), (group, 5)]:
+            self.assertEqual(original.send(guild, grade), (None, b"", 6585))
+        self.assertEqual(original.send(group, 0, False), (97, letter("乙方", body="集合"), None))
+
+
 class Mailbox(unittest.TestCase):
     """所有角色、库存和系统邮件只存在于本用例的临时数据库。"""
     setUp, tearDown = test_npc.NpcSession.setUp, test_npc.NpcSession.tearDown
@@ -320,6 +336,38 @@ class Mailbox(unittest.TestCase):
         with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute('SELECT item_id,additional,body FROM character_mail WHERE character_id=2').fetchone(),(3171,4,'甲'*127+'a'))
             self.assertEqual(db.execute('SELECT additional FROM character_items WHERE slot=73').fetchone(),(16,))
+
+    def test_guild_mail_window(self):
+        """用收件人首项群发，手续费、余额、禁用槽位和实际送达共用原角色的公会。"""
+        self.prepare().close()
+        with closing(mysql_database.Session(self.db)) as db, db:
+            db.execute('UPDATE character_progress SET gold=120000')
+            db.execute("INSERT INTO guilds(guild_id,name) VALUES(8,'同盟')")
+            db.execute("INSERT INTO guild_state(guild_id,master) VALUES(8,1)")
+            db.execute("INSERT INTO guild_members VALUES(1,8,1),(2,8,0)")
+        click = test_npc.click
+        events = test_npc.ENTER + click(583,270) + [dict(type='wait_server')] + click(178,180)
+        events += click(165,356) + [dict(type='text', text='1234')]
+        events += click(296,202) + click(160,218) + click(109,269)
+        events += [dict(type='text', text='集合'), dict(type='checkpoint', name='group'),
+                   dict(type='click', control='mail:submit'), dict(type='wait_server')]
+        point = self.ui(events, 'guild_mail')[0]['checkpoints']['group']
+
+        def state(name):
+            """从真实控件名取回寄信页文本和禁用状态。"""
+            return point['ui']['states'][point['control_names'].index('mail:' + name)]
+
+        self.assertEqual(state('to')['editor']['text'], '全体公会成员')
+        self.assertEqual(state('gold')['editor']['text'], '')
+        self.assertTrue(state('gold')['disabled'])
+        self.assertTrue(state('extract')['disabled'])
+        self.assertFalse(state('submit')['disabled'])
+        self.assertEqual(state('fee')['text'], '50,000')
+        self.assertEqual(state('balance')['text'], '70,000')
+        with closing(mysql_database.Session(self.db)) as db:
+            self.assertEqual(db.execute('SELECT character_id,sender,body,gold,item_id FROM character_mail').fetchall(),
+                             [(2,'装扮甲','集合',0,0)])
+            self.assertEqual(db.execute('SELECT gold FROM character_progress WHERE character_id=1').fetchone(), (70000,))
 
     def test_inbox_layout(self):
         """对照 9FDD94、9FDDAD 的五行和 9FD350 的层次，收件和保存页都用右侧滚动条。"""

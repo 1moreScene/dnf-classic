@@ -171,7 +171,7 @@ def credentials(directory, gid, admin):
                 raise ValueError('已有 dnf_game 账号，未修改其口令或授权')
         password = secrets.token_urlsafe(32) + 'aA9!'
         cfg = dict(host='127.0.0.1', port=int(port), database=DB, user=DB_USER, password=password)
-        migrate_mysql.migrate(admin, DB)
+        migrate_mysql.create_database(admin, DB)
         with mysql_local.connect(admin, database=None) as db, db.cursor() as cur:
             cur.execute("CREATE USER 'dnf_game'@'127.0.0.1' IDENTIFIED BY %s", (password,))
             # 默认 MySQL 库级授权会解释下划线通配符。开启 partial_revokes 时按字面值处理。
@@ -185,7 +185,9 @@ def credentials(directory, gid, admin):
         if list(cur.fetchall()) != [(3,)]:
             raise ValueError('数据库版本不匹配，未修改存档')
         cur.execute('SELECT account_id FROM accounts LIMIT 0')
-    migrate_mysql.ensure_dimension_schema(admin, path)
+    migrate_mysql.ensure_dungeon_schema(admin, path)
+    # 与 mysql_local.py check 一致，旧角色库须先放宽十六槽限制才能写入协议允许的后四个槽位。
+    migrate_mysql.expand_character_slots(admin, path)
 
 
 def certificates(directory, ip, *, dns_name=None):

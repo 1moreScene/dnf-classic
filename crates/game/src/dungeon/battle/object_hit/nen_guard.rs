@@ -6,7 +6,8 @@ use crate::character::runtime::DefenseEvent;
 
 #[derive(Clone, Copy)]
 struct Area {
-    team: u16,
+    team: i32,
+    reverse: bool,
     point: [i32; 3],
     radius: i32,
     broken: Option<i32>,
@@ -14,9 +15,9 @@ struct Area {
 }
 
 impl Area {
-    /// 651E40 先看同队再查高度和 408580 距离，边界算在罩内。
+    /// 651E40 同队生效，6D19C0 异队生效。高度和 408580 距离含边界。
     fn covers(self, team: u16, position: [i32; 3]) -> bool {
-        self.team == team
+        (self.team == i32::from(team)) != self.reverse
             && position[2] <= self.wall_height.unwrap_or(self.radius * 3 / 2)
             && crate::character::equipment_effects::object_in_range(
                 self.point,
@@ -134,7 +135,8 @@ impl Battle {
             {
                 if let Some((point, radius, height)) = o.ice_wall_area() {
                     areas.push(Area {
-                        team,
+                        team: team.into(),
+                        reverse: false,
                         point,
                         radius,
                         broken: None,
@@ -142,7 +144,8 @@ impl Battle {
                     });
                 } else if let Some((point, radius)) = o.nen_guard_area() {
                     areas.push(Area {
-                        team,
+                        team: team.into(),
+                        reverse: false,
                         point,
                         radius,
                         broken: None,
@@ -150,10 +153,26 @@ impl Battle {
                     });
                 } else if let Some((point, radius, duration)) = o.nen_guard_break() {
                     areas.push(Area {
-                        team,
+                        team: team.into(),
+                        reverse: false,
                         point,
                         radius,
                         broken: Some(duration),
+                        wall_height: None,
+                    });
+                }
+            }
+        }
+        // 6D1D48 与 6D19C0 按物件当前队伍判定。ACT 的 [use target team] 可使它与施放者不同。
+        for m in &self.monsters {
+            for o in &m.objects.instances {
+                if let Some((point, radius)) = o.nen_guard_area() {
+                    areas.push(Area {
+                        team: o.team.unwrap_or_else(|| m.team().into()),
+                        reverse: o.reverse_nen_guard(),
+                        point,
+                        radius,
+                        broken: None,
                         wall_height: None,
                     });
                 }
@@ -167,7 +186,7 @@ impl Battle {
             m.ice_wall = areas
                 .iter()
                 .any(|a| a.wall_height.is_some() && a.covers(m.team(), m.position()));
-            m.nen_guard |= areas.iter().any(|area| {
+            m.nen_guard = areas.iter().any(|area| {
                 area.wall_height.is_none()
                     && area.broken.is_none()
                     && area.covers(m.team(), m.position())

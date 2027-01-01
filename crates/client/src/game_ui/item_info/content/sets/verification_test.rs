@@ -28,6 +28,8 @@ impl Gear {
     fn hover(self, equipped: bool) -> ItemHover {
         let slot = if equipped { self.1.into() } else { 9 };
         ItemHover {
+            cash_slot: None,
+            store_price: None,
             position: [334, 206],
             after: 0,
             another: false,

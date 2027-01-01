@@ -895,7 +895,10 @@ fn native_behavior_revenge() -> Result<()> {
         }
     }
     let boss = &mut host.monsters[0];
-    boss.begin_alert(|| 0);
+    // 8527F0 在 507A00 后独立判定 0Dh。这里固定在 30% 边界，仅测试 0Bh。
+    let mut first = [0, 30].into_iter();
+    boss.begin_alert(|| first.next().unwrap());
+    assert!(first.next().is_none());
     boss.record_active_attacker(Some([0x111, 11]));
     boss.begin_alert(|| 50);
     assert!(boss.control.alerts.is_empty());

@@ -77,7 +77,7 @@
 | [cast speed] | 1931 | 1927 | equipment/character/common/pants/cloth/pant_cl_2choro151.equ:54 | 词法识别；语义待验证 |
 | [casting] | 102 | 96 | equipment/character/mage/weapon/pole/stick_boneclue.equ:58 | 词法识别；语义待验证 |
 | [change status on change hp] | 5 | 5 | equipment/character/common/shoulder/cloth/shd_noirpera_cl.equ:56 | 普通装备 · 每行属性名和两组 HP 百分比、属性增幅百分比。低于首端点时插值，当前注册声明作用于攻速、施放速度和移速 |
-| [chat emoticon index] | 158 | 158 | equipment/character/fighter/avatar/belt/atrinketry_gbtfly.equ:63 | 词法识别；语义待验证 |
+| [chat emoticon index] | 158 | 158 | equipment/character/fighter/avatar/belt/atrinketry_gbtfly.equ:63 | 普通装备 · 聊天表情编号。按零起始下标对应 EmoticonTypeTags.etc 的触发词组、动画和声音 |
 | [check damage] | 1 | 1 | equipment/character/common/jacket/cloth/coat_nugolskin.equ:64 | 普通装备条件 · 伤害检查事件 6，严格大于固定值或最大生命的百分比 |
 | [clear avatar] | 96 | 96 | equipment/character/gunner/avatar/belt/awaist_rareclonegn.equ:18 | 词法识别；语义待验证 |
 | [confuse resistance] | 28 | 27 | equipment/character/common/shoulder/harmor/amc_ha_skillfulbehemoth2.equ:48 | 词法识别；语义待验证 |
@@ -86,18 +86,18 @@
 | [cool time] | 11690 | 11690 | equipment/character/common/pants/leather/pant_lt_2choro92.equ:39 | 普通装备 · 副本穿入后按部位计时的冷却毫秒数，到期即可穿脱。鬼剑士武器按疾影手的等级数据修正 |
 | [cooltime] | 932 | 794 | equipment/character/swordman/weapon/club/n_club_axshauta.equ:56 | 词法识别；语义待验证 |
 | [creation rate] | 2881 | 2881 | equipment/creature/artifact_green/tiara_wind.equ:9 | 符合物品类型、等级区间及稀有度的生成池内权重。 见[副本掉落](../../../resources/dungeon-loot.md)。 |
-| [creature experience amount rate] | 3 | 3 | equipment/creature/artifact_blue/artifact_blue.equ:43 | 词法识别；语义待验证 |
+| [creature experience amount rate] | 3 | 3 | equipment/creature/artifact_blue/artifact_blue.equ:43 | 宠物装备 · 宠物经验获得量变化百分比，按 899E60(2) 读取，能力表第 6 项。频道依据参考服结算 |
 | [creature experience amount] | 1 | 1 | sample/creaturesample.equ:28 | 词法识别；语义待验证 |
-| [creature magical attack] | 27 | 27 | equipment/creature/artifact_blue/artifact_blue.equ:35 | 词法识别；语义待验证 |
-| [creature magical critical hit] | 9 | 9 | equipment/creature/artifact_blue/artifact_blue.equ:47 | 词法识别；语义待验证 |
-| [creature minimum level] | 53 | 53 | equipment/creature/artifact_green/tiara_wind.equ:29 | 词法识别；语义待验证 |
-| [creature physical attack] | 32 | 32 | equipment/creature/artifact_blue/artifact_blue.equ:33 | 词法识别；语义待验证 |
-| [creature physical critical hit] | 11 | 11 | equipment/creature/artifact_blue/artifact_blue.equ:45 | 词法识别；语义待验证 |
-| [creature skill charge time rate] | 8 | 8 | equipment/creature/artifact_green/tiara_wind.equ:31 | 词法识别；语义待验证 |
-| [creature skill consume mp rate] | 6 | 6 | equipment/creature/artifact_blue/artifact_blue.equ:37 | 词法识别；语义待验证 |
-| [creature skill over charge time rate] | 4 | 4 | equipment/creature/artifact_blue/artifact_blue.equ:41 | 词法识别；语义待验证 |
-| [creature species] | 70 | 70 | equipment/creature/egg_faras.equ:27 | 词法识别；语义待验证 |
-| [creature stuck] | 4 | 4 | equipment/creature/artifact_blue/artifact_blue.equ:49 | 词法识别；语义待验证 |
+| [creature magical attack] | 27 | 27 | equipment/creature/artifact_blue/artifact_blue.equ:35 | 宠物装备 · 宠物魔法攻击增量，按整数读取，汇总到宠物能力表第 2 项 |
+| [creature magical critical hit] | 9 | 9 | equipment/creature/artifact_blue/artifact_blue.equ:47 | 宠物装备 · 宠物魔法暴击修正，按 899E60(1) 读取，能力表第 8 项 |
+| [creature minimum level] | 53 | 53 | equipment/creature/artifact_green/tiara_wind.equ:29 | 宠物装备 · 宠物装备要求的最低宠物等级。穿戴和切换宠物重算时与当前宠物比较 |
+| [creature physical attack] | 32 | 32 | equipment/creature/artifact_blue/artifact_blue.equ:33 | 宠物装备 · 宠物物理攻击增量，按整数读取，汇总到宠物能力表第 1 项 |
+| [creature physical critical hit] | 11 | 11 | equipment/creature/artifact_blue/artifact_blue.equ:45 | 宠物装备 · 宠物物理暴击修正，按 899E60(1) 读取，能力表第 7 项 |
+| [creature skill charge time rate] | 8 | 8 | equipment/creature/artifact_green/tiara_wind.equ:31 | 宠物装备 · 宠物普通技能蓄积时间变化百分比，按 899E60(2) 读取，能力表第 4 项 |
+| [creature skill consume mp rate] | 6 | 6 | equipment/creature/artifact_blue/artifact_blue.equ:37 | 宠物装备 · 宠物技能 MP 消耗变化百分比，按 899E60(2) 读取，能力表第 3 项 |
+| [creature skill over charge time rate] | 4 | 4 | equipment/creature/artifact_blue/artifact_blue.equ:41 | 宠物装备 · 宠物终结技能蓄积时间变化百分比，按 899E60(2) 读取，能力表第 5 项 |
+| [creature species] | 70 | 70 | equipment/creature/egg_faras.equ:27 | 宠物装备 · 宠物种类编号，查 creature/creature.lst。城镇公开身份查宠物装备以判定气球留高，说明窗口按种类查资料。孵化时核对蛋与 [output index] 指向的本体，出战时按种类读取 CRE |
+| [creature stuck] | 4 | 4 | equipment/creature/artifact_blue/artifact_blue.equ:49 | 宠物装备 · 宠物攻击未命中修正，按 899E60(1) 读取，能力表第 9 项 |
 | [critical hit] | 2 | 2 | sample/equipmentsample-gunnerweapon.equ:98 | 词法识别；语义待验证 |
 | [curse resistance] | 27 | 26 | equipment/character/common/jacket/larmor/coat_bfluch.equ:66 | 词法识别；语义待验证 |
 | [custom animation] | 195 | 195 | equipment/character/common/title/tcg_guarder30.equ:25 | 普通装备 · 相对 EQU 目录加载 ANI 列表。称号取首项，按第一帧图像尺寸在角色名上方定位 |
@@ -125,7 +125,7 @@
 | [equipment magical defense] | 2392 | 2390 | equipment/character/common/amulet/neck_2choro557.equ:37 | 词法识别；语义待验证 |
 | [equipment physical attack] | 3514 | 3514 | equipment/character/swordman/weapon/club/n_club_axshauta.equ:47 | 词法识别；语义待验证 |
 | [equipment physical defense] | 6118 | 6081 | equipment/character/common/pants/leather/pant_lt_2choro92.equ:51 | 词法识别；语义待验证 |
-| [equipment type] | 25186 | 25186 | equipment/character/priest/avatar/shoes/108540488.equ:9 | 词法识别；语义待验证 |
+| [equipment type] | 25186 | 25186 | equipment/character/priest/avatar/shoes/108540488.equ:9 | 普通装备 · 装备类型和价格表参数。FECB70 的 23 项表决定装备槽位，其中 [creature] 对应 19，[artifact red]、[artifact blue]、[artifact green] 对应 20、21、22 |
 | [etc motion] | 168 | 158 | equipment/monster/headlessknight/headlessknight.equ:27 | 词法识别；语义待验证 |
 | [event attack success] | 18 | 18 | equipment/character/mage/weapon/spear/spr_nugol.equ:91 | 普通装备条件 · 命中消息之前的事件 4，闪避不触发 |
 | [event use skill] | 20 | 6 | equipment/character/gunner/weapon/musket/musk_daybreakeye.equ:87 | 词法识别；语义待验证 |
@@ -193,7 +193,7 @@
 | [name2] | 21468 | 21468 | equipment/character/fighter/avatar/belt/atrinketry_gbtfly.equ:3 | 词法识别；语义待验证 |
 | [name] | 26838 | 26838 | equipment/character/priest/avatar/shoes/108540488.equ:1 | 词法识别；语义待验证 |
 | [need material] | 1083 | 1083 | equipment/character/mage/weapon/staff/staff_2choro37.equ:35 | 词法识别；语义待验证 |
-| [output index] | 40 | 40 | equipment/creature/egg_faras.equ:29 | 词法识别；语义待验证 |
+| [output index] | 40 | 40 | equipment/creature/egg_faras.equ:29 | 宠物装备 · 产出的 EQU 编号。宠物蛋按该项找到同种宠物本体，部分宠物本体还声明下一形态 |
 | [overkill] | 2 | 2 | equipment/character/fighter/weapon/tonfa/n_tonfa_wyvernchisel.equ:65 | 普通装备条件 · 存活目标所受预计伤害达到最大 HP 乘 0.3f，独立于死亡记分 |
 | [overturn motion] | 287 | 277 | equipment/monster/headlessknight/headlessknight.equ:16 | 词法识别；语义待验证 |
 | [packagable] | 1 | 1 | sample/equipmentsample.equ:7 | 词法识别；语义待验证 |
@@ -219,7 +219,7 @@
 | [reduce probability to human armor at pvp module] | 46 | 46 | equipment/character/fighter/weapon/gauntlet/arm_madeinheaven.equ:70 | 普通装备条件 · 模式 4 的人型护甲概率降低百分比。概率共用一次抽取 |
 | [reduction] | 8 | 8 | equipment/character/swordman/weapon/hsword/lswd_extremeone.equ:80 | 普通装备条件 · 对来源武器的耐久消耗请求，需匹配部位和当前穿戴 |
 | [repair price] | 6392 | 6392 | equipment/character/common/pants/leather/pant_lt_2choro92.equ:35 | 装备修理基价整数。与品级、损失耐久比例和强化倍率共同用于 459C30 的单件报价，缺省策略见 [NPC](../../npc.md)。 |
-| [required full set for chatting emoticon] | 22 | 22 | equipment/character/swordman/avatar/coat/acoat_40841.equ:81 | 词法识别；语义待验证 |
+| [required full set for chatting emoticon] | 22 | 22 | equipment/character/swordman/avatar/coat/acoat_40841.equ:81 | 普通装备 · 聊天表情整套要求。非零写入整套要求标志，此版只见于 22 件装扮 |
 | [required skill] | 319 | 319 | equipment/character/swordman/weapon/beamsword/beamswd_2choro27.equ:20 | 词法识别；语义待验证 |
 | [rest motion] | 27 | 17 | equipment/character/gunner/avatar/pants/apants_blbyhembelt.equ:56 | 词法识别；语义待验证 |
 | [restore] | 38 | 27 | equipment/character/common/title/tcg_guarder30.equ:60 | 普通装备条件 · HP 或 MP、运算符、数值和总持续毫秒。按累计插值的整数差量交付 |
@@ -235,7 +235,7 @@
 | [skill] | 10 | 5 | equipment/character/swordman/weapon/katana/kat_nugolbone.equ:79 | 普通装备条件 · 职业和技能号列表，与拥有者当前技能编号匹配 |
 | [sleep resistance] | 10 | 10 | equipment/character/common/belt/plate/belt_mt_skillfulbehemoth.equ:48 | 词法识别；语义待验证 |
 | [slow resistance] | 21 | 21 | equipment/character/common/belt/leather/n_belt_bhmsleather.equ:48 | 词法识别；语义待验证 |
-| [special ability] | 158 | 158 | equipment/character/fighter/avatar/belt/atrinketry_gbtfly.equ:61 | 词法识别；语义待验证 |
+| [special ability] | 158 | 158 | equipment/character/fighter/avatar/belt/atrinketry_gbtfly.equ:61 | 普通装备 · 特殊能力整数。此版 11 件称号和 147 件装扮均声明 1，并另列聊天表情编号 |
 | [spectrum] | 270 | 270 | equipment/character/gunner/weapon/automatic/lgcy_automag_nitras.equ:9 | 普通装备 · 前四项各取低字节表示红绿蓝和透明度，第五项为寿命毫秒数。武器层按优先级和主体帧记录残影并线性淡出 |
 | [stackable type] | 1657 | 1657 | stackable/recipe/nrcp_coat_lt_2choro64.equ:22 | 词法识别；语义待验证 |
 | [stat change] | 8 | 8 | equipment/character/common/pants/harmor/gat_golidentank.equ:53 | 词法识别；语义待验证 |
@@ -245,7 +245,7 @@
 | [stuck resistance] | 787 | 787 | equipment/character/common/belt/plate/belt_mt_2choro12.equ:56 | 词法识别；语义待验证 |
 | [stuck] | 2686 | 2686 | equipment/character/swordman/weapon/club/n_club_axshauta.equ:72 | 词法识别；语义待验证 |
 | [stun resistance] | 32 | 32 | equipment/character/common/belt/plate/n_belt_ugoratus.equ:46 | 词法识别；语义待验证 |
-| [sub type] | 11100 | 11098 | equipment/character/common/pants/leather/pant_lt_2choro92.equ:31 | 职业精通 · 装备子类型。防具以 0 至 4 区分布、皮、轻、重、板甲并选择精通。武器按职业和子类型选择精通及 CHR 攻击、声音资料。称号与宠物另核 |
+| [sub type] | 11100 | 11098 | equipment/character/common/pants/leather/pant_lt_2choro92.equ:31 | 职业精通 · 装备子类型。防具以 0 至 4 区分布、皮、轻、重、板甲并选择精通。武器按职业和子类型选择精通及 CHR 攻击、声音资料。宠物装备类型 [creature] 下，0 为本体，1 为蛋，2 为胶囊。称号另核 |
 | [summon apc] | 2 | 2 | equipment/character/common/title/invitation_drapyussoul.equ:76 | 普通装备条件 · AIC 编号、等级和同队同编号上限。使用角色域编号，按 AIC 职业、技能、装备和 AI 建立角色 |
 | [summon monster] | 56 | 49 | equipment/character/priest/weapon/axe/n_axe_shauta.equ:79 | 普通装备条件 · MOB 编号、等级和同队同编号上限。等级为 -1 时取来源等级，召唤阵触发后登记独立战斗对象 |
 | [target active status] | 24 | 24 | equipment/character/priest/weapon/scythe/scythe_spirazzi.equ:81 | 普通装备条件 · 查询受击目标当前的异常槽 |

@@ -154,7 +154,7 @@ fn edge_long_frame() -> Result<()> {
     let mut p = begin(&a, &Catalog::load_runtime(&a)?, true, (35001, 0, 0), false)?;
     let mut out = vec![];
     p.update(1500, &Default::default(), None)?;
-    p.apply_before_collisions(Some(&mut out))?;
+    p.apply_notifications(Some(&mut out))?;
     p.objects.publish_creations(0, &mut out)?;
     let mut order = vec![];
     for msg in out {

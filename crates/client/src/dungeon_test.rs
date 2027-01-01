@@ -1,13 +1,14 @@
-/// 核对通知 28 的难度编号顺序，非法值不能当作普通难度。
+/// 无选档副本只显示名称。核对可选副本的四档顺序，非法值不能当作普通难度。
 #[test]
 fn localized_dungeon_titles() {
+    assert_eq!(dungeon_title("死亡之塔", None).unwrap(), "死亡之塔");
     for (level, label) in ["普通", "冒险", "勇者", "王者"].iter().enumerate() {
         assert_eq!(
-            dungeon_title("洛兰", level as u8).unwrap(),
+            dungeon_title("洛兰", Some(level as u8)).unwrap(),
             format!("洛兰 - {label}")
         );
     }
-    assert!(dungeon_title("洛兰", 4).is_err());
+    assert!(dungeon_title("洛兰", Some(4)).is_err());
 }
 
 impl DungeonScene {

@@ -42,7 +42,7 @@ pub struct Sprite {
 #[derive(Default)]
 pub(crate) struct SpriteCache {
     nonopaque: OnceLock<Vec<u64>>,
-    additive_coverage: OnceLock<Vec<u8>>,
+    additive_coverage: OnceLock<Vec<[u8; 2]>>,
     pub(crate) tinted: OnceLock<crate::canvas::TintedFrame>,
     software: OnceLock<SpriteRaster>,
 }
@@ -115,7 +115,11 @@ impl Sprite {
         self.pixels.capacity() * 4
             + self.additive.get().map_or(0, |v| v.capacity() * 4)
             + self.raster.nonopaque.get().map_or(0, |v| v.capacity() * 8)
-            + self.raster.additive_coverage.get().map_or(0, Vec::capacity)
+            + self
+                .raster
+                .additive_coverage
+                .get()
+                .map_or(0, |v| v.capacity() * 2)
             + self.raster.tinted.get().map_or(0, |frame| frame.cached_bytes())
             + self.raster.software.get().map_or(0, |r| {
                 r.rgb.capacity() * 4
@@ -222,8 +226,8 @@ impl Sprite {
         }
         true
     }
-    /// 加法混合时黑色和全透明像素不改变背景。每个 4×4 源区只记有贡献的最大通道值，
-    /// 使放大、移动或淡出的环形图像无需反复重画中心的地图、角色和窗口。
+    /// 过滤后才预乘，颜色和 Alpha 可能取自相邻的不同纹素。每个 4×4 源区分别记录两者的上界，
+    /// 只有整个取样邻域全透明或亮度不足才可跳过，保留环形特效中心的空块剔除。
     pub(crate) fn additive_visible(&self, [x, y, right, bottom]: [usize; 4], opacity: u8) -> bool {
         const BLOCK: usize = 4;
         if x >= right || y >= bottom {
@@ -231,14 +235,13 @@ impl Sprite {
         }
         let pitch = self.width.div_ceil(BLOCK);
         let coverage = self.raster.additive_coverage.get_or_init(|| {
-            let mut grid = vec![0u8; pitch * self.height.div_ceil(BLOCK)];
+            let mut grid = vec![[0u8; 2]; pitch * self.height.div_ceil(BLOCK)];
             for (line, row) in self.pixels.chunks_exact(self.width).enumerate() {
                 for (i, part) in row.chunks(BLOCK).enumerate() {
                     let cell = &mut grid[line / BLOCK * pitch + i];
                     for &[r, g, b, a] in part {
-                        if a != 0 {
-                            *cell = (*cell).max(r.max(g).max(b));
-                        }
+                        cell[0] = cell[0].max(r.max(g).max(b));
+                        cell[1] = cell[1].max(a);
                     }
                 }
             }
@@ -246,12 +249,15 @@ impl Sprite {
         });
         // 两次按 255 舍入，调制后 Alpha 至多为 opacity，最大通道乘它小于 128 时三个通道全为零。
         let end = right.div_ceil(BLOCK);
+        let (mut color, mut alpha) = (0, 0);
         for row in y / BLOCK..bottom.div_ceil(BLOCK) {
             let start = row * pitch;
-            if coverage[start + x / BLOCK..start + end].iter()
-                .any(|&level| u16::from(level) * u16::from(opacity) >= 128)
-            {
-                return true;
+            for &[level, a] in &coverage[start + x / BLOCK..start + end] {
+                color = color.max(level);
+                alpha = alpha.max(a);
+                if alpha != 0 && u16::from(color) * u16::from(opacity) >= 128 {
+                    return true;
+                }
             }
         }
         false
@@ -291,6 +297,7 @@ impl MountedManifest {
             &manifest["schema_version"],
             &manifest["files"],
             &manifest["missing_ani_images"],
+            &manifest["image_aliases"],
             &manifest["scripts"]["missing_icons"],
             packages,
         );
@@ -352,6 +359,19 @@ impl PreparedManifest {
             }
             packages.insert(file, archive);
         }
+        // 别名必须指向本清单已校验的原始条目，不覆盖真实路径，也不做模糊匹配。
+        if let Some(aliases) = manifest.get("image_aliases") {
+            let aliases = serde_json::from_value::<BTreeMap<String, String>>(aliases.clone())?;
+            let mut linked = BTreeMap::new();
+            for (alias, original) in aliases {
+                let key = Assets::sprite_path(&alias);
+                let location = additions.get(&Assets::sprite_path(&original))
+                    .with_context(|| format!("missing IMG alias target {original}"))?;
+                ensure!(!additions.contains_key(&key) && linked.insert(key, location.clone()).is_none(),
+                    "ambiguous IMG alias {alias}");
+            }
+            additions.extend(linked);
+        }
         for file in manifest["files"].as_array().context("files missing")? {
             checked(root, file, "path")?;
         }
@@ -381,6 +401,8 @@ pub struct Assets {
     pub(crate) root: PathBuf,
     font_profile: Value,
     dialog_fonts: Option<crate::font::DialogFonts>,
+    pub(crate) picture_font: Option<crate::font::picture::PictureFont>,
+    pub(crate) war_strings: Option<BTreeMap<String, String>>,
     images: BTreeMap<String, CachedImage>,
     image_sources: BTreeMap<String, ImageLocation>,
     #[cfg(target_os = "macos")]
@@ -394,10 +416,18 @@ pub struct Assets {
     animations: BTreeMap<String, Arc<crate::animation::Clip>>,
     priest_weapon_layers: BTreeMap<u32, Arc<[(i32, String)]>>,
     checked_titles: std::collections::BTreeSet<String>,
+    pub(crate) titles: crate::appearance::title::Catalog,
+    pub(crate) emoticons: Option<dnf_pvf::emoticon::EmoticonTypeTags>,
+    pub(crate) title_overrides: crate::appearance::title::Overrides,
+    /// 不同装备动作常指向同一个 IMG，只在首次展开变化路径时检查一次帧表。
+    varied_image_counts: BTreeMap<String, i32>,
     game_animations: BTreeMap<String, Arc<dnf_game::animation::AnimationClip>>,
     armor_resources: Option<Arc<dnf_game::character::action_effects::ArmorResources>>,
+    revival_blast: Option<dnf_game::jobs::player::RevivalBlast>,
     shop_language: std::cell::OnceCell<ShopLanguage>,
     price_table: std::cell::OnceCell<dnf_pvf::equipment::PriceTable>,
+    guild_rules: std::cell::OnceCell<dnf_pvf::guild::GuildRules>,
+    power_rules: std::cell::OnceCell<Arc<dnf_pvf::power::PowerRules>>,
     upgrade_effects: std::cell::OnceCell<dnf_pvf::parameter::UpgradeEffects>,
     equipment_rules: Option<Arc<EquipmentRules>>,
     equipment_index: Option<Arc<dnf_pvf::equipment::Catalog>>,
@@ -428,8 +458,9 @@ pub struct Assets {
     pub(crate) option_sd: dnf_pvf::sd::Document,
 }
 
-/// 只保留已解析的 Waiting 分层。角色身份、位置、裁剪和播放实例由各窗口独立持有。
+/// 只保留已解析的职业动作分层。角色身份、位置、裁剪和播放实例由各窗口独立持有。
 struct Portrait {
+    tag: &'static str,
     job: u8,
     growth: u8,
     appearance: Vec<dnf_protocol::Appearance>,
@@ -448,6 +479,7 @@ struct CachedImage {
     deferred: BTreeMap<usize, ([i32; 2], [usize; 2])>,
 }
 
+#[derive(Clone)]
 struct ImageLocation {
     package: PathBuf,
     entry: usize,
@@ -626,6 +658,8 @@ pub(crate) struct ShopLanguage {
     exact: BTreeMap<String, String>,
     prefixes: BTreeMap<String, String>,
     suffixes: BTreeMap<String, String>,
+    /// Citris.dll 的 g_citrisPkgPreviewMap，以礼包物品编号查 127 号窗的补充帧。
+    pub(crate) previews: BTreeMap<u32, i32>,
 }
 
 impl ShopLanguage {
@@ -767,9 +801,19 @@ impl Assets {
         &mut self,
         character: &dnf_protocol::Character,
     ) -> Result<Arc<crate::appearance::AppearanceMotion>> {
+        self.preview_motion(character, "[waiting motion]")
+    }
+
+    /// 408FF0 雕像读取 Rest，窗口预览读取 Waiting，同一角色的不同动作分开缓存。
+    pub(crate) fn preview_motion(
+        &mut self,
+        character: &dnf_protocol::Character,
+        tag: &'static str,
+    ) -> Result<Arc<crate::appearance::AppearanceMotion>> {
         let growth = character.grow_type();
         if let Some(index) = self.portraits.iter().position(|entry| {
-            entry.job == character.job
+            entry.tag == tag
+                && entry.job == character.job
                 && entry.growth == growth
                 && entry.appearance == character.appearance
         }) {
@@ -779,11 +823,12 @@ impl Assets {
         let motion = Arc::new(crate::appearance::AppearanceMotion::load(
             self,
             character,
-            "[waiting motion]",
+            tag,
         )?);
         self.portraits.insert(
             0,
             Portrait {
+                tag,
                 job: character.job,
                 growth,
                 appearance: character.appearance.clone(),
@@ -807,6 +852,14 @@ impl Assets {
     pub(crate) fn mount_career(&mut self) -> Result<()> {
         if !self.mounted_manifests.contains_key("career-resources.json") {
             self.mount("career-resources.json")?;
+        }
+        Ok(())
+    }
+
+    /// 直接装入战斗地图时也可切到段位昵称，复用设置页的原版段位图集。
+    pub(crate) fn mount_rank_images(&mut self) -> Result<()> {
+        if !self.mounted_manifests.contains_key("option-resources.json") {
+            self.mount("option-resources.json")?;
         }
         Ok(())
     }
@@ -915,6 +968,22 @@ impl Assets {
         }
         let effects = self.upgrade_effects.get().context("missing upgrade effects")?;
         Ok(effects.get(attribute >> 1, attribute & 1 != 0))
+    }
+
+    /// 914236 的规则表在每次装入 PVF 后由申请、通路、突袭和地下城共同读取。
+    pub(crate) fn power_rules(&self) -> Result<Arc<dnf_pvf::power::PowerRules>> {
+        if self.power_rules.get().is_none() {
+            let _ = self.power_rules.set(Arc::new(dnf_pvf::power::PowerRules::load(&self.pvf)?));
+        }
+        self.power_rules.get().cloned().context("missing PowerRules")
+    }
+
+    /// 8CF190 每次载入 PVF 时解析一次公会参数，寄信窗口按帧显示同一份邮费。
+    pub(crate) fn guild_rules(&self) -> Result<&dnf_pvf::guild::GuildRules> {
+        if self.guild_rules.get().is_none() {
+            let _ = self.guild_rules.set(dnf_pvf::guild::GuildRules::load(&self.pvf)?);
+        }
+        self.guild_rules.get().context("missing GuildRules")
     }
 
     /// 单独预览消耗品时只需要价格表，不必建立角色的装备规则。
@@ -1055,6 +1124,42 @@ impl Assets {
         }
         Ok(())
     }
+    /// 同一图集被多个称号、动作和装扮层反复查询，缓存索引数即可，不解压像素。
+    fn image_frame_count(&mut self, image: &str) -> Result<i32> {
+        if let Some(&count) = self.varied_image_counts.get(image) {
+            return Ok(count);
+        }
+        let count = self.sprite_count(image)?;
+        self.varied_image_counts.insert(image.to_owned(), count);
+        Ok(count)
+    }
+
+    /// BAC6E0 的 GetImage 越界时返回图像管理器 +98。40E0EA..40E103 用 Base.img 第 91 帧初始化它。
+    fn missing_image_frame(&mut self) -> Result<(String, i32)> {
+        if !self.image_sources.contains_key("sprite/interface/base.img") {
+            self.mount("town-player-resources.json")?;
+        }
+        Ok(("Interface/Base.img".into(), 91))
+    }
+
+    /// 仅处理清单已核实的越界图标。整张图集缺失时沿用原来的物品窗口路径。
+    pub(crate) fn missing_icon_frame(&mut self, image: &str, index: i32) -> Result<Option<(String, i32)>> {
+        if self.image_sources.contains_key(&Self::sprite_path(image))
+            && index as u32 >= self.image_frame_count(image)? as u32
+        {
+            return self.missing_image_frame().map(Some);
+        }
+        Ok(None)
+    }
+
+    /// BAC6F9 按无符号比较。保留 ANI 帧本身的锚点、时长、事件与其他图形参数。
+    fn resolve_varied_frame(&mut self, image: &mut String, index: &mut i32) -> Result<()> {
+        if *index as u32 >= self.image_frame_count(image)? as u32 {
+            (*image, *index) = self.missing_image_frame()?;
+        }
+        Ok(())
+    }
+
     /// 为公共播放实例注册已解析的原始 ANI 及其 IMG 变化索引，不生成伪造 PVF 文件。
     pub fn varied_animation(
         &mut self,
@@ -1079,7 +1184,8 @@ impl Assets {
                 frame.delay = reference.delay;
             }
             for frame in &mut clip.frames {
-                if let Some((image, _)) = &mut frame.image {
+                if let Some((image, index)) = &mut frame.image {
+                    let varied = image.contains('%');
                     *image = crate::appearance::image_path(image, variation)?;
                     // ADBD76..ADBD9E、AD5C82：装备帧没有图像时仍然推进时钟。
                     if !self.missing_ani_images.is_empty() {
@@ -1088,7 +1194,11 @@ impl Assets {
                             && !self.image_sources.contains_key(&key)
                         {
                             frame.image = None;
+                            continue;
                         }
+                    }
+                    if varied {
+                        self.resolve_varied_frame(image, index)?;
                     }
                 }
             }
@@ -1129,6 +1239,22 @@ impl Assets {
         self.armor_resources = Some(resources.clone());
         Ok(resources)
     }
+    /// 读图时准备冲击波声明和两层的压缩图集，像素仍按可见帧解码，避免挤占移动端贴图预算。
+    pub(crate) fn revival_blast(&mut self) -> Result<dnf_game::jobs::player::RevivalBlast> {
+        if let Some(blast) = &self.revival_blast {
+            return Ok(blast.clone());
+        }
+        let blast = dnf_game::jobs::player::RevivalBlast::load(&self.pvf)?;
+        for path in blast.animations() {
+            let clip = self.animation(path)?;
+            if let Some((image, _)) = clip.frames.iter().find_map(|frame| frame.image.as_ref()) {
+                self.sprite_count(image)?;
+            }
+        }
+        self.revival_blast = Some(blast.clone());
+        Ok(blast)
+    }
+
     /// 从本地清单加载键盘名称表和设置窗口布局，不把 EXE 地址当成运行时路径。
     pub(crate) fn mount_options(&mut self) -> Result<()> {
         self.mount("option-resources.json")?;
@@ -1243,6 +1369,11 @@ impl Assets {
         dnf_pvf::channel::strings(&raw)
     }
 
+    /// Citris.dll 的中文图中文字替换只在加载本地语言表时启用。
+    pub(crate) fn chinese_numbered_strings_loaded(&self) -> bool {
+        self.mounted_manifests.contains_key("character-language.json")
+    }
+
     /// 挂载本机 Citris 原始中文编号词条，角色窗口与公共弹窗按相同编号取文案。
     pub fn load_chinese_numbered_strings(&mut self) -> Result<()> {
         self.mount("character-language.json")?;
@@ -1332,6 +1463,8 @@ impl Assets {
             touch_controls: false,
             font_profile,
             dialog_fonts: None,
+            picture_font: None,
+            war_strings: None,
             images: BTreeMap::new(),
             image_sources,
             #[cfg(target_os = "macos")]
@@ -1345,11 +1478,18 @@ impl Assets {
             animations: BTreeMap::new(),
             priest_weapon_layers: BTreeMap::new(),
             checked_titles: Default::default(),
+            titles: Default::default(),
+            emoticons: None,
+            title_overrides: Default::default(),
+            varied_image_counts: Default::default(),
             game_animations: BTreeMap::new(),
             armor_resources: None,
+            revival_blast: None,
             shop_language: Default::default(),
             equipment_index: None,
             price_table: Default::default(),
+            guild_rules: Default::default(),
+            power_rules: Default::default(),
             upgrade_effects: Default::default(),
             equipment_rules: None,
             missing_item_icons: Default::default(),
@@ -1397,7 +1537,6 @@ impl Assets {
     }
 
     /// 统一校验随包字体正文并读取清单指定的字面序号。
-    #[cfg(not(target_os = "android"))]
     pub(crate) fn bundled_font(&self) -> Result<crate::font::FontSource> {
         let faces = self.font_profile["faces"]
             .as_array()
@@ -1431,21 +1570,23 @@ impl Assets {
         })
     }
 
+    /// 对话和图内文字共用已登记的字体文件、字面和摘要校验，分别建立所需的字号缓存。
+    pub(crate) fn title_face(&self) -> Result<(dnf_pvf::FileBytes, usize, Value)> {
+        let record: Value = serde_json::from_slice(
+            &fs::read(self.root.join("npc-dialog-font.json"))
+                .context("configure NPC font with tools/configure_ui_font.py --npc-dialog")?,
+        )?;
+        let raw = checked_file(&self.root, &record, "path")?;
+        let index = usize::try_from(record["face_index"].as_u64().context("dialog font face missing")?)?;
+        Ok((raw, index, record))
+    }
+
     /// 首次打开对话框时按平台选取字体，普通界面继续使用原配置。
     pub(crate) fn dialog_fonts(&mut self) -> Result<&mut crate::font::DialogFonts> {
         if self.dialog_fonts.is_none() {
             #[cfg(windows)]
             let fonts = {
-                let record: Value = serde_json::from_slice(
-                    &fs::read(self.root.join("npc-dialog-font.json"))
-                        .context("configure NPC font with tools/configure_ui_font.py --npc-dialog")?,
-                )?;
-                let raw = checked_file(&self.root, &record, "path")?;
-                let index = usize::try_from(
-                    record["face_index"]
-                        .as_u64()
-                        .context("dialog font face missing")?,
-                )?;
+                let (raw, index, record) = self.title_face()?;
                 crate::font::DialogFonts::new(raw, index, serde_json::from_value(record)?)?
             };
             #[cfg(not(windows))]
@@ -1480,30 +1621,21 @@ impl Assets {
         key[7..].make_ascii_lowercase();
     }
 
-    /// 原包部分称号的末帧越过 IMG 索引。只清空对应帧的图像，保留时间轴和事件。
+    /// BAC77C → BB1620 取管理器的缺图帧。40E0D2..40E103 将 Base 的 91 帧登记到 +98。
     pub(crate) fn check_title_frames(&mut self, path: &str) -> Result<()> {
         let path = normalize(path);
         if self.checked_titles.contains(&path) {
             return Ok(());
         }
         let clip = self.animation(&path)?;
-        let mut counts = BTreeMap::new();
         for (i, frame) in clip.frames.iter().enumerate() {
             let Some((image, index)) = &frame.image else {
                 continue;
             };
-            let count = match counts.entry(image) {
-                std::collections::btree_map::Entry::Occupied(e) => *e.get(),
-                std::collections::btree_map::Entry::Vacant(e) => {
-                    *e.insert(self.sprite_image(Self::sprite_path(image))?.frames().len())
-                }
-            };
-            if *index as usize >= count {
-                let visual = self
-                    .animations
-                    .get_mut(&path)
-                    .context("title ANI missing")?;
-                Arc::make_mut(visual).frames[i].image = None;
+            if *index as u32 >= self.image_frame_count(image)? as u32 {
+                let fallback = self.missing_image_frame()?;
+                let visual = self.animations.get_mut(&path).context("title ANI missing")?;
+                Arc::make_mut(visual).frames[i].image = Some(fallback);
             }
         }
         self.checked_titles.insert(path);

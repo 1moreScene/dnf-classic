@@ -91,12 +91,13 @@ class ChatInput(unittest.TestCase):
         inactive = dict(type='window_focus', value=False)
         active = dict(type='window_focus', value=True)
         start += town.walk('Down', 600)
-        leader = start + town.walk('Left', 600) + [key(), text('街道甲'), key(), first, inactive, reply, checkpoint('nearby'), active,
+        # 本人回显与对方回复可能在同一批通知里。发送方等回复后逐行核对两条正文，接收方仍先等来信。
+        leader = start + town.walk('Left', 600) + [key(), text('街道甲'), key(), inactive, reply, checkpoint('nearby'), active,
                           roster, dict(type='click', control='party-edit'),
                           dict(type='click', control='party-save'), sync,
                           dict(type='wait_status', invitation=True),
                           dict(type='click', control='party-yes'), sync, pair,
-                          dict(type='wait_status', chat_ready=True), key(), text('/p 队内甲'), key(), party, inactive, last]
+                          dict(type='wait_status', chat_ready=True), key(), text('/p 队内甲'), key(), inactive, last]
         guest = start + [inactive, first, active, key(), text('街道乙'), key(), reply, checkpoint('nearby'),
                          dict(type='wait_status', party_count=1), roster,
                          dict(type='click', control='party-details-1'),
@@ -200,6 +201,23 @@ class ChatInput(unittest.TestCase):
             self.assertEqual(lines(state['party'])[-6:], history[:6])
             self.assertEqual(lines(state['end']), history[-8:])
 
+    def test_guild_chat(self):
+        """选角拿到公会后通过输入栏切换公会、附近，只有附近发言会生成头顶气泡。"""
+        from contextlib import closing
+        import mysql_database
+        self.create()
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
+            db.execute("INSERT INTO guilds(guild_id,name) VALUES(1,'同盟')")
+            db.execute("INSERT INTO guild_state(guild_id,master,level) VALUES(1,1,1)")
+            db.execute("INSERT INTO guild_members(character_id,guild_id,grade) VALUES(1,1,1)")
+        events = ENTER + [key(), text('/g 公会集合'), key(), wait_echo('公会集合'),
+                          checkpoint('guild'), key(), text('/a 附近集合'), key(), wait_echo('附近集合')]
+        report, _ = self.ui(events, 'guild-chat')
+        sent = report['checkpoints']['guild']
+        self.assertIn('发言甲 : 公会集合', lines(sent))
+        self.assertEqual(balloons(sent), [])
+        self.assertEqual(balloons(report), ['附近集合'])
+
     def test_balloon(self):
         """切到系统页，普通话仍在角色头顶出现。后发言覆盖并独立重计三秒。"""
         self.create()
@@ -267,9 +285,10 @@ class ChatInput(unittest.TestCase):
     def test_unavailable_shortcuts(self):
         """未支持的频道、无队伍和粘贴的多重频道前缀都不得自动改发附近。"""
         self.create()
-        drafts = ['/w 发言乙 单独', '/R 回复', '/g 公会', '/M 师徒', '/p 队内', '/a /w 发言乙 私聊',
+        drafts = ['/w 发言乙', '/R', '/g 公会', '/M /a 师徒', '/p 队内', '/a /w 发言乙 私聊',
+                  '/w 发言乙 /a 私聊', '/w  发言乙 目标前有空格',
                   '//unknown 40', '//ping 40 50', '//ping -1', '//ping 601']
-        events = ENTER + [key()]
+        events = ENTER + [checkpoint('before'), key()]
         for i, draft in enumerate(drafts):
             events += [key('SelectAll'), text(draft), key(), checkpoint(str(i))]
         events += [key('SelectAll'), text('/A 公开'), key(), wait_echo('公开')]
@@ -279,10 +298,46 @@ class ChatInput(unittest.TestCase):
             self.assertIn('chat:input:edit', state['control_names'])
             index = state['control_names'].index('chat:input:edit')
             self.assertEqual(state['ui']['states'][index]['editor']['text'], draft)
-        history = lines(report)
-        self.assertEqual(''.join(history[:-1]), characters.WELCOME)
-        self.assertEqual(history[-1], '发言甲 : 公开')
+        # 保留入城时实际下发的公告。只有最后一次明确切换到附近才允许新增历史。
+        self.assertEqual(lines(report), lines(report['checkpoints']['before']) + ['发言甲 : 公开'])
         self.assertEqual(balloons(report), ['公开'])
+
+    def test_whisper_reply(self):
+        """两名正式客户端同屏发信、回信、退出悄悄话，核对接收者不会看到发送端私聊气泡。"""
+        accounts = [self.player(name, False) for name in ('发言甲', '发言乙')]
+        start = ENTER + town.enter_street() + [dict(type='wait_status', town_players=1)]
+        first = dict(type='wait_status', chat_last='发言甲 : 私聊甲')
+        reply = dict(type='wait_status', chat_last='发言乙 : 私聊乙', chat_ready=True)
+        public = dict(type='wait_status', chat_last='发言甲 : 普通发言')
+        sender = start + [key(), text('/W 发言乙 '), checkpoint('target'), text('私聊甲'), key(),
+                          reply, checkpoint('answered'), key(), checkpoint('repeat'),
+                          key('Backspace'), checkpoint('clear'), text('普通发言'), key(), public,
+                          checkpoint('end')]
+        recipient = start + [first, checkpoint('incoming'), key(), text('/r '), checkpoint('target'),
+                             text('私聊乙'), key(), public, checkpoint('end')]
+        a, b = parties.PartyTests.clients(self, accounts, [sender, recipient], output='chat')
+        for owner, other in [(a, '发言乙'), (b, '发言甲')]:
+            target = owner['target']
+            idx = target['control_names'].index('chat:input:recipient')
+            self.assertEqual(target['ui']['states'][idx]['text'], f'给[{other}] : ')
+        self.assertEqual(balloons(b['incoming']), [])
+        self.assertIn('chat:input:recipient', a['repeat']['control_names'])
+        self.assertNotIn('chat:input:recipient', a['clear']['control_names'])
+        self.assertEqual(lines(a['end'])[-3:], ['给[发言乙] : 私聊甲', '发言乙 : 私聊乙', '发言甲 : 普通发言'])
+        self.assertEqual(lines(b['end'])[-3:], ['发言甲 : 私聊甲', '给[发言甲] : 私聊乙', '发言甲 : 普通发言'])
+
+    def test_whisper_no_sender(self):
+        """逐字输入没有收件人的回复。错误提示由原版词条给出，草稿不能在下一次按键时泄露。"""
+        self.create()
+        notice = '答复悄悄话功能只能在收到悄悄话后使用'
+        events = ENTER + [checkpoint('before'), key(), text('/r '), text('不'), text('要'), text('公开'),
+                          checkpoint('draft'), key(), dict(type='wait_status', chat_last=notice)]
+        report, _ = self.ui(events, 'whisper-no-sender')
+        draft = report['checkpoints']['draft']
+        idx = draft['control_names'].index('chat:input:edit')
+        self.assertEqual(draft['ui']['states'][idx]['editor']['text'], '/r 不要公开')
+        self.assertEqual(balloons(report), [])
+        self.assertEqual(lines(report), lines(report['checkpoints']['before']) + [notice])
 
     def test_local_command(self):
         """按键输入命令后立即正常发言，正文中间的双斜线不触发命令。"""
@@ -377,7 +432,7 @@ class ChatInput(unittest.TestCase):
         events += [dict(type='preedit', text='dui'), key('Tab'), dict(type='preedit', text=''),
                    key(), wait_echo('队内'), key(), text('/a 街道'), key(), wait_echo('街道'),
                    key(), text('/p 组队'), key(), wait_echo('组队'), key(), key('Tab'),
-                   text('切换'), key(), wait_echo('切换'), checkpoint('all')]
+                   dict(type='wait_status', control='chat:input:channel', button_frame=61), key('Tab'), text('切换'), key(), wait_echo('切换'), checkpoint('all')]
         events += click(72, 45)
         report, _ = self.ui(events, 'channels')
         states = report['checkpoints']

@@ -2,7 +2,7 @@
 use crate::global::window::GetStateCashShop;
 use super::{Assets, Result, Scene, layout};
 use crate::{game_ui::GameUi, scene::ControlId};
-use dnf_pvf::equipment::{EXPERT, LETHE, MONARCH};
+use dnf_pvf::equipment::{AUCTION_COUPON, EXPERT, LETHE, MONARCH, PRIVATE_STORE};
 
 const IMAGE: &str = "interface/premiumservice.img";
 
@@ -14,7 +14,13 @@ struct Service {
 }
 
 // EB9E80 的两列 IMG 帧，名称编号来自 43FC00。
-const SERVICES: [Service; 3] = [
+const SERVICES: [Service; 5] = [
+    Service {
+        kind: PRIVATE_STORE,
+        glow: -1,
+        text: -1,
+        name: 1951,
+    },
     Service {
         kind: MONARCH,
         glow: 14,
@@ -26,6 +32,12 @@ const SERVICES: [Service; 3] = [
         glow: 16,
         text: 15,
         name: 3132,
+    },
+    Service {
+        kind: AUCTION_COUPON,
+        glow: -1,
+        text: -1,
+        name: 13025,
     },
     Service {
         kind: LETHE,
@@ -77,6 +89,7 @@ impl Banner {
         if self.pending && !GetStateCashShop(ui) {
             self.pending = false;
             self.rows.clear();
+            let mut announced = false;
             for service in &SERVICES {
                 let seconds = ui.data.premium_seconds(service.kind);
                 if seconds == 0 {
@@ -95,14 +108,18 @@ impl Banner {
                     .replacen("%s", assets.strings.getStr(service.name)?, 1)
                     .replacen("%d", &value.to_string(), 1);
                 ui.chatting.system_notice(30, line);
-                self.rows.push(service);
+                announced = true;
+                // A49874 对个人商店和拍卖行跳过横幅，仍保留 A4975F 的聊天提示。
+                if service.glow >= 0 {
+                    self.rows.push(service);
+                }
             }
             self.alpha = 0;
             self.start = (!self.rows.is_empty()).then_some(now);
             if self.start.is_some() {
                 assets.mount("premium-resources.json")?;
-                return Ok(true);
             }
+            return Ok(announced);
         }
         let Some(start) = self.start else {
             return Ok(false);

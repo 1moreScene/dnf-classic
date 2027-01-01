@@ -254,7 +254,7 @@ impl Monster {
         let def = r.data.explosion.clone();
         let (parameter, data) = r.creation();
         // 7CD133、7CBEA0 退场前将 04 定格到攻击点，不能同步本体的场外隐藏坐标。
-        self.publish_robot_impact_motion(party,now);
+        self.publish_creation_motion(party,now);
         let id=self.publish_robot_explosion(player,party,now,def,pos,parameter,data)?;
         self.rx78_effect(&mut player.particles, id, pos, now)
     }

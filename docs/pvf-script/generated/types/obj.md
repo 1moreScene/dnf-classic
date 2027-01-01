@@ -59,7 +59,7 @@
 | [category] | 3 | 3 | passiveobject/actionobject/breakableobject/waterway.obj:16 | 顺序读取类别列表，专用类别判断待核对 |
 | [create delay] | 43 | 20 | passiveobject/creature/belzebuite/hell_breath.obj:25 | 超过所声明的毫秒数后启动该粒子 |
 | [create sound] | 7 | 6 | passiveobject/creature/belzebuite/hell_breath.obj:27 | 当前粒子启动时播放一次的声音 |
-| [destroy particle] | 332 | 332 | passiveobject/actionobject/map/haze/drum_map1.obj:12 | 销毁时的 PTL 相对路径。4ACF86 经 4B07E0 装配到 +7A0，指针为空时 4ADBC9 跳过发射，继续销毁。见[根特夜间果袋](../../antberr.md)。 |
+| [destroy particle] | 332 | 332 | passiveobject/actionobject/map/haze/drum_map1.obj:12 | 销毁时的 PTL 相对路径。4ACF86 经 4B07E0 装配到 +7A0，指针为空时 4ADBC9 跳过发射。普通物件移除自身时，4ADBD7…4ADC33 重置发射器、写入世界坐标并只向场景交付一批粒子。见[根特夜间果袋](../../antberr.md)和[利库天井](../../ridge.md#哥布林投石车与雪球)。 |
 | [die when parent die] | 2 | 2 | passiveobject/actionobject/monster/magneus/lightning_item1.obj:9 | 父对象死亡时销毁的声明。该版 OBJ 分派未安装，保留原文 |
 | [diff rotation] | 74 | 74 | passiveobject/actionobject/spc/airsword/airsword00.obj:39 | 允许转向的角差上限，达到时维持原整数角度 |
 | [etc action] | 493 | 482 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/namgyu_blue/start_tile_red02.obj:24 | 额外 ACT 表，CUSTOM 使用零起下标，保留空槽 |
@@ -86,7 +86,7 @@
 | [is hp by difficulty] | 29 | 29 | passiveobject/actionobject/map/gentdefence/alaram.obj:18 | 难度与生命值关联声明。该版 OBJ 分派未安装，保留原文 |
 | [last action] | 70 | 66 | passiveobject/actionobject/monster/bubble.obj:24 | 本体移出场景时按移除位置和朝向创建独立 ACT。主体动画结束后回收，帧触发的召唤沿用原来源身份。详见 [末动作](../../last-action.md)。 |
 | [layer level] | 188 | 188 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/namgyu_blue/start_tile_red02.obj:14 | 同层排序声明。该版 OBJ 分派未安装，保留原文 |
-| [layer] | 3956 | 3956 | passiveobject/common/freezegasvertical.obj:3 | 地图绘制层 |
+| [layer] | 3956 | 3956 | passiveobject/common/freezegasvertical.obj:3 | 物件的地图绘制层，90DBAE 默认为 [normal]。4AC846 把模板 +14 复制到实例 +C4。带运动 PTL 的物件也按 OBJ 的层登记，见[斯卡萨](../../scasa.md)。 |
 | [max rotation] | 105 | 105 | passiveobject/actionobject/spc/airsword/airsword00.obj:35 | 每秒最大转角，零时在检查点直接对准 |
 | [name] | 3063 | 3063 | passiveobject/common/freezegasvertical.obj:17 | 名称或本地化引用 |
 | [object destroy condition] | 704 | 704 | passiveobject/actionobject/map/haze/drum_map1.obj:18 | 反引号子指令表，含条件、时限、销毁与命中生成表 |

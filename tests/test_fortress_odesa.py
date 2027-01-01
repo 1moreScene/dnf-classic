@@ -28,6 +28,57 @@ def replay(*args, **env):
 class Odesa(unittest.TestCase):
     """原指令与 Rust 运行结果分别核对。"""
 
+    def test_guard_vision(self):
+        """原 547560 从单人候选表索敌，再检查护卫的追击和退避落点。"""
+        from test_monster_control import OriginalMaster
+        from unicorn.x86_const import UC_X86_REG_EIP, UC_X86_REG_ESI, UC_X86_REG_ESP
+
+        m = OriginalMaster()
+        target, ai = 0x2020000, 0x2060000
+        m.write(m.obj + 0x3008, ai)
+        m.write(ai, m.obj)
+        m.write(ai + 0x248, 400, 1500, 1)  # rod_aradman.mob 的视野及缺省后视、换目标许可
+        m.write(ai + 0x6c, 50)
+        m.write(m.obj + 0x47c, 100)
+        m.write(target, m.table, 130, 315, 0x111)
+        m.write(target + 0x1e0, 45)
+        m.write(m.world + 0x90, m.arr, m.arr + 4)
+        m.write(m.arr, target)
+        # 在公共夹具之外隔离异常状态查询和选敌语音。距离、视野、选敌和落点都走原指令。
+        for offset, code in [(0x434, '31c0c20400'), (0x56c, 'c20800')]:
+            m.write(m.table + offset, m.stop + offset)
+            m.cpu.mem_write(m.stop + offset, bytes.fromhex(code))
+
+        # MAP 11100 六个原始坐标，追加两组同纵深边界。玩家依次位于 (130,315) 和 (220,315)。
+        guards = [(620, 229), (551, 237), (718, 259), (206, 261), (565, 278), (692, 321)]
+        for px, distances in [(130, [572, 499, 618, 200, 453, 562]),
+                              (220, [497, 425, 534, 186, 367, 472])]:
+            m.write(target + 4, px)
+            points = guards + [(px + 559, 315), (px + 560, 315)]
+            for (x, y), distance in zip(points, distances + [559, 560], strict=True):
+                with self.subTest(guard=(x, y), player_x=px):
+                    m.write(m.obj + 4, x, y)
+                    m.write(ai + 0x2d0, 0)
+                    self.assertEqual(m.call(0x408580, m.obj, target, 0), distance)
+                    # 目的地检查之后、思考时钟之前，无命令和旧目标时 7AC995 调用 547560。
+                    m.cpu.reg_write(UC_X86_REG_ESI, m.obj)
+                    m.cpu.reg_write(UC_X86_REG_ESP, m.stack)
+                    m.cpu.emu_start(0x7ac977, 0x7ac99a, count=10000)
+                    self.assertEqual(m.cpu.reg_read(UC_X86_REG_EIP), 0x7ac99a)
+                    self.assertEqual(m.read(ai + 0x2d0), target if distance <= 559 else 0)
+                    m.call(0x546520, ai, 0)
+                    self.assertEqual(m.call(0x547660, ai) & 255, distance <= 559)
+                    self.assertEqual(m.cpu.reg_read(UC_X86_REG_EIP), m.stop)
+                    if distance <= 559:
+                        self.assertEqual(m.read(ai + 0x440), px + (22 if x >= px else -22))
+                        self.assertEqual(m.read(ai + 0x444), 315)
+                    # 7ACAA1 另可提交模式 2。横距大于 400 时，已有目标也会选择自己的位置。
+                    if distance <= 559 and abs(x - px) > 400:
+                        m.call(0x546520, ai, 2)
+                        self.assertEqual(m.call(0x547660, ai) & 255, 1)
+                        self.assertEqual(m.cpu.reg_read(UC_X86_REG_EIP), m.stop)
+                        self.assertEqual((m.read(ai + 0x440), m.read(ai + 0x444)), (x, y))
+
     def test_dispatch(self):
         """从 7C22C0 和 610710 读取本区实际构造器及更新槽。"""
         from unicorn import UC_HOOK_CODE
@@ -113,6 +164,8 @@ class Odesa(unittest.TestCase):
             base = Path(folder)
             (base / 'cases.json').write_text(json.dumps(CASES))
             replay('--include-ignored', 'monster_action_audit', 'odesa_',
+                   'mob_destination_evade', 'ai_map_evade_direction', 'monster_script_search_',
+                   'monster_act_random_target', 'monster_act_targeting',
                    'monster_salvo_rocket_mark', 'monster_salvo_bunker_layers',
                    MONSTER_AUDIT=folder, UNDERFOOT_PROBES='1')
             rows = [json.loads(line) for line in (base / 'combat.jsonl').read_text().splitlines()]

@@ -9,7 +9,9 @@ use std::collections::BTreeMap;
 fn session(row: crate::Stored, data: dnf_protocol::player::PlayerData) -> Session {
     Session {
         loaded_mail: Default::default(),
+        town_announced: false,
         guild_registration: Default::default(),
+        mentor_clock: Default::default(),
         channel: crate::channel::OPEN[0],
         ticket: Default::default(),
         actor_id: 1,
@@ -28,11 +30,11 @@ fn session(row: crate::Stored, data: dnf_protocol::player::PlayerData) -> Sessio
         }),
         agit_origin: None,
         next_expiry: 0,
+        daily_items: Default::default(),
+        creature_clock: Default::default(),
         next_lock_sync: 0,
         area_dirty:false,
-        growth_version:0,
         premium_version:0,
-        premium_external:0,
         pending_returns:false,
         retry_returns:false,
         next_premium_sync: 0,

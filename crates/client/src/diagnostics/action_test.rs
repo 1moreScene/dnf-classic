@@ -154,6 +154,86 @@ fn light_sword_audio() -> Result<()> {
     Ok(())
 }
 
+/// 连突刺的武器声、剑气声和受击声各自单独混音，避免同时播放的声音掩盖漏播。
+#[test]
+fn swordman_thrust_audio() -> Result<()> {
+    use crate::audio::{AudioProcessor, Command, Group, RATE, SceneAudio};
+    use dnf_game::character::{StateRequest, state::CharacterState, weapon::SwordmanWeapon::*};
+    use dnf_game::jobs::swordman::state::SwordmanState;
+
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let mut game = ActionTest::load(&mut assets, 0)?;
+    let pos = game.actor.runtime.position();
+    let mut mixer = AudioProcessor::open(&root)?;
+    mixer.set_scene(&[], pos[0])?;
+    for (kind, swing, impact) in [
+        (ShortSword, "MINERALSWDB", "MINERAL_SWDB_HIT"),
+        (Katana, "KATANAB", "KATANAB_HIT"),
+        (Blunt, "STICKB_01", "STICKB_HIT_01"),
+        (GreatSword, "SQUARESWDB", "SQUARESWDB_HIT"),
+        (LightSword, "BEAMSWDB", "BEAMSWDB_HIT"),
+    ] {
+        for hit in [false, true] {
+            game.actor = PlayerCharacter::load_level(&assets.pvf, pos.map(|v| v as f32), kind.index(), 0, 60, 1)?;
+            game.actor.install_skills(&assets.pvf, &[[11, 1], [27, 1], [4, 3]])?;
+            game.hit = None;
+            if hit {
+                game.enable_hit_target(&mut assets, 0, true, 0)?;
+                game.hit.as_mut().unwrap().target.runtime.hp.value = 100000;
+            }
+            game.actor.receive_state(&StateRequest {
+                state: CharacterState::for_job(SwordmanState::DashAttackMultiHit),
+                arguments: vec![],
+                priority: 1,
+                sent: true,
+            })?;
+            let mut audio = SceneAudio::default();
+            audio.listener = pos[0];
+            let mut events = Vec::new();
+            for now in (0..1000).step_by(16) {
+                game.actor.update(now, &Default::default(), None)?;
+                game.actor.apply_local_notifications()?;
+                if let Some(target) = &mut game.hit {
+                    let map = game.world.collision_map();
+                    target.update(now, map)?;
+                    target.check_attack(&mut game.actor, map)?;
+                    audio.actor(1, &mut target.target);
+                }
+                game.actor.advance_particles(&assets.pvf)?;
+                audio.actor(0, &mut game.actor);
+                for command in audio.drain() {
+                    let Command::Play { tag, group, x } = &command else { continue };
+                    if tag == "THRUST_BEAMS" {
+                        let beam = &game.actor.objects.instances[0];
+                        assert_eq!(beam.definition.index, 20020);
+                        assert_eq!(*group, Group::Object(beam.id, -1));
+                        assert_eq!(*x, Some(beam.position()[0]));
+                    } else if tag == impact {
+                        assert_eq!(game.hit.as_ref().unwrap().last_hit_ms, Some(now));
+                    } else if tag != swing {
+                        continue;
+                    }
+                    events.push(tag.clone());
+                    mixer.apply(command)?;
+                    let mut pcm = vec![[0.; 2]; RATE as usize];
+                    mixer.mix(&mut pcm)?;
+                    assert!(pcm.iter().flatten().any(|s| s.abs() > 0.001), "{events:?}");
+                }
+            }
+            let mut expected = vec![swing];
+            if kind == LightSword {
+                expected.push("THRUST_BEAMS");
+            }
+            if hit {
+                expected.push(impact);
+            }
+            assert_eq!(events, expected, "{kind:?}, hit={hit}");
+        }
+    }
+    Ok(())
+}
+
 /// 离屏加载完整鬼剑士动作表，按正常帧推进施放和武器变体。只在指定目录时保存抽帧。
 #[test]
 fn swordman_render() -> Result<()> {

@@ -157,6 +157,7 @@ fn advance(p: &mut PlayerCharacter, time: i32) -> Result<()> {
 fn at_mechanic_gseries_assembly_peer() -> Result<()> {
     let a = crate::test_archive()?;
     let map = CNRDMap {
+        original_gate_cells: Default::default(),
         tiles: vec![vec![[0; 14]; 45]; 60],
         extended_tiles: vec![],
         virtual_movable_area: vec![],
@@ -296,6 +297,7 @@ fn at_mechanic_gseries_team() -> Result<()> {
     };
     let a = crate::test_archive()?;
     let map = CNRDMap {
+        original_gate_cells: Default::default(),
         tiles: vec![vec![[0; 14]; 45]; 60],
         extended_tiles: vec![],
         virtual_movable_area: vec![],

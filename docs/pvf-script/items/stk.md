@@ -13,13 +13,13 @@
 | [/booster info] | 结束标记；对应开始项的含义待证 | 待证 | 215 / 215 | 无直接参数 | stackable/cash/booster_adventureratgn.stk:75 | stackable:0x8d9023 |
 | [/cera] | 结束标记；对应开始项的含义待证 | 待证 | 178 / 78 | 无直接参数 | stackable/cash/booster_adventureratgn.stk:62 | 本次区间无同名直接引用 |
 | [/consume item] | 结束标记；对应开始项的含义待证 | 待证 | 8 / 8 | 无直接参数 | stackable/chaotictrump_apophis.stk:37 | 本次区间无同名直接引用 |
-| [/creature] | 结束标记；对应开始项的含义待证 | 待证 | 15 / 13 | 无直接参数 | stackable/cash/christmas_inboosterft.stk:42 | 本次区间无同名直接引用 |
+| [/creature] | 结束 [creature] 段；在 [booster info] 内为宠物奖励组。按组内权重选择物品，宠物蛋以未孵化的单件 EQU 发放 来源：docs/resources/booster.md；docs/pvf-script/creature-inventory.md | 词法结束标记；开始项：8D85E8、8D8FF3..8D91BC、STK 160 | 15 / 13 | 无直接参数 | stackable/cash/christmas_inboosterft.stk:42 | 本次区间无同名直接引用 |
 | [/emblem] | 结束标记；对应开始项的含义待证 | 待证 | 6 / 1 | 无直接参数 | stackable/cash/box_dreamfighteremblem.stk:50 | 本次区间无同名直接引用 |
 | [/enchant] | 结束 [enchant] 段；附魔属性段；8D9ADF 调用公共 8D3360，与 EQU 属性读取复用；持有不直接成为常驻属性 来源：docs/pvf-script/equipment.md；docs/pvf-script/evidence/equipment-exe.json | 词法结束标记；开始项：已有装扮读取及有限消费者证据 | 603 / 603 | 无直接参数 | sample/stackablesample-monster_card.stk:128 | 本次区间无同名直接引用 |
 | [/equipment] | 结束标记；对应开始项的含义待证 | 待证 | 28 / 28 | 无直接参数 | stackable/cash/booster_dreamfighterblood.stk:31 | 本次区间无同名直接引用 |
 | [/etc] | 结束标记；对应开始项的含义待证 | 待证 | 133 / 90 | 无直接参数 | stackable/10014001/10014791.stk:28 | 本次区间无同名直接引用 |
 | [/if] | 结束 [if] 段；条件段，后接 then；既有读取未证明条件调度执行 来源：docs/pvf-script/equipment.md；docs/pvf-script/evidence/equipment-exe.json | 词法结束标记；开始项：已有装扮读取及有限消费者证据 | 6 / 6 | 无直接参数 | stackable/emblem/platinum/emblem_platinumatk1.stk:42 | equipment_ability:0x8d363b |
-| [/int data] | 结束 [int data] 段；供具体代码读取的有序整数资料；各类型布局不同，禁止统一解释 来源：PVF:sample/equipmentsample.equ | 词法结束标记；开始项：原 EQU 样例注释；当前支持须另核 | 3090 / 3090 | 无直接参数 | sample/stackablesample-legacy.stk:27 | 本次区间无同名直接引用 |
+| [/int data] | 结束 [int data] 段；有序整数向量，各类型布局不同。[feed] 的三个整数依次为技能蓄积时间修正的持续秒数、时间变化百分比、饱食度回复点数。本版 24 为 300、−20、30。 来源：docs/pvf-script/creature.md；docs/pvf-script/items/parameter-layouts.md | 词法结束标记；开始项：CreatureRules.ReadCreatureFeedRule、stackable/cash/creature/creature_food.stk | 3090 / 3090 | 无直接参数 | sample/stackablesample-legacy.stk:27 | 本次区间无同名直接引用 |
 | [/package data] | 结束 [package data] 段；普通/商城礼包资料，旧样例为物品编号、数量对；其他礼包子段独立核验 来源：PVF:sample/stackablesample.stk | 词法结束标记；开始项：原 STK 样例注释；当前支持须另核 | 590 / 590 | 无直接参数 | sample/stackablesample.stk:61 | 本次区间无同名直接引用 |
 | [/skill levelup] | 结束 [skill levelup] 段；职业、技能编号、等级变化量三元组；既有消费对本职业或公共已学技能追加生效等级 来源：docs/pvf-script/equipment.md；docs/pvf-script/evidence/equipment-exe.json | 词法结束标记；开始项：已有装扮读取及有限消费者证据 | 109 / 109 | 无直接参数 | sample/stackablesample-monster_card.stk:127 | 本次区间无同名直接引用 |
 | [/special avatar] | 结束标记；对应开始项的含义待证 | 待证 | 64 / 19 | 无直接参数 | stackable/cash/luckybag_fighter.stk:320 | 本次区间无同名直接引用 |
@@ -62,8 +62,8 @@
 | [cooltime maintenance] | 待证：当前只有脚本实例及静态定位，未确认字段含义 | 待证 | 25 / 25 | 整数×3 | stackable/chaotictrump_decyang.stk:34 | stackable:0x8d89b9 |
 | [cooltime] | 条件触发冷却参数，独立于物品 cool time；计时与结算待核 来源：docs/pvf-script/equipment.md；docs/pvf-script/evidence/equipment-exe.json | 已有装扮读取及有限消费者证据 | 6 / 6 | 整数×1 | stackable/emblem/platinum/emblem_platinumatk1.stk:38 | equipment_ability:0x8d3654 |
 | [creation rate] | 样例注明生成比例；不能当成最终掉落概率，归一化规则待核 来源：PVF:sample/equipmentsample.equ | 原 EQU 样例注释；当前支持须另核 | 313 / 313 | 整数×1 | sample/stackablesample-legacy.stk:5 | stackable:0x8d82a3 |
-| [creature minimum level] | 宠物道具所需宠物最低等级；具体喂食/使用判定另核 来源：docs/pvf-script/item-info.md；docs/resources/item-hover.md | 已有字段和说明消费者证据 | 3 / 3 | 整数×1 | stackable/cash/creature/creature_food.stk:20 | stackable:0x8d8de1 |
-| [creature] | 待证：当前只有脚本实例及静态定位，未确认字段含义 | 待证 | 15 / 13 | 整数×16 | stackable/cash/christmas_inboosterft.stk:25 | stackable:0x8d85e8 |
+| [creature minimum level] | 宠物道具要求的最低宠物等级。饲料与当前出战宠物等级比较。 来源：docs/pvf-script/creature.md | 8D8DE1、CreatureRules.ReadCreatureFeedRule | 3 / 3 | 整数×1 | stackable/cash/creature/creature_food.stk:20 | stackable:0x8d8de1 |
+| [creature] | 在 [booster info] 内为宠物奖励组。按组内权重选择物品，宠物蛋以未孵化的单件 EQU 发放 来源：docs/resources/booster.md；docs/pvf-script/creature-inventory.md | 8D85E8、8D8FF3..8D91BC、STK 160 | 15 / 13 | 整数×16 | stackable/cash/christmas_inboosterft.stk:25 | stackable:0x8d85e8 |
 | [critical hit] | 旧样例注明暴击概率增量，不能自动替换为物理/魔法暴击两项 来源：PVF:sample/equipmentsample.equ | 原 EQU 样例注释；当前支持须另核 | 1 / 1 | 浮点×1 | sample/stackablesample-monster_card.stk:114 | 本次区间无同名直接引用 |
 | [curse resistance] | 诅咒异常抗性 来源：docs/pvf-script/item-info.md；docs/resources/item-hover.md | 已有字段和说明消费者证据 | 1 / 1 | 整数×1 | sample/stackablesample-monster_card.stk:64 | equipment_ability:0x8d5cb0 |
 | [dark attack] | 暗属性强化 来源：docs/pvf-script/item-info.md；docs/resources/item-hover.md | 已有字段和说明消费者证据 | 4 / 4 | 整数×1 | stackable/monstercard/mcard_eviledge.stk:46 | equipment_ability:0x8d7c70 |
@@ -103,7 +103,7 @@
 | [icon] | 图标 IMG 相对路径与帧号 来源：docs/pvf-script/item-info.md；docs/resources/item-hover.md | 已有字段和说明消费者证据 | 5725 / 5725 | 反引号×1，整数×1 | sample/stackablesample-legacy.stk:14 | stackable:0x8d8ac2 |
 | [if] | 条件段，后接 then；既有读取未证明条件调度执行 来源：docs/pvf-script/equipment.md；docs/pvf-script/evidence/equipment-exe.json | 已有装扮读取及有限消费者证据 | 6 / 6 | 无直接参数 | stackable/emblem/platinum/emblem_platinumatk1.stk:37 | equipment_ability:0x8d35a3 |
 | [ignore defense] | 待证：当前只有脚本实例及静态定位，未确认字段含义 | 待证 | 1 / 1 | 整数×1 | sample/stackablesample-monster_card.stk:116 | equipment_ability:0x8d7741 |
-| [int data] | 供具体代码读取的有序整数资料；各类型布局不同，禁止统一解释 来源：PVF:sample/equipmentsample.equ | 原 EQU 样例注释；当前支持须另核 | 3090 / 3090 | 整数×17 | sample/stackablesample-legacy.stk:19 | stackable:0x8d8c91 |
+| [int data] | 有序整数向量，各类型布局不同。[feed] 的三个整数依次为技能蓄积时间修正的持续秒数、时间变化百分比、饱食度回复点数。本版 24 为 300、−20、30。 来源：docs/pvf-script/creature.md；docs/pvf-script/items/parameter-layouts.md | CreatureRules.ReadCreatureFeedRule、stackable/cash/creature/creature_food.stk | 3090 / 3090 | 整数×17 | sample/stackablesample-legacy.stk:19 | stackable:0x8d8c91 |
 | [inventory limit] | 负重上限变化值；说明从克换算千克 来源：docs/pvf-script/item-info.md；docs/resources/item-hover.md | 已有字段和说明消费者证据 | 15 / 15 | 整数×1 | sample/stackablesample-monster_card.stk:79 | equipment_ability:0x8d5fa4 |
 | [item group name] | 待证：当前只有脚本实例及静态定位，未确认字段含义 | 待证 | 328 / 328 | 反引号×1 | stackable/animal_tangashorn.stk:31 | stackable:0x8d9c56 |
 | [jump power] | 跳跃力变化值；原数值按所属作用域保存 来源：docs/pvf-script/item-info.md；docs/resources/item-hover.md | 已有字段和说明消费者证据 | 17 / 17 | 整数×1 | sample/stackablesample-monster_card.stk:87 | equipment_ability:0x8d61c0 |

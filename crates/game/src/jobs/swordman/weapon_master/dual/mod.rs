@@ -22,28 +22,25 @@ impl crate::jobs::swordman::Swordman {
         point: [i32; 3],
         contact: CollisionBox,
     ) -> Result<()> {
-        // 78585E 普攻重入后仍按 +333C 核对，不能用上一次的技能通知冒充里鬼。
-        if GetState(&r.action) == Action::NormalAttack
-            && self.attack_state != SwordmanAttackState::WeaponCombo && !self.techniques.frenzy_combo
-        {
-            return Ok(());
-        }
+        let state = GetState(&r.action);
         let kind = self.job.input_state.weapon_kind;
         // 78592D 只在状态八的普通子状态使用，不影响里鬼和上挑。
-        let bleeding = if self.techniques.frenzy_combo && GetState(&r.action) == Action::NormalAttack {
+        let bleeding = if self.techniques.frenzy_combo && state == Action::NormalAttack {
             let mut v = Values { skills:&r.skills, modifier };
             let level = v.level(skill_id::FRENZY,6) + if v.rank(skill_id::BLEEDING_MASTERY)>0 {v.level(skill_id::BLEEDING_MASTERY,0)} else {0};
             Some(((v.level(skill_id::FRENZY,5) as f32 * 0.1).to_bits(),level as u16,v.level(skill_id::FRENZY,7),v.level(skill_id::FRENZY,8)))
         } else {None};
-        let direction = match (GetState(&r.action), r.action.getCurrentSkillIndex(), kind) {
-            (Action::NormalAttack, _, _) if bleeding.is_some() => *[1,1,2,1]
+        // 4E9DCB 的 19 可以先写入下一招的技能号。78585E、7858C8、785F13 分别取
+        // 已安装动作的 +333C、+33C0、+1E20，追击的方向、次数与参照物都跟随本次动作。
+        let follow_owner = state.job::<State>() == Some(State::RapidMoveSlash);
+        let direction = match (state, kind) {
+            (Action::NormalAttack, _) if bleeding.is_some() => *[1,1,2,1]
                 .get(r.action.getAttackIndex() as usize).context("invalid frenzy combo")?,
-            (Action::NormalAttack, skill_id::WEAPON_COMBO, LightSword) => *[1, 2, 1]
+            (Action::NormalAttack, LightSword) if self.attack_state == SwordmanAttackState::WeaponCombo => *[1, 2, 1]
                 .get(r.action.getAttackIndex() as usize)
                 .context("invalid dual combo")?,
-            (Action::JumpAttack, super::AIR_CHAIN_SLASH, Katana) if self.techniques.katana => u8::from(self.techniques.airborne != Some(1)),
-            (state, skill_id::RAPID_MOVE_SLASH, _)
-                if state.job::<State>() == Some(State::RapidMoveSlash) && self.techniques.phase == rapid::MOVE =>
+            (Action::JumpAttack, Katana) if self.techniques.katana => u8::from(self.techniques.airborne != Some(1)),
+            _ if follow_owner && self.techniques.phase == rapid::MOVE =>
             {
                 r.resources.motions.attack.attack_direction as u8
             }
@@ -54,12 +51,12 @@ impl crate::jobs::swordman::Swordman {
             target,
             direction,
             bleeding,
-            delay: if bleeding.is_some() {70} else if r.action.getCurrentSkillIndex() == skill_id::RAPID_MOVE_SLASH {
+            delay: if bleeding.is_some() {70} else if follow_owner {
                 200
             } else {
                 50
             },
-            follow_owner: r.action.getCurrentSkillIndex() == skill_id::RAPID_MOVE_SLASH,
+            follow_owner,
             center: contact.center().map(|v| v as u16),
         };
         let point = if packet.follow_owner {

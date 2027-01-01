@@ -304,7 +304,7 @@ fn check_sunslasher_hit(right: bool) -> Result<()> {
         true,
         false
     ));
-    active.player.apply_before_collisions(None)?;
+    active.player.apply_notifications(None)?;
     scene.equipment_state_changed(&mut active, &assets.pvf, 0)?;
     let o = &active.player.objects.instances[0];
     let id = o.local_identity();

@@ -603,6 +603,7 @@ fn baekho_ring_and_orb() -> Result<()> {
 /// 状态包不附带坐标，挣脱检查则使用同一空碰撞地图。
 fn empty_map() -> CNRDMap {
     CNRDMap {
+        original_gate_cells: Default::default(),
         tiles: vec![],
         extended_tiles: vec![],
         virtual_movable_area: vec![],

@@ -5,7 +5,14 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
 
 mod exorcism;
+mod revision;
+mod revival;
+mod talk;
+mod warroom;
 pub use exorcism::Exorcism;
+pub use revision::RevisionTable;
+pub use talk::{Talk, TalkAction, TalkCommand, TalkImageKind};
+pub use warroom::{WarArea, WarRoomEqualize, WarRoomLevel, WarRoomRules};
 
 impl Reader {
     /// 非标签参数才属于当前记录，不能从下一段借值。
@@ -260,10 +267,29 @@ pub struct DungeonScript {
     pub boss_room_entrance_condition: Option<BossRoomEntranceCondition>,
     pub items: Vec<[i32; 2]>,
     pub tower_maps: Vec<[i32; 2]>,
+    /// 495D1C 由 DGN 引用的独立脚本。只在完整装载时读取，不在选图摘要展开。
+    #[serde(skip)]
+    pub revision_table: Option<RevisionTable>,
     pub parameters: Vec<(String, Parameter)>,
 }
 
 impl DungeonScript {
+    /// 49D222 默认启用，8AD945 把整数转成布尔值，42BB75 在结算时传给翻牌窗口。
+    pub fn gold_card_use(&self) -> bool {
+        !matches!(self.parameters.iter().rev().find(|(tag, _)| tag == "[gold card use]"),
+            Some((_, Parameter::Integer(0))))
+    }
+
+    /// 8AD61E → 49694C → B07960。发牌上限也是结算界面每席的槽数，未发的槽仍然显示。
+    pub fn tower_max_clear_item_num(&self) -> Option<usize> {
+        self.parameters.iter().find_map(|(name, value)| match value {
+            Parameter::Integer(count) if name == "[tower max clear item num]" => {
+                usize::try_from(*count).ok()
+            }
+            _ => None,
+        })
+    }
+
     /// 8AD421、A65D10、5514F0 按楼层选择开场或清场的首条对话，保留 string.lst 引用。
     pub fn tower_dialog(&self, floor: u16, complete: bool) -> Option<&TextValue> {
         let phase = if complete { "on complete" } else { "on start" };
@@ -336,6 +362,14 @@ impl DungeonScript {
         Some((group as u8, count.try_into().ok()?))
     }
 
+    /// DungeonLoader.BuildDummyRoute 只接受一项无符号字节范围内的次数，省略即无假领主。
+    pub fn dummy_appear_count(&self) -> Result<u8> {
+        let mut values = self.parameters.iter().filter(|(key, _)| key == "[dummy appear count]");
+        let Some((_, Parameter::Integer(count))) = values.next() else { return Ok(0) };
+        ensure!(values.next().is_none(), "duplicate dummy appear count");
+        Ok((*count).try_into()?)
+    }
+
     /// [necessary party] 与组队开关独立，实际人数和失败通知由频道按入场规则判定。
     pub fn necessary_party(&self) -> Option<u8> {
         let (_, Parameter::Integer(count)) = self.parameters.iter().rev()
@@ -396,7 +430,9 @@ impl DungeonScript {
         let list = "dungeon/dungeon.lst";
         let paths = numbered_paths(&archive.read(list)?)?;
         let path = resolve(list, paths.get(&id).context("unknown dungeon")?)?;
-        Self::parse(&archive.read(&path)?).with_context(|| path)
+        let mut script = Self::parse(&archive.read(&path)?).with_context(|| path)?;
+        script.revision_table = script.load_revision(archive)?;
+        Ok(script)
     }
     /// 8AB68C 起按标签读取，后一个 [maze info] 才开始下一份迷宫。
     pub fn parse(raw: &[u8]) -> Result<Self> {
@@ -514,10 +550,12 @@ impl Parameter {
     /// 8AC2C3 至 8ADAC9 的地狱、竞争、塔和其他特殊地下城参数，区分整数和浮点表。
     fn read(tag: &str, r: &mut Reader) -> Result<Self> {
         Ok(match tag {
-            "[coin limit]"
-            | "[character coin limit]"
-            | "[hell dungeon]"
-            | "[hell coin limit]"
+            "[coin limit]" | "[character coin limit]" | "[hell coin limit]" => {
+                let value = r.integer()?;
+                ensure!(value >= -1, "invalid revival limit {value}");
+                Self::Integer(value)
+            }
+            "[hell dungeon]"
             | "[ai character appear rate]"
             | "[warroom map index]"
             | "[monster spawn base interval]"

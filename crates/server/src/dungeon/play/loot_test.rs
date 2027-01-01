@@ -52,6 +52,7 @@ fn dungeon_loot_party() -> Result<()> {
     for item in &drops {
         run.ground.insert(item.uid, ([0, 0], *item));
     }
+    let world = crate::world::World::default();
     let seats = [Some((11, 1)), Some((22, 2)), None, Some((33, 3))];
     let party = Some((&catalog, [0; 4]));
     let mut updates = vec![];
@@ -61,14 +62,14 @@ fn dungeon_loot_party() -> Result<()> {
     }
     // 选择直接拾取时不把满栏者的物品让给其他人。
     assert_eq!(
-        run.distribute(1, [0, 0], 11, &db, seats, &mut updates, party, false)?
+        run.distribute(1, [0, 0], 11, &db, &world, seats, &mut updates, party, false)?
             .unwrap_err(),
         4
     );
     assert!(run.ground.contains_key(&1) && updates.is_empty());
     for (uid, roll) in [(1, true), (2, false)] {
         let frame = run
-            .distribute(uid, [0, 0], 11, &db, seats, &mut updates, party, roll)?
+            .distribute(uid, [0, 0], 11, &db, &world, seats, &mut updates, party, roll)?
             .unwrap();
         assert_eq!(frame.opcode, ITEM_PICKED);
         assert_eq!(&frame.body[4..7], &[0, 0, 0]);
@@ -76,13 +77,13 @@ fn dungeon_loot_party() -> Result<()> {
         assert_eq!(&frame.body[8..10], &33u16.to_le_bytes());
         assert_eq!(updates.last().unwrap().0, 33);
         assert_eq!(
-            run.distribute(uid, [0, 0], 33, &db, seats, &mut updates, party, true)?
+            run.distribute(uid, [0, 0], 33, &db, &world, seats, &mut updates, party, true)?
                 .unwrap_err(),
             0x15
         );
     }
     let frame = run
-        .distribute(3, [0, 0], 11, &db, seats, &mut updates, party, true)?
+        .distribute(3, [0, 0], 11, &db, &world, seats, &mut updates, party, true)?
         .unwrap();
     assert_eq!(&frame.body[4..8], &[0; 4]);
     assert_eq!(updates.last().unwrap().0, 11);

@@ -1,3 +1,29 @@
+/// 六职业共用两种费用和八级转职上限，不能按二十行效果表授予额外等级。
+#[test]
+fn guild_skills_purchase_levels() -> Result<()> {
+    let pvf = crate::test_archive()?;
+    for job in 0..6 {
+        let mut actor = Character {
+            slot: 0, name: String::new(), job, growth: 0, level: 1, pvp_grade: 0, appearance: vec![],
+        };
+        for (id, first) in [(common::GUILD_STATUS_UP, 2), (common::EXPERIENCE_UP, 1)] {
+            let mut data = load(&pvf, job, id.try_into()?)?;
+            for growth in [0, 1, 2, 3, 4, 0x11, 0x12, 0x13, 0x14] {
+                actor.growth = growth;
+                for old in 0..8 {
+                    let purchase = prepare_guild_skill(&data, &actor, old).unwrap();
+                    assert_eq!(purchase.required_level, first + 2 * u16::from(old));
+                    assert_eq!((purchase.points, purchase.gold), (1, 100_000));
+                }
+                assert_eq!(prepare_guild_skill(&data, &actor, 8), Err(0x12));
+            }
+            data.learning.required_level_range = None;
+            assert_eq!(prepare_guild_skill(&data, &actor, 0), Err(0x15));
+        }
+    }
+    Ok(())
+}
+
 /// 职业表只在本次请求内共享，说明原文与角色使用的解析结果必须来自同一份 SKL。
 #[test]
 fn skill_documents_for_job_and_preview() -> Result<()> {

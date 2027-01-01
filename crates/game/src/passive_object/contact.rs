@@ -109,6 +109,19 @@ impl PassiveObject {
         // 4AB360读取实例+538，构造器可在OBJ装入后覆盖，不修改共享脚本。
         self.vanish_on_collision
     }
+    /// 4F81E0 对未设置 +539 的图外足迹仍会查 TIL。只让从房外同侧向内飞的 PTL
+    /// 继续经过门区，房内出生后越界再折返的弹体仍须按项目的横向保护回收。
+    fn entering_room(&self, map: &CNRDMap, x: i32) -> bool {
+        let spawn = round_coordinate(self.motion.spawn.position[0]);
+        if map.contains_x(spawn) || (!map.contains_x(x) && (x < 0) != (spawn < 0)) {
+            return false;
+        }
+        if spawn < 0 {
+            self.motion.velocity[0] > 0.
+        } else {
+            self.motion.velocity[0] < 0.
+        }
+    }
     /// 4F81E0 先检测场景足迹，再检查地图。返回被阻挡时的对象，其余情况只有墙或地面。
     pub(super) fn can_move_to<'a>(
         &self,
@@ -141,18 +154,31 @@ impl PassiveObject {
             return true;
         };
         // 出生偏移可能跨过整个门区，490833 此时的空格子范围会放行。
-        // 对有足迹且碰撞销毁的攻击 PTL 补横向中心检查。仍交给 +288 处理控制权和 17h，
-        // 不改变 +539，也不让普通 PTL 走专用投射物的本地墙面动画分支。
-        if !map.contains_x(position[0])
+        // 对有足迹且碰撞销毁的攻击 PTL 补横向中心检查。无 PTL 的普通怪物追踪弹仅在
+        // 从房内飞出时沿用此项目修正，保留图外入场和追踪自身的回返。仍按 +288 及 17h 收尾。
+        let incoming = self.native_monster.is_some()
             && self.particle.is_some()
             && self.attack.is_some()
             && foot.width != 0
             && foot.depth != 0
             && self.vanish_on_collision()
+            && self.entering_room(map, position[0]);
+        if !map.contains_x(position[0])
+            && self.attack.is_some()
+            && foot.width != 0
+            && foot.depth != 0
+            && self.vanish_on_collision()
+            && ((self.particle.is_some() && !incoming)
+                || (self.homing
+                    && matches!(self.master, Some(Key::Monster(_)))
+                    && matches!(self.definition.class, factory::Class::Generic)
+                    && self.definition.document.homing.as_ref().is_some_and(|h| h.follow == "[ENEMY]")
+                    && map.contains_x(self.position()[0])
+                    && self.motion.velocity[0] != 0.))
         {
             return false;
         }
-        map.can_place_instance(&foot, floating, &[], &self.passage)
+        map.can_place_with_gate(&foot, floating, &[], &self.passage, incoming)
     }
 
     /// 4AB382..4AB73B 只有在销毁前可直接命中角色时才需要等到战斗结算。
@@ -180,7 +206,12 @@ impl PassiveObject {
     }
 
     /// 4AB330 先通知 ACT。+538 和 4A8E70 同时约束碰撞直达命中和销毁，接收端等 17h。
-    pub(super) fn blocked(&mut self, other: Option<&MovementBody>, now: i32) -> Result<bool> {
+    pub(super) fn blocked(
+        &mut self,
+        other: Option<&MovementBody>,
+        now: i32,
+        crossed_ground: bool,
+    ) -> Result<bool> {
         // 6D13A0 先于 4AB330 处理墙面，不把已经销毁的物件再交给直达命中。
         if self.erases_objects() {
             if self.native_controls() && !self.dead {
@@ -215,6 +246,18 @@ impl PassiveObject {
             self.flame_terrain(self.position());
         }
         if !self.remote || self.peer_id.is_none() {
+            // 523287 的负高度回调只请求注销，4A8B4D 仍以 PTL 本轮的负 Z 执行 ACT。
+            // 本地 destroy 会立即释放实例，先消费这一轮。直达命中仍留给原接触队列。
+            if crossed_ground && self.started
+                && !self.pending_move_collision && !self.pending_contact
+                && matches!(self.definition.class, factory::Class::Generic)
+                && self.definition.program_at(self.action).is_some()
+            {
+                self.advance_action_events(now)?;
+                if self.dead || self.pending_append_removal {
+                    return Ok(true);
+                }
+            }
             self.destroy()?;
         }
         Ok(true)

@@ -197,6 +197,21 @@ def check_manifest(owner, doc):
             raise ValueError(f'{owner} 无法挂载，缺少或无效的 {field}')
 
 
+def validate_aliases(owner, aliases, paths):
+    """与 PreparedManifest 一致，别名限本清单原始 IMG，不允许覆盖、重名或串联。"""
+    if not isinstance(aliases, dict):
+        raise ValueError(f'{owner} 图像别名应为映射')
+    resolved = {}
+    for name, target in aliases.items():
+        if not isinstance(target, str) or sprite(target) not in paths:
+            raise ValueError(f'{owner} 图像别名目标未挂载 {target}')
+        key = sprite(name)
+        if key in paths or key in resolved:
+            raise ValueError(f'{owner} 图像别名冲突 {name}')
+        resolved[key] = sprite(target)
+    return resolved
+
+
 def catalog(root, *, embedded=False):
     """枚举真实提供者。无清单的旧包、回归素材和内嵌补图均不能顶替游戏图集。"""
     key = filename_key(ROOT / 'raw-exe/DNF.exe')
@@ -228,6 +243,8 @@ def catalog(root, *, embedded=False):
                 if prior.digest != row.digest:
                     raise ValueError(f'{row.path} IMG 摘要冲突 {prior.owner} / {row.owner}')
                 images.append(row)
+        if 'image_aliases' in doc:
+            validate_aliases(file.name, doc['image_aliases'], seen)
     if missing := candidates - mounted.keys():
         raise ValueError(f'清单候选中有 {len(missing)} 项未打包，首项 {min(missing)}')
     if embedded:

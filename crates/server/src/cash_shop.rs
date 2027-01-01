@@ -3,7 +3,7 @@ use crate::{Session, Store, Stored, avatar, mail, town_presence::notification};
 use anyhow::Result;
 use dnf_game::inventory::{
     self,
-    cash_shop::{Grant, expand_package, quote},
+    cash_shop::{Grant, cargo_offer, expand_package, is_cargo_upgrade, quote},
 };
 use dnf_protocol::{Frame, cash_shop::*, inventory::Item};
 use dnf_pvf::cash_shop::Category;
@@ -38,7 +38,7 @@ pub(crate) fn credit_voucher(
     amount: u32,
 ) -> Result<Option<Frame>> {
     let value = tx.update_value(
-        "UPDATE account_currency SET cera=MIN(2000000000,cera+?3)
+        "UPDATE account_currency SET cera=LEAST(2000000000,cera+?3)
          WHERE account_id=?1 AND EXISTS(SELECT 1 FROM characters WHERE character_id=?2 AND account_id=?1)",
         params![account, owner, amount], "SELECT cera FROM account_currency WHERE account_id=?1", account, |r| r.get::<_,u32>(0),
     ).optional()?;
@@ -64,7 +64,7 @@ impl Store {
             ));
         }
         if item.id == 1 {
-            let coins=tx.update_value("UPDATE character_progress SET revival_coins=revival_coins+?2 WHERE character_id=?1 AND revival_coins+?2<=4294967295",params![row.id,item.additional],"SELECT revival_coins FROM character_progress WHERE character_id=?1", row.id, |r|r.get::<_,u32>(0)).optional()?;
+            let coins=tx.update_value("UPDATE character_progress SET revival_coins=revival_coins+?2 WHERE character_id=?1 AND revival_coins BETWEEN 0 AND 2147483647-?2",params![row.id,item.additional],"SELECT revival_coins FROM character_progress WHERE character_id=?1", row.id, |r|r.get::<_,u32>(0)).optional()?;
             return coins.map(|n| currency(1, n)).transpose();
         }
         if let Some(capacity) = inventory::cargo_reward_capacity(item.id) {
@@ -97,7 +97,8 @@ impl Store {
         let Some(price) = quote(&self.equipment, g) else {
             return Ok(vec![]);
         };
-        if !price.accepts(g, s)
+        let countdown = self.cash_shop.countdown == Some(s.goods);
+        if (!countdown && !price.accepts(g, s))
             || s.payment != 0
             || (g.category == Category::Premium
                 && self.equipment.1.premium.contract(g.item).is_none()
@@ -138,14 +139,14 @@ impl Store {
             }
             None
         };
-        if g.limit_group!=0&&tx.execute("INSERT OR IGNORE INTO account_cash_purchase_limits(account_id,limit_group) SELECT account_id,?2 FROM characters WHERE character_id=?1",params![row.id,g.limit_group])?==0{return Ok(vec![])}
-        if matches!(g.item, 50 | 57..=62) && target.is_none() {
+        if g.limit_group!=0&&tx.insert_if_absent("INSERT INTO account_cash_purchase_limits(account_id,limit_group) SELECT account_id,?2 FROM characters WHERE character_id=?1",params![row.id,g.limit_group])?==0{return Ok(vec![])}
+        if is_cargo_upgrade(g) && target.is_none() {
             let current = tx.query_row(
                 "SELECT cargo_capacity FROM character_progress WHERE character_id=?1",
                 [row.id],
                 |r| r.get::<_, u16>(0),
             )?;
-            if g.count != 1 || inventory::cargo_reward_capacity(g.item) != current.checked_add(16) {
+            if g.count != 1 || cargo_offer(Some(current)) != Some((s.goods, g.item)) {
                 return Ok(vec![]);
             }
         }
@@ -176,21 +177,27 @@ impl Store {
             let Some(amount)=tx.update_value("UPDATE character_progress SET gold=gold-?2 WHERE character_id=?1 AND gold>=?2",params![row.id,price.gold],"SELECT gold FROM character_progress WHERE character_id=?1", row.id, |r|r.get::<_,u32>(0)).optional()? else{reply.error=Some(10);return Ok(vec![])};
             updates.push(currency(0, amount)?);
         }
-        let sockets = (g.category == Category::Avatar).then_some(price.sockets);
-        match self.deliver_grants(
-            &tx,
-            row,
-            target,
-            g.category,
-            sockets,
-            grants,
-            extras,
-            &mut reply.rewards,
-        )? {
-            Ok(frames) => updates.extend(frames),
-            Err(code) => {
-                reply.error = Some(code);
-                return Ok(vec![]);
+        if countdown {
+            // CharacterStore.Trade.RequireEmptyRevival 与扣点券共用事务，余额变化时整笔撤销。
+            let coin = crate::experience::grant_coins(&tx, row.id, 0, g.count)?;
+            updates.push(avatar::changed(0, vec![coin])?);
+        } else {
+            let sockets = (g.category == Category::Avatar).then_some(price.sockets);
+            match self.deliver_grants(
+                &tx,
+                row,
+                target,
+                g.category,
+                sockets,
+                grants,
+                extras,
+                &mut reply.rewards,
+            )? {
+                Ok(frames) => updates.extend(frames),
+                Err(code) => {
+                    reply.error = Some(code);
+                    return Ok(vec![]);
+                }
             }
         }
         tx.commit()?;
@@ -288,9 +295,6 @@ impl Store {
             if category == Category::Package && target.is_some() && contract.is_some() {
                 return Ok(Err(1));
             }
-            if matches!(id, 137 | 193) {
-                return Ok(Err(1));
-            }
             let special =
                 contract.is_some() || id == 1 || inventory::cargo_reward_capacity(id).is_some();
             let end = if special {
@@ -366,7 +370,7 @@ impl Store {
                         &item,
                     )?;
                     tx.execute(
-                        "INSERT INTO cash_gifts VALUES(last_insert_rowid(),?1)",
+                        "INSERT INTO cash_gifts VALUES(LAST_INSERT_ID(),?1)",
                         [end],
                     )?;
                 } else if let Some(contract) = contract {
@@ -393,7 +397,7 @@ impl Store {
 }
 
 impl Session {
-    /// 67 是逐件应答，68 是 Citris 的独立按钮探测。无城镇租约不能改变余额。
+    /// 67 是逐件应答，68 是 Citris 的独立按钮探测。死亡期间只开放倒计时的单枚原价购买。
     pub(super) fn cash_command(
         &mut self,
         store: &mut Store,
@@ -427,7 +431,17 @@ impl Session {
             if let Some(p) = &parsed {
                 let s = &p.selections[n];
                 reply.goods = s.goods;
-                if self.item_owner(store).is_some()
+                let eligible = if Some(s.goods) == store.cash_shop.countdown {
+                    reply.category = Category::Coin as u32;
+                    store.cash_shop.countdown_coin().is_some()
+                        && p.countdown_goods() == Some(s.goods)
+                        && self.selected.as_ref().is_some_and(|row| store.leases.contains(&row.id))
+                        && self.loading_data.as_ref().and_then(|d| d.inventory.currency(1)) == Some(0)
+                        && self.can_buy_revival_coin(store)
+                } else {
+                    self.item_owner(store).is_some()
+                };
+                if eligible
                     && let Some(row) = self.selected.as_ref()
                 {
                     let id = row.id;

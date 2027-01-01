@@ -219,7 +219,7 @@ impl Track {
             flip: f.flip,
             effect: f.effect,
             effect_rgb: f.effect_rgb,
-            alpha_ref: 0,
+            ..Default::default()
         };
         if self.visual.as_ref().is_some_and(|v| {
             v.index == index && v.style == style && v.anchor == f.position && v.clip == f.clip

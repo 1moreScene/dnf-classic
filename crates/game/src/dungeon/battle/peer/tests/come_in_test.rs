@@ -42,8 +42,9 @@ fn monster_entrance_peer() -> Result<()> {
             }
             assert!(peer.receive_object(11, packet, map)?);
         }
-        for (battle, p) in [(&host, &local), (&peer, &remote)] {
+        for (battle, p) in [(&mut host, &local), (&mut peer, &remote)] {
             let m = &battle.monsters[0];
+            assert_eq!(m.info.monster_index, 61101);
             assert_eq!(m.position(), [240, 196, 0]);
             assert_eq!(m.animation.IsPause(), now < 300);
             assert_eq!(m.overhead_offset(), (now >= 2250).then_some(0));
@@ -59,16 +60,20 @@ fn monster_entrance_peer() -> Result<()> {
                 m.animation.current_frame().unwrap().damage_boxes.is_empty(),
                 now < 2250
             );
-            let calls = p
-                .runtime
-                .resources
-                .outputs
-                .iter()
-                .filter(
-                    |s| matches!(s,ActionOutput::SoundResource(name) if name=="BELIEVER_FIND_01"),
-                )
-                .count();
-            assert_eq!(calls, usize::from(now >= 600), "at {now}");
+            // 300 毫秒解除暂停，首帧再持续 300 毫秒。两席按本机动画取声，不能由玩家重复播放。
+            let identity = m.identity();
+            let mut calls = 0;
+            for (id, x, group, tag) in battle.take_object_audio() {
+                if tag == Some("BELIEVER_FIND_01") {
+                    assert_eq!((id, x, group), (identity, 240, -1), "at {now}");
+                    calls += 1;
+                }
+            }
+            assert_eq!(calls, usize::from(now == 600), "at {now}");
+            assert!(battle.take_object_audio().is_empty());
+            assert!(!p.runtime.resources.outputs.iter().any(
+                |s| matches!(s, ActionOutput::SoundResource(name) if name == "BELIEVER_FIND_01")
+            ));
         }
     }
     assert_eq!(sent, [(2250, 0)]);

@@ -1,4 +1,4 @@
-//! 物品店的城镇与通关交易。扣料、变更装备、余额与胜点必须同时生效。
+//! 城镇、地下城结算和塔内物品店交易。扣料、变更装备、余额与胜点必须同时生效。
 use crate::{Session, Store, item_attr::locked};
 use anyhow::Result;
 use dnf_game::inventory::{commerce::price, destination, template, try_plan_with_merge};
@@ -8,18 +8,51 @@ use dnf_protocol::{
     inventory::{Item, Material},
 };
 use crate::db::params;
+use dnf_game::dungeon::{DungeonEntry, EntryPhase, MapCatalog, is_dungeon_npc, npc_waits_for_result};
+use dnf_pvf::{
+    Archive,
+    npc::{ItemShop, Npc},
+};
+
+/// 命令 24 不带店号。按当前层的 MAP、NPC 角色和 SHP 店主交叉检查，禁止借用其他商店。
+fn tower_shop(pvf: &Archive, maps: &MapCatalog, entry: &DungeonEntry, trade: Trade) -> bool {
+    if entry.phase() != EntryPhase::Ready || !entry.tower_floor().is_some_and(|(floor, _)| floor != 0) {
+        return false;
+    }
+    let Some(room) = entry.room() else { return false };
+    let Some(current) = maps.maps.get(&room.map_index) else { return false };
+    current.map.npcs.iter().any(|row| {
+        let Ok(index) = u32::try_from(row.id) else { return false };
+        if !is_dungeon_npc(index) || npc_waits_for_result(&current.map, row.id) {
+            return false;
+        }
+        let Ok(npc) = Npc::load(pvf, index) else { return false };
+        let Some(shop) = npc.role("[item shop]").and_then(|id| u32::try_from(id).ok()) else {
+            return false;
+        };
+        let Ok(script) = ItemShop::load(pvf, shop) else { return false };
+        script.npc == row.id && match trade {
+            Trade::Buy { shop: requested, id, .. } => {
+                requested == shop && i32::try_from(id).is_ok_and(|id| script.items.contains(&id))
+            }
+            Trade::Sell { .. } => !script.only_buy,
+        }
+    })
+}
 
 impl Session {
-    /// 参考 CommerceHandlers，地下城专用物品店必须已清场且完成加载。
+    /// CommerceHandlers 只在加载完成后接受交易。普通地下城要求通关，塔内按本层商店核验。
     fn shop_owner(&self, store: &Store, trade: Trade) -> Option<i64> {
         let id = self.selected.as_ref()?.id;
         let town = self.item_owner(store).is_some();
         if !town {
-            let clear = match store.parties.run(self.actor_id) {
-                Some(crate::party::Run::Dungeon { combat, .. }) => combat.cleared(),
-                _ => self.dungeon.as_ref().is_some_and(|d| d.combat.cleared()),
+            let (entry, combat) = self.ready_room(store)?;
+            let available = if entry.tower_floor().is_some() {
+                tower_shop(&store.archive, store.maps.as_deref()?, entry, trade)
+            } else {
+                combat.cleared()
             };
-            if !clear || !self.room_ready(store) || !store.leases.contains(&id) {
+            if !available || !store.leases.contains(&id) {
                 return None;
             }
         }
@@ -69,6 +102,22 @@ impl Session {
             return Ok(denied);
         };
         let tx = store.database.unchecked_transaction()?;
+        // 9A8488 从角色 +220 扣除本单公会战点。按事务中的会长、等级和余额复核，
+        // 后续材料、金币或背包任一检查失败时连同公会扣款一起回滚。
+        if q.guild_points != 0 {
+            let info = crate::guild::read_guild(&tx, id)?;
+            if self.item_owner(store) != Some(id) || !q.can_buy(&store.guild_rules, info.as_ref()) {
+                return Ok(denied);
+            }
+            if tx.execute(
+                "UPDATE guild_power SET points=points-?1 WHERE points>=?1 AND guild_id IN
+                    (SELECT guild_id FROM guild_members JOIN guild_state USING(guild_id)
+                     WHERE character_id=?2 AND grade=1 AND master=?2 AND level>=?3)",
+                params![q.guild_points, id, store.guild_rules.book_level],
+            )? != 1 {
+                return Ok(denied);
+            }
+        }
         let mut body = vec![1];
         body.extend(balance.to_le_bytes());
         let mut main = vec![Item {
@@ -121,7 +170,7 @@ impl Session {
                 } else {
                     0
                 };
-                let filter = " WHERE character_id=?1 AND space=?2 AND slot=?3 AND item_id=?4 AND additional=?5 AND durability=?6 AND attribute=?7 AND enhance_type=?8 AND enhance_value=?9 AND sealed=?10 AND enchant=?11 AND (expires_at=0 OR expires_at>unixepoch())";
+                let filter = " WHERE character_id=?1 AND space=?2 AND slot=?3 AND item_id=?4 AND additional=?5 AND durability=?6 AND attribute=?7 AND enhance_type=?8 AND enhance_value=?9 AND sealed=?10 AND enchant=?11 AND (expires_at=0 OR expires_at>UNIX_TIMESTAMP())";
                 let sql = if left == 0 {
                     "DELETE FROM character_items"
                 } else {
@@ -143,7 +192,7 @@ impl Session {
                 if left != 0 {
                     args.push(count.into());
                 }
-                if tx.execute(&format!("{sql}{filter}"), crate::db::params_from_iter(args))? != 1 {
+                if tx.execute(&format!("{sql}{filter}"), args)? != 1 {
                     return Ok(denied);
                 }
                 rows.push(if left == 0 {
@@ -165,6 +214,9 @@ impl Session {
         }
         if tx.execute("UPDATE character_progress SET gold=?1,win_points=?2 WHERE character_id=?3 AND gold=?4 AND win_points=?5",params![balance,win,id,gold,points])?!=1{return Ok(denied);}
         let mut frames = vec![];
+        if q.guild_points != 0 {
+            frames.extend(crate::guild::notice(&tx, id)?);
+        }
         if dst.space == 0 {
             main.retain(|m| !rows.iter().any(|r| m.slot == r.slot));
             main.extend(rows);
@@ -178,10 +230,17 @@ impl Session {
         }
         tx.commit()?;
         self.install_updates(store, &frames)?;
+        if q.guild_points != 0 {
+            store.publish_guild(id, Some(id), false)?;
+        }
         updates.extend(frames);
         Ok(body)
     }
 }
+
+#[cfg(test)]
+#[path = "commerce_test.rs"]
+mod tests;
 
 impl Store {
     /// 购买、合成与分解同用期限、品质、背包分栏、同实例补堆和原行检查。
@@ -224,7 +283,7 @@ impl Store {
             let written = if let Some(old) = current.get(&row.slot) {
                 tx.execute("UPDATE character_items SET additional=?1 WHERE character_id=?2 AND space=?3 AND slot=?4 AND item_id=?5 AND additional=?6 AND expires_at=?7",params![row.additional,id,dst.space,row.slot,key,old.additional,end])?
             } else {
-                tx.execute("INSERT OR IGNORE INTO character_items(character_id,space,slot,item_id,additional,durability,sealed,acquired_at,expires_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",params![id,dst.space,row.slot,key,row.additional,row.durability,row.sealed,now,end])?
+                tx.insert_if_absent("INSERT INTO character_items(character_id,space,slot,item_id,additional,durability,sealed,acquired_at,expires_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",params![id,dst.space,row.slot,key,row.additional,row.durability,row.sealed,now,end])?
             };
             if written != 1 {
                 return Ok(None);
@@ -257,7 +316,7 @@ impl Store {
         }
         let mut valid = tx.prepare_cached(
             "SELECT 1 FROM character_items WHERE character_id=?1 AND space=0 AND slot=?2
-             AND item_id=?3 AND additional=?4 AND (expires_at=0 OR expires_at>unixepoch())"
+             AND item_id=?3 AND additional=?4 AND (expires_at=0 OR expires_at>UNIX_TIMESTAMP())"
         )?;
         let mut costs = Vec::new();
         for m in candidates.filter(|m| m.id == material && m.additional > 0 && route.accepts(0, m.slot)) {

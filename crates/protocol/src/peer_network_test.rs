@@ -74,3 +74,18 @@ fn multiple_poll_dispatch() {
     let actual = inbox.ordered().map(|(sender, m)| (sender, m.opcode)).collect::<Vec<_>>();
     assert_eq!(actual, [(27, 7), (9, 4), (27, 5), (9, 0x15), (9, 0x13), (9, 0x14)]);
 }
+
+/// 本机练习共享开发版的接收延迟。跨时钟回绕、改变延迟时仍只按原来顺序交付一次。
+#[test]
+fn incoming_delay_preserves_order_across_wrap_and_flush() {
+    let mut incoming = crate::nudp::IncomingDelay::default();
+    incoming.push(u32::MAX - 4, 11);
+    incoming.push(0, 12);
+    incoming.push(2, 13);
+    assert_eq!(incoming.pop_due(4, 10), None);
+    assert_eq!(incoming.pop_due(5, 10), Some(11));
+    assert_eq!(incoming.pop_due(6, 20), None);
+    assert_eq!(incoming.pop_due(6, 0), Some(12));
+    assert_eq!(incoming.pop_due(6, 0), Some(13));
+    assert!(incoming.is_empty());
+}

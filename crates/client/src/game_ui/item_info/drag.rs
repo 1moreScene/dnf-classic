@@ -192,7 +192,9 @@ impl Scene {
             return false;
         }
         // 9693CB、96942A 的 21h 模式拦截抓取，9694A0 等左键释放再选择目标。
-        if self.cursor_action.selects_item() {
+        if self.cursor_action.selects_item()
+            || (source.space == super::super::private_store::SPACE && self.cursor_action == CursorAction::Buy)
+        {
             self.pressed = Some((owner, 0));
             return true;
         }
@@ -317,7 +319,8 @@ impl Scene {
                 if matches!(self.cursor_action, CursorAction::Normal | CursorAction::Buy | CursorAction::Produce) {
                     self.emit(owner, EventKind::ShopItem(source.slot, source.id));
                 }
-            } else if self.cursor_action.selects_item()
+            } else if (self.cursor_action.selects_item()
+                || source.space == super::super::private_store::SPACE && self.cursor_action == CursorAction::Buy)
                 && self.items.routes.iter().any(|r| r.owner == owner)
             {
                 self.emit(owner, EventKind::ItemPicked(source));
@@ -350,6 +353,19 @@ impl Scene {
         {
             self.cancel_item_drag();
             self.emit(control, EventKind::ShopDrop(capture.source));
+            return true;
+        }
+        // 97FB10 还接受窗口本体上的释放，不要求落在空格。交易槽由服务端回执分配。
+        if self.pressed == Some((capture.owner, 0))
+            && matches!(capture.source.space, 0 | 1 | 7)
+            && let Some((control, _)) = self.hit()
+            && self.items.routes.iter().any(|r| r.owner == control && r.grid == dnf_protocol::exchange::SPACE)
+        {
+            self.cancel_item_drag();
+            self.emit(capture.owner, EventKind::ItemDropped {
+                source: capture.source,
+                destination: ItemAddress { space: dnf_protocol::exchange::SPACE, slot: 0, id: 0 },
+            });
             return true;
         }
         let target = self

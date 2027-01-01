@@ -250,6 +250,27 @@ impl ParticleScene {
             clock: self.emitter(now),
         })
     }
+
+    /// 物件表内的持续发射器共用本地编号。4ABEE3 更新跟随位置，6B7511 的气体只设置初始位置。
+    fn object_generator(
+        &mut self, a: &Archive, world: &ObjectWorld, owner: u32, pos: [i32; 3],
+        right: bool, command: Command, now: i32,
+    ) -> Result<Generator> {
+        let (path, offset) = match command {
+            Command::AttachedParticle(path) => (path, Some([0; 3])),
+            Command::FollowingParticle(path, offset) => (path, Some(offset)),
+            Command::GasParticle(path) => (path, None),
+            _ => unreachable!(),
+        };
+        let mut g = self.generator(a, &path, owner, pos.map(|v| v as f32), right, now)?;
+        if let Some(offset) = offset {
+            g.bind(world, offset);
+        } else {
+            // 6B756D 读取发射器的完成位，不等待末粒消失。
+            g.ends_owner = true;
+        }
+        Ok(g)
+    }
 }
 impl Generator {
     /// 6B8B40…6B8BD4 对每个发射器的三轴两组运动参数先作有符号乘法再除以 100。
@@ -668,21 +689,27 @@ impl ParticleScene {
         local: &mut Option<Box<Self>>,
         now: i32,
     ) -> Result<()> {
-        let emitter =
-            |c: &Command| matches!(c, Command::AttachedParticle(_) | Command::Particle(..));
+        let emitter = |c: &Command| {
+            matches!(c, Command::AttachedParticle(_) | Command::FollowingParticle(..)
+                | Command::GasParticle(_) | Command::Particle(..) | Command::ParticleAt(_))
+        };
         if !world.outputs.is_empty() {
             let commands: Vec<_> = world.outputs.extract_if(.., |v| emitter(&v.3)).collect();
             for (owner, pos, right, cmd) in commands {
                 match cmd {
-                    Command::AttachedParticle(path) => {
-                        let mut g =
-                            self.generator(pvf, &path, owner, pos.map(|n| n as f32), right, now)?;
-                        g.bind(world, [0; 3]);
+                    Command::AttachedParticle(_) | Command::FollowingParticle(..) | Command::GasParticle(_) => {
+                        let g = self.object_generator(pvf, world, owner, pos, right, cmd, now)?;
                         let scene = local.get_or_insert_with(Box::default);
                         scene.generators.push(g);
                     }
                     Command::Particle(path, offset) => self
                         .emit_monster_particle(pvf, world, &path, owner, pos, offset, right, now)?,
+                    Command::ParticleAt(path) => {
+                        // 4ADC33 交付时来源可能已经移除，和角色物件一样只推进新产生的这一批。
+                        let first = self.particles.len();
+                        self.emit_graphic_once(pvf, world, owner, pos, right, &path, None, now)?;
+                        self.advance_particles(first, now)?;
+                    }
                     _ => unreachable!(),
                 }
             }
@@ -860,13 +887,36 @@ impl ParticleScene {
         Ok(())
     }
 
+    /// 角色、怪物和地图物件都在这一帧消费 +5C 的结果，声音与可选图集沿用原发射位置。
+    fn emit_graphic_once(
+        &mut self,
+        a: &Archive,
+        world: &mut ObjectWorld,
+        owner: u32,
+        pos: [i32; 3],
+        right: bool,
+        path: &str,
+        image: Option<String>,
+        now: i32,
+    ) -> Result<()> {
+        let mut source = self.graphic_source(a, path)?;
+        if image.is_some() {
+            Arc::make_mut(&mut source).indexed_image = image;
+        }
+        self.emit_once(&source, pos, right, now)?;
+        if let Some(sound) = &source.document.sound {
+            world.outputs.push((owner, pos, right, Command::Sound(sound.clone())));
+        }
+        Ok(())
+    }
+
     /// 消费发射请求。新对象的行为在下一轮收集，避免相互引用的脚本递归创建。
     pub fn advance(&mut self, a: &Archive, world: &mut ObjectWorld, now: i32) -> Result<()> {
         world.resolve_directed(now)?;
         for obj in world.instances.iter_mut().filter(|obj|!obj.dead) {
             // 6B7910 在每个地火实例上推进粒子。MAP 创建物由控制席对象表持有，怪物表有自己的入口。
             // 67DC81、67DFB5 属于施法者物件的区域粒子，不改变 4FAF50 的控制席。
-            if obj.target_controlled_field() || obj.napalm_aura().is_some() {
+            if obj.character_native_particles() {
                 obj.native_particles(self,now)?;
             }
             obj.emit_nen_blast(self,&mut world.effects,now)?;
@@ -891,32 +941,12 @@ impl ParticleScene {
         let mut commands = std::mem::take(&mut world.outputs);
         for (owner, pos, right, cmd) in commands.drain(..) {
             match cmd {
-                Command::IndexedParticle(ref path, _) | Command::ParticleAt(ref path) => {
-                    let mut source = self.graphic_source(a, path)?;
-                    if let Command::IndexedParticle(_, image) = cmd {
-                        Arc::make_mut(&mut source).indexed_image = Some(image);
-                    }
-                    self.emit_once(&source, pos, right, now)?;
-                    if let Some(sound) = &source.document.sound {
-                        world.outputs.push((owner, pos, right, Command::Sound(sound.clone())));
-                    }
-                }
-                Command::GasParticle(path) => {
-                    // 6B7511 只在开始时写一次位置。6B756D 读取发射器的完成位，不等待末粒消失。
-                    let mut g =
-                        self.generator(a, &path, owner, pos.map(|v| v as f32), right, now)?;
-                    g.ends_owner = true;
-                    self.generators.push(g);
-                }
-                Command::AttachedParticle(path) => {
-                    let mut g = self.generator(a, &path, owner, pos.map(|v| v as f32), right, now)?;
-                    g.bind(world, [0; 3]);
-                    self.generators.push(g);
-                }
-                Command::FollowingParticle(path, offset) => {
-                    let mut g =
-                        self.generator(a, &path, owner, pos.map(|v| v as f32), right, now)?;
-                    g.bind(world, offset);
+                Command::IndexedParticle(path, image) => self
+                    .emit_graphic_once(a, world, owner, pos, right, &path, Some(image), now)?,
+                Command::ParticleAt(path) => self
+                    .emit_graphic_once(a, world, owner, pos, right, &path, None, now)?,
+                Command::AttachedParticle(_) | Command::FollowingParticle(..) | Command::GasParticle(_) => {
+                    let g = self.object_generator(a, world, owner, pos, right, cmd, now)?;
                     self.generators.push(g);
                 }
                 Command::Particle(path, offset) => {

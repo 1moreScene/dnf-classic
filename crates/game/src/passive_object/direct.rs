@@ -243,6 +243,10 @@ impl PassiveObject {
         {
             return false;
         }
+        if self.dual_object() {
+            return self.accepts_notified_attack() && !self.excludes_target(p.target)
+                && self.accept_dual_hit(p);
+        }
         if self.shadow.is_some() { return self.shadow_contact(p); }
         if self.multiple_contacts.is_some() || self.definition.index == super::mechanic_gseries::DRONE || self.additional.napalm.is_some() {
             let key = crate::combat::hit_history::HitHistory::party_target(p.target);
@@ -297,7 +301,7 @@ impl PassiveObject {
 
     /// 直接调用和普通 ANI 判交只允许一种来源。
     pub fn native_contact_only(&self) -> bool {
-        self.shadow.is_some() ||
+        self.dual_object() || self.shadow.is_some() || self.creature_direct() ||
         self.additional.napalm.is_some() || self.definition.index == super::mechanic_gseries::DRONE || self.mage_enhanced.is_some()
             || self
                 .mage_chaser
@@ -345,6 +349,12 @@ impl PassiveObject {
 
     /// 67846B 和 68E780 在本次直接命中返回后回收，STUCK 或防御拒绝也会执行。
     pub fn finish_native_contact_attempt(&mut self) -> Result<()> {
+        // 练习场单次直击已经交给延迟队列。后续帧的空扫描和超时均不能按未命中收回它。
+        if self.single_contact.as_ref().is_some_and(|s| s.call.is_none())
+            && self.queued_contacts.strong_count() != 0
+        {
+            return Ok(());
+        }
         if self.additional.g0.is_some() && self.pending_contact && !self.remote { return self.finish_g0_contact(); }
         if self.mage_enhanced.is_some() {
             self.finish_enhanced_contact()?;
@@ -365,6 +375,7 @@ impl PassiveObject {
         self.single_contact
             .as_ref()
             .is_none_or(|s| s.initial || identity(target) == Some(s.target))
+            && self.creature_accepts(target)
             && self.shadow_target(target)
             && self.napalm_accepts(target)
             && self.g_accepts(target)

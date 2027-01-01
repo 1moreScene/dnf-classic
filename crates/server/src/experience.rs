@@ -21,7 +21,7 @@ pub(super) struct Progression {
 pub(super) struct Award {
     progress: Progress,
     pub(super) gained: u32,
-    points: u16,
+    pub(super) points: u16,
     recovered: bool,
     leveled: bool,
 }
@@ -43,9 +43,10 @@ pub(super) fn install_stones(db: &crate::db::Connection, id: i64, stats: &mut dn
     Ok(())
 }
 
-/// 礼包和永久物品共用余额的条件更新，失败时由调用者撤销整笔扣料。
+/// 礼包、补充道具和倒计时购买共用余额的条件更新，失败时由调用者撤销整笔扣料或支付。
 pub(super) fn grant_coins(tx: &Transaction<'_>, owner: i64, old: u32, amount: u32) -> Result<dnf_protocol::inventory::Item> {
     let additional = old.checked_add(amount).context("revival balance overflow")?;
+    ensure!(additional <= i32::MAX as u32, "revival coin limit");
     ensure!(tx.execute(
         "UPDATE character_progress SET revival_coins=?1 WHERE character_id=?2 AND revival_coins=?3",
         params![additional, owner, old],
@@ -150,7 +151,7 @@ impl Progression {
 pub(super) fn unlock_difficulty(tx: &Transaction<'_>, id: i64, index: u16, difficulty: u8) -> Result<bool> {
     if difficulty==0 { return Ok(false); }
     // 先尝试插入，避免对不存在的主键加间隙锁后多队并发插入时互相等待。
-    if tx.execute("INSERT OR IGNORE INTO dungeon_permissions(character_id,dungeon_id,difficulty)
+    if tx.insert_if_absent("INSERT INTO dungeon_permissions(character_id,dungeon_id,difficulty)
         VALUES(?1,?2,?3)", params![id,index,difficulty])? != 0 {
         return Ok(true);
     }
@@ -167,7 +168,7 @@ impl Store {
         delta: u32,
     ) -> Result<(Award, Vec<Frame>)> {
         let tx = self.database.unchecked_transaction()?;
-        let result = self.stage_experience(&tx, row, actor, delta, 0, None)?;
+        let result = self.stage_experience(&tx, row, actor, delta, [0; 2], None)?;
         tx.commit()?;
         Ok(result)
     }
@@ -178,10 +179,10 @@ impl Store {
         row: &mut Stored,
         actor: u16,
         delta: u32,
-        party_bonus: u32,
+        kill_bonuses: [u32; 2],
         clear: Option<(u16, u8)>,
     ) -> Result<(Award, Vec<Frame>)> {
-        let (award, mut frames) = self.stage_progress(tx, row, actor, delta, party_bonus, false)?;
+        let (award, mut frames) = self.stage_progress(tx, row, actor, delta, kill_bonuses, false)?;
         if let Some((index,difficulty)) = clear && unlock_difficulty(tx, row.id, index, difficulty)? {
             frames.push(notification(
                 dnf_protocol::dungeon::DUNGEON_PERMISSIONS,
@@ -198,12 +199,13 @@ impl Store {
         row: &mut Stored,
         actor: u16,
         delta: u32,
-        party_bonus: u32,
+        kill_bonuses: [u32; 2],
         full: bool,
     ) -> Result<(Award, Vec<Frame>)> {
         ensure!(self.leases.contains(&row.id), "角色租约失效");
         let mut award = self.progression.add_experience(tx, row, delta)?;
-        award.progress.party_experience = party_bonus.min(award.gained);
+        // MonsterExperienceHandler 141..143 回填封顶前的击杀分项。42C71C 另从累计经验得出实增量。
+        [award.progress.party_experience, award.progress.master_apprentice_experience] = kill_bonuses;
         let mut frames = Vec::new();
         if full || award.gained != 0 || award.leveled {
             frames.push(notification(PROGRESS, award.progress.body()));
@@ -227,7 +229,7 @@ impl Store {
 }
 
 impl Session {
-    /// 5AACD0 仅在城镇提交。提交前只修改事务和临时角色，失败不发布库存或成长快照。
+    /// 5AACD0 限城镇，489129 可在已载入的地下城补充复活币。失败不发布库存或成长快照。
     pub(super) fn increase_status(
         &mut self,
         store: &mut Store,
@@ -255,23 +257,72 @@ impl Session {
         Ok(result.body())
     }
 
+    /// 5AAD0F 以主背包首堆为来源。只用数据库中当前所属公会结算，不接受客户端提供的增量。
+    pub(super) fn guild_experience_book(
+        &mut self, store: &mut Store, body: &[u8], updates: &mut Vec<Frame>,
+    ) -> Result<Vec<u8>> {
+        let denied = vec![0, 19];
+        let (Some(id), Some(data), Ok(slot)) = (self.item_owner(store), &self.loading_data, main_slot(body))
+        else { return Ok(denied) };
+        let Some(item) = data.inventory.item(0, slot) else { return Ok(denied) };
+        let Some(stk) = store.equipment.1.stackables.get(&item.id).filter(|s| s.kind == "[etc]") else {
+            return Ok(denied);
+        };
+        let Some(source) = dnf_game::inventory::permanent_item_source(data, item.id, stk)
+            .filter(|s| s.slot == slot) else { return Ok(denied) };
+        let Some(value) = store.guild_rules.book_experience(item.id) else { return Ok(denied) };
+        let tx = store.database.unchecked_transaction()?;
+        let Some((guild, _)) = crate::guild::membership(&tx, id)? else { return Ok(denied) };
+        if crate::item_attr::locked(&tx, id, 0, slot)? { return Ok(denied); }
+        let (level, previous): (usize, u32) = tx.query_row_for_update(
+            "SELECT level,experience FROM guild_state WHERE guild_id=?1",
+            [guild], |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let cost = Material { slot, id: item.id, amount: 1 };
+        if !crate::guild::add_experience(&tx, &store.guild_rules, guild, level, value)?
+            || !crate::dungeon::consume_stacks(&tx, id, data, std::slice::from_ref(&cost))?
+        {
+            return Ok(denied);
+        }
+        let info = crate::guild::read_guild(&tx, id)?.context("missing book recipient")?;
+        let result = IncreaseStatus {
+            source, effect: IncreaseEffect::GUILD_POINTS,
+            gained: info.experience.checked_sub(previous).context("invalid guild experience")?,
+        };
+        let changed = Material::remaining(&[cost], &data.inventory)?;
+        let frames = [
+            crate::avatar::changed(0, changed.items)?,
+            notification(dnf_protocol::guild::GUILD_INFO, info.body()?),
+        ];
+        tx.commit()?;
+        self.install_updates(store, &frames)?;
+        if store.guild_rules.upgrade_ready(info.level, info.experience) {
+            store.publish_guild(id, Some(id), false)?;
+        }
+        updates.extend(frames);
+        Ok(result.body())
+    }
+
     /// ConsumePermanentItem 在同一事务内比对来源堆、扣除一本、结算成长并生成任务清单。
     fn consume_permanent_item(
         &self,
         store: &Store,
         body: &[u8],
     ) -> Result<(Stored, IncreaseStatus, Vec<Frame>)> {
-        use dnf_game::inventory::{permanent_growth, permanent_item_source};
-        let owner = self.item_owner(store).context("not in town")?;
+        use dnf_game::inventory::{increase_status_source, permanent_growth};
         let slot = main_slot(body)?;
         let data = self.loading_data.as_ref().context("missing player data")?;
         let id = data.inventory.item(0, slot).context("empty slot")?.id;
         let stk = store.equipment.1.stackables.get(&id).context("not a stackable")?;
         let (effect, amount) = permanent_growth(id, stk).context("unsupported permanent item")?;
-        let source = permanent_item_source(data, id, stk)
+        let source = increase_status_source(data, id, stk, slot)
             .filter(|cell| cell.slot == slot)
             .context("invalid permanent item source")?;
         let mut row = self.selected.clone().context("missing character")?;
+        let owner = row.id;
+        ensure!(self.item_owner(store) == Some(owner)
+            || (effect.is_revival_coin() && store.leases.contains(&owner)
+                && self.can_use_revival_item(store, id)), "permanent item unavailable");
         let tx = store.database.unchecked_transaction()?;
         let cost = Material { slot, id, amount: 1 };
         ensure!(
@@ -281,7 +332,7 @@ impl Session {
         );
         let mut result = IncreaseStatus { source, effect, gained: amount };
         let frames = if effect == IncreaseEffect::Experience {
-            let (award, mut frames) = store.stage_progress(&tx, &mut row, self.actor_id, amount, 0, true)?;
+            let (award, mut frames) = store.stage_progress(&tx, &mut row, self.actor_id, amount, [0; 2], true)?;
             frames.push(crate::quest::available(store, &tx, owner, row.character.level)?);
             result.gained = award.gained;
             frames
@@ -294,10 +345,9 @@ impl Session {
             frames.retain(|f| f.opcode == dnf_protocol::skill::SKILL_INFO);
             ensure!(frames.len() == 1, "missing reset skill list");
             frames
-        } else if matches!(effect, IncreaseEffect::EventCoin | IncreaseEffect::RevivalCoin) {
+        } else if effect.is_revival_coin() {
             let old = data.inventory.currency(1).context("no revival balance")?;
             let coin = grant_coins(&tx, owner, old, amount)?;
-            ensure!(coin.additional <= i32::MAX as u32, "revival coin limit");
             vec![crate::avatar::changed(0, vec![coin])?]
         } else {
             ensure!(!Store::read_growth(&tx, &mut row)?, "stale character level");
@@ -329,6 +379,16 @@ impl Session {
         }
         if let Some(identity) = identity(updates) {
             self.town_identity = Some(identity.clone());
+            store.town.update_identity(self.actor_id, identity);
+        } else if crate::private_store::premium_changed(updates)
+            && let Some(identity) = &mut self.town_identity
+        {
+            // ServerSession.CofTimedAndPremium 的 refreshTownPresence(true)。
+            // 本人通过 66 倒计时，其他角色由 refresh 在公开身份实际变化时收到 2 和 3。
+            let enabled = crate::private_store::active_in(data);
+            *identity = crate::player_store::update_public_profile(self.actor_id, identity, |p| {
+                p.private_store_enabled = enabled;
+            })?;
             store.town.update_identity(self.actor_id, identity);
         }
         store.parties.refresh(self)

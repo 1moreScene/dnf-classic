@@ -2,19 +2,77 @@
 use crate::{Client, Reader, name_bytes, put_string};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
+pub mod insignia;
+pub mod power;
+pub mod storage;
 
 pub const GUILD_INFO: u16 = 70;
+pub const GUILD_SECEDE: u16 = 59;
+pub const GUILD_DISMISS: u16 = 61;
+pub const GUILD_PRESENCE: u16 = 64;
+pub const GUILD_CREATED: u16 = 71;
+pub const GUILD_MEMBER_GRADE_CHANGED: u16 = 152;
+pub const GUILD_MESSAGE: u16 = 153;
+pub const GUILD_MASTER_CHANGED: u16 = 161;
+pub const GUILD_MASTER_GRANTED: u16 = 162;
+pub const GUILD_MEMBER_MEMO: u16 = 211;
+pub const WRITE_GUILD_MEMBER_MEMO: u16 = 238;
 pub const JOIN_POWER: u16 = 187;
 pub const SECEDE_POWER: u16 = 188;
 pub const CREATE_GUILD_AGIT: u16 = 241;
 pub const DELETE_GUILD_AGIT: u16 = 242;
+/// 9A479A 经 576750 发出目标阶段，通知 244 另由势力战处理。
+pub const UPGRADE_GUILD_AGIT: u16 = 244;
+/// 项目补充 164 窗口的提交，携带曾确认的全部余额，避免旧报价扣掉新增战点。
+pub const DONATE_POWER_WAR_POINT: u16 = u16::MAX - 4;
 pub const GUILD_AGIT_CREATED: u16 = 203;
 pub const GUILD_AGIT_DELETED: u16 = 204;
+/// 437A4B 的通知 205 只含阶段字节，与命令 205 JOIN_POWER_WAR 分属两张表。
+pub const GUILD_AGIT_INFO: u16 = 205;
 pub const CALL_GUILD_CREATE_RIGHT: u16 = 71;
 pub const CALL_GUILD_LEVEL_UP: u16 = 76;
 pub const CHECK_GUILD_NAME_DOUBLE: u16 = 166;
-pub const CHECK_GUILD_ADDRESS_DOUBLE: u16 = 167;
 pub const OPEN_GUILD_CREATE_WINDOW: u16 = 168;
+
+/// Handle_GUILD_REGISTRATION 对公告按客户端编码限长。空公告可清除旧内容，控制字节和不可表示字符拒绝。
+pub fn message_bytes(message: &str) -> Result<Vec<u8>> {
+    let (raw, _, failed) = encoding_rs::GBK.encode(message);
+    ensure!(
+        !failed && raw.len() <= 100 && !raw.iter().any(|&b| b < 32 || b == 127),
+        "invalid guild message"
+    );
+    Ok(raw.into_owned())
+}
+
+/// 9E58B9 拒绝空备注，9E58EC 限二十字。syncGuildMembers 还要求编码后至多二十字节。
+pub fn memo_bytes(memo: &str) -> Result<Vec<u8>> {
+    let bytes = message_bytes(memo)?;
+    ensure!(!bytes.is_empty() && bytes.len() <= 20, "invalid guild memo");
+    Ok(bytes)
+}
+
+/// BuildCurrentCharacterInfo 的公开字段，不含只对同公会可见的技能和公告。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PublicGuild {
+    pub id: u32,
+    pub level: u8,
+    pub name: String,
+    /// 424CCD..424CFB 的 alliance 字节，经 439974 写入 CNUser +20C。
+    pub power: u8,
+}
+
+impl PublicGuild {
+    /// 未加入公会时仍有长度字段，避免后续副职业和变身数据错位。
+    pub(crate) fn write_name(&self, body: &mut Vec<u8>) -> Result<()> {
+        body.push(self.level);
+        if self.name.is_empty() {
+            put_string(body, &[]);
+        } else {
+            put_string(body, &name_bytes(&self.name)?);
+        }
+        Ok(())
+    }
+}
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct GuildInfo {
@@ -59,7 +117,7 @@ impl GuildInfo {
     /// 校验技能范围和重复项后才替换本地公会资料。
     pub fn parse(body: &[u8]) -> Result<Self> {
         let mut r = Reader::new(body);
-        let name = r.string(64)?;
+        let name = r.gbk_string(64)?;
         let master = r.u8()? != 0;
         let level = r.u8()?;
         let _active = r.u8()?;
@@ -79,7 +137,7 @@ impl GuildInfo {
             );
             skills.push([key, n]);
         }
-        let message = r.string(256)?;
+        let message = r.gbk_string(256)?;
         let power = r.u8()?;
         let agit = r.u8()?;
         ensure!(power <= 4 && agit <= 1, "invalid guild power or agit");
@@ -104,26 +162,13 @@ impl GuildInfo {
 }
 
 impl Client {
-    /// 9E6486、9E74E3、9E7577、9E7390 分别清空状态、检查名字与地址、申请建会。
-    pub fn create_guild(&mut self, name: &str, address: &str) -> Result<Option<u8>> {
-        if !name_bytes(name).is_ok_and(|v| v.len() <= 22) {
-            return Ok(Some(106));
+    /// 与登记窗口共用名称检查。项目仅要求公会名，168 清空旧登记后由 166、71 完成建会。
+    pub fn create_guild(&mut self, name: &str) -> Result<Option<u8>> {
+        self.manage_guild(&Command::OpenRegistration)?;
+        if let Some(code) = self.manage_guild(&Command::CheckName(name.to_owned()))? {
+            return Ok(Some(code));
         }
-        if !name_bytes(address).is_ok_and(|v| v.len() <= 12) {
-            return Ok(Some(110));
-        }
-        self.send(OPEN_GUILD_CREATE_WINDOW, &[])?;
-        for (op, s) in [
-            (CHECK_GUILD_NAME_DOUBLE, name),
-            (CHECK_GUILD_ADDRESS_DOUBLE, address),
-        ] {
-            let mut b = Vec::new();
-            put_string(&mut b, &name_bytes(s)?);
-            if let Some(code) = self.guild_request(op, &b)? {
-                return Ok(Some(code));
-            }
-        }
-        self.guild_request(CALL_GUILD_CREATE_RIGHT, &[])
+        self.manage_guild(&Command::SubmitRegistration)
     }
     /// 9E655B 不传等级、价格或公会编号。
     pub fn level_up_guild(&mut self) -> Result<Option<u8>> {
@@ -168,18 +213,26 @@ pub struct Member {
     pub growth: u8,
     pub channel: u8,
     pub grade: u8,
+    /// 419C36 经 573540、572FFD 存入 +150。参考服 syncGuildMembers 在该位置固定填零。
+    #[serde(default)]
+    pub offline_seconds: u32,
 }
 #[derive(Clone, Debug)]
 pub enum Command {
     OpenRegistration,
     CheckName(String),
-    CheckAddress(String),
     SubmitRegistration,
-    Create(String, String),
+    Create(String),
     LevelUp,
     CreateAgit,
     DeleteAgit,
+    UpgradeAgit(u8),
+    DonatePower(u32),
+    Storage(storage::Action),
     JoinPower(u8),
+    JoinPowerWar(bool),
+    CheckEventMessage(u8),
+    WriteEventMessage(power::EventMessage),
     SecedePower,
     List(bool),
     Invite(String),
@@ -188,18 +241,31 @@ pub enum Command {
     Delegate(String),
     Remove(String),
     Message(String),
+    Memo(String),
+}
+
+/// syncGuildMembers 仅在首包携带的公会资料。成员总数始终包含离线角色。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RosterHeader {
+    pub name: String,
+    pub points: u32,
+    pub total: u16,
 }
 
 impl Member {
-    /// syncGuildMembers 分组最多 96 人，只有第一页携带公会名、积分和总人数。
+    /// 只需要行数的调用方与客户端共用同一份首包和续包解析。
     pub fn page(body: &[u8], first: bool) -> Result<(u32, Option<u16>, Vec<Member>)> {
+        let (id, header, rows) = Self::page_info(body, first)?;
+        Ok((id, header.map(|h| h.total), rows))
+    }
+
+    /// syncGuildMembers 分组最多 96 人，只有第一页携带公会名、积分和总人数。
+    pub fn page_info(body: &[u8], first: bool) -> Result<(u32, Option<RosterHeader>, Vec<Member>)> {
         let mut r = Reader::new(body);
         ensure!(r.u8()? == 1, "invalid guild member page");
         let id = r.u32()?;
-        let total = if first {
-            r.string(64)?;
-            r.u32()?;
-            Some(r.u16()?)
+        let header = if first {
+            Some(RosterHeader { name: r.gbk_string(64)?, points: r.u32()?, total: r.u16()? })
         } else {
             None
         };
@@ -207,15 +273,15 @@ impl Member {
         ensure!(n <= 96, "oversized guild member page");
         let mut rows = Vec::new();
         for _ in 0..n {
-            let name = r.string(30)?;
-            let memo = r.string(20)?;
+            let name = r.gbk_string(30)?;
+            let memo = r.gbk_string(20)?;
             let level = r.u16()?;
             let job = r.u8()?;
             let growth = r.u8()?;
             let channel = r.u8()?;
             r.take(2)?;
             let grade = r.u8()?;
-            r.u32()?;
+            let offline_seconds = r.u32()?;
             rows.push(Member {
                 name,
                 memo,
@@ -224,10 +290,12 @@ impl Member {
                 growth,
                 channel,
                 grade,
+                offline_seconds,
             });
         }
         r.finish()?;
-        Ok((id, total, rows))
+        ensure!(header.as_ref().is_none_or(|h| h.total >= u16::from(n)), "invalid guild member count");
+        Ok((id, header, rows))
     }
 }
 
@@ -240,30 +308,45 @@ impl Client {
                 self.send(OPEN_GUILD_CREATE_WINDOW, &[])?;
                 return Ok(None);
             }
-            Command::CheckName(s) | Command::CheckAddress(s) => {
-                let address = matches!(cmd, Command::CheckAddress(_));
-                let (op, limit, code) = if address {
-                    (CHECK_GUILD_ADDRESS_DOUBLE, 12, 110)
-                } else {
-                    (CHECK_GUILD_NAME_DOUBLE, 22, 106)
-                };
+            Command::CheckName(s) => {
                 let Ok(bytes) = name_bytes(s) else {
-                    return Ok(Some(code));
+                    return Ok(Some(106));
                 };
-                if bytes.is_empty() || bytes.len() > limit {
-                    return Ok(Some(code));
+                if bytes.is_empty() || bytes.len() > 22 {
+                    return Ok(Some(106));
                 }
                 put_string(&mut b, &bytes);
-                return self.guild_request(op, &b);
+                return self.guild_request(CHECK_GUILD_NAME_DOUBLE, &b);
             }
             Command::SubmitRegistration => return self.guild_request(CALL_GUILD_CREATE_RIGHT, &[]),
-            Command::Create(n, a) => return self.create_guild(n, a),
+            Command::Create(n) => return self.create_guild(n),
             Command::LevelUp => return self.level_up_guild(),
             Command::CreateAgit => CREATE_GUILD_AGIT,
             Command::DeleteAgit => DELETE_GUILD_AGIT,
+            Command::UpgradeAgit(stage) => {
+                b.push(*stage);
+                UPGRADE_GUILD_AGIT
+            }
+            Command::DonatePower(points) => {
+                b.extend(points.to_le_bytes());
+                DONATE_POWER_WAR_POINT
+            }
+            Command::Storage(action) => action.write(&mut b),
             Command::JoinPower(n) => {
                 b.push(*n);
                 JOIN_POWER
+            }
+            Command::JoinPowerWar(join) => {
+                b.push(u8::from(*join));
+                power::JOIN_POWER_WAR
+            }
+            Command::CheckEventMessage(place) => {
+                b.push(*place);
+                power::SERVER_MESSAGE_CHECK
+            }
+            Command::WriteEventMessage(message) => {
+                message.write(&mut b)?;
+                power::SERVER_MESSAGE_SEND
             }
             Command::SecedePower => SECEDE_POWER,
             Command::List(all) => {
@@ -278,12 +361,18 @@ impl Client {
                 REPLY_GUILD_INVITE
             }
             Command::Message(s) => {
-                let (v, _, err) = encoding_rs::GBK.encode(s);
-                if err || v.len() > 100 {
+                let Ok(v) = message_bytes(s) else {
                     return Ok(Some(108));
-                }
+                };
                 put_string(&mut b, &v);
                 NOTIFY_MESSAGE_TO_GUILD
+            }
+            Command::Memo(s) => {
+                let Ok(v) = memo_bytes(s) else {
+                    return Ok(Some(108));
+                };
+                put_string(&mut b, &v);
+                WRITE_GUILD_MEMBER_MEMO
             }
             Command::Invite(n)
             | Command::ChangeGrade(n, _)
@@ -309,14 +398,43 @@ impl Client {
             }
         };
         self.send(op, &b)?;
+        if matches!(cmd, Command::Reply(_)) {
+            self.player_data.guild_invitation = None;
+        }
         if matches!(cmd, Command::Reply(false)) {
             return Ok(None);
         }
         let f = self.wait(1, op)?;
+        // 41F83C 失败也要读取申请的编号。41F7D4 成功后多读取一字节。
+        if let Command::CheckEventMessage(place) = cmd {
+            return match f.body.as_slice() {
+                [1, n] if n == place => Ok(None),
+                [0, code, n] if n == place => Ok(Some(*code)),
+                _ => anyhow::bail!("invalid event message check response"),
+            };
+        }
+        if let Command::WriteEventMessage(_) = cmd {
+            return match f.body.as_slice() {
+                [1, _] => Ok(None),
+                [0, code] => Ok(Some(*code)),
+                _ => anyhow::bail!("invalid event message write response"),
+            };
+        }
+        // Handle_GUILD_MEMBERS 在查询前刚离会时只返回一个失败字节，无成员行和错误码。
+        if matches!(cmd, Command::List(_)) && f.body == [0] {
+            return Ok(None);
+        }
         if let [0, e] = f.body.as_slice() {
             return Ok(Some(*e));
         }
         ensure!(f.body.first() == Some(&1), "bad guild reply");
+        if matches!(cmd, Command::Storage(_)) {
+            self.wait(0, storage::GUILD_STORAGE)?;
+        }
+        if let Command::JoinPowerWar(join) = cmd {
+            ensure!(f.body == [1, u8::from(*join)], "invalid power war transfer");
+            self.player_data.power_war.joined = *join;
+        }
         if let Command::JoinPower(n) = cmd {
             ensure!(
                 matches!(n, 1 | 2) && f.body.as_slice() == [1, n + 2],
@@ -327,9 +445,12 @@ impl Client {
             cmd,
             Command::Reply(true)
                 | Command::JoinPower(_)
+                | Command::JoinPowerWar(_)
                 | Command::SecedePower
                 | Command::CreateAgit
                 | Command::DeleteAgit
+                | Command::UpgradeAgit(_)
+                | Command::DonatePower(_)
         ) {
             self.wait(0, GUILD_INFO)?;
         }

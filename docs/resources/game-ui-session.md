@@ -36,7 +36,7 @@
 
 ## 持久化和属性所有权
 
-新增 `character_progress`、`character_items`、`character_skills` 三张角色所属的项目 SQLite 表，以及账号所属的 `account_currency` 表。它们是本项目持久化适配，不声称是原客户端内存结构。角色数据以实际角色主键拥有，删除角色级联清理；点券以账号主键拥有，切换角色不会重置。已有角色在首次装载时建立进度记录；不会把选角默认外观当作已拥有物品。测试物品和非零货币只写入测试自己创建的独占数据库。
+新增 `character_progress`、`character_items`、`character_skills` 三张角色所属的项目 MySQL 表，以及账号所属的 `account_currency` 表。它们是本项目持久化适配，不声称是原客户端内存结构。角色数据以实际角色主键拥有，删除角色级联清理；点券以账号主键拥有，切换角色不会重置。已有角色在首次装载时建立进度记录；不会把选角默认外观当作已拥有物品。测试物品和非零货币只写入测试自己创建的独占数据库。
 
 默认货币和经验零、体力 100 来自参考 `Models/CoreModels.cs`；仓库容量 8 来自 `Data/CharacterStore.Core.cs` 的原表初始化。初始技能来自对应职业 CHR 的 `[initial value]` 声明。装备和背包直接装载数据库真实记录，镶嵌正文沿用原空间及槽位格式，不猜测可变长度。
 
@@ -59,7 +59,7 @@ $env:DNF_TEST_SERVER = 'D:/vscode/dnf-classic/target/game-ui/debug/dnf-server.ex
 
 完整验证入口为 `.venv\Scripts\python.exe tools/verify_game_ui_session.py`，日志和逐阶段结果保存在 `artifacts/game-ui-session/verification.json`，入场后两窗口截图为同目录的 `session-both.png`。开发配置只对 PBKDF2/SHA256 热点启用优化，密码哈希格式、算法参数和握手时限保持原值；隔离测试的三次认证由约 2.23 秒降至约 1.40 秒，测量记录见 `auth-performance.json`。
 
-测试使用随机空闲端口和独占 SQLite 数据库，不操作桌面、不停止用户进程。真实 TCP 回放覆盖数据持久化及重启、I/M、窗口遮挡与拖动、Esc 关闭业务窗口后保留城镇 HUD、返回和换角色。网络装载后的全部 36 项属性与隔离 x86 中的原 `4DD440→4DE3C0` 结果逐项比较。既有创建角色、城镇完整像素和动画回归继续运行，城镇像素参考独立组合了新增 HUD。
+测试使用随机空闲端口和独占 [MySQL](mysql.md#回归与复测) 数据库，不操作桌面、不停止用户进程。真实 TCP 回放覆盖数据持久化及重启、I/M、窗口遮挡与拖动、Esc 关闭业务窗口后保留城镇 HUD、返回和换角色。网络装载后的全部 36 项属性与隔离 x86 中的原 `4DD440→4DE3C0` 结果逐项比较。既有创建角色、城镇完整像素和动画回归继续运行，城镇像素参考独立组合了新增 HUD。
 
 手工运行时需使用同一轮新构建的服务端和客户端。进入城镇后按 I/M 打开窗口；有这两个窗口时 Esc 关闭它们并保留 HUD。没有业务窗口时，Esc 仍沿用项目原有的返回选角行为，原系统菜单尚未接入。
 

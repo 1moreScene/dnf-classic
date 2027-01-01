@@ -268,6 +268,14 @@ pub struct Report {
     pub item_info: Option<crate::game_ui::item_info::ItemInfoReport>,
 }
 
+/// 战场等待、战斗与休战阶段的触屏可用区。按本帧物品栏、复活状态和按键位置重新计算。
+#[derive(Default)]
+pub(crate) struct WarTouchLayout {
+    pub(crate) item_top: Option<i32>,
+    pub(crate) scores: Option<[i32; 4]>,
+    pub(crate) revival: Option<[i32; 4]>,
+}
+
 pub struct Scene {
     pub(crate) contact_overlays:Vec<([u16;2],[u8;4])>,
     pub(crate) camera_zoom:Option<(usize,crate::canvas::CameraZoom)>,
@@ -276,6 +284,10 @@ pub struct Scene {
     pub(crate) touch_pad: Option<crate::touch_pad::Overlay>,
     pub(crate) contact: Option<crate::touch_pad::Contact>,
     pub(crate) hud_layout: crate::canvas::hud::HudLayout,
+    /// 本次主界面中剩余耐久较低但未损坏的部位，换装或修理后随场景重建。
+    pub(crate) low_durability: Vec<ControlId>,
+    /// 4A2510 对同一场景内持续闪烁的 IMG 记录半周期和峰值，重建时随控件释放。
+    pub(crate) pulsing_images: Vec<(ControlId, u64, u8)>,
     pub audio: crate::audio::SceneAudio,
     pub path: String,
     pub(crate) document: Document,
@@ -321,6 +333,7 @@ pub struct Scene {
     pub(crate) hits: Vec<Hit>,
     pub(crate) players: Vec<Option<Player>>,
     game_players: std::collections::BTreeMap<usize, dnf_game::animation::CNRDAnimation>,
+    pub(crate) title_clocks: crate::appearance::title::Clocks,
     // 同一人物在城镇与窗口各有独立的主体时钟，不能按变动的层序号识别。
     appearance_groups:
         std::collections::BTreeMap<(String, String), (usize, std::ops::Range<usize>)>,
@@ -339,6 +352,10 @@ pub struct Scene {
     /// 51F090 的地图层边界。屏幕特效和过图遮罩分别由各自的时钟驱动。
     pub(crate) map_layer_end: [usize; 7],
     pub(crate) flashes: Vec<(u8, i16, [u8; 4])>,
+    /// 底层粒子的发射时刻和首控件。角色在普通层提交闪屏时，底层的绘制次序已经确定。
+    pub(crate) bottom_particles: Vec<(i32, usize)>,
+    /// 与 flashes 同下标。后登记的同层粒子在闪屏前方，其他闪屏仍用所在层的末尾。
+    pub(crate) flash_before: Vec<Option<usize>>,
     pub(crate) mono_layers: Vec<(u8, i32, u8)>,
     /// 54ECF0 普通层开始到覆盖层结束的控件区间，前后各有一次失明绘制。
     pub(crate) foreground: std::ops::Range<usize>,
@@ -375,7 +392,11 @@ pub struct Scene {
     pub(crate) dialog_colors: std::collections::BTreeMap<usize, Vec<(String,[u8;4])>>,
     /// 9F80A1 的绘制时偏移只作用于图像，不修改布局或命中区。
     pub(crate) jitter_images: std::collections::BTreeSet<usize>,
+    /// 9F98E0、A04740 每次绘制只采样一次，命中改变引发的内容重绘复用同一组控件。
+    pub(crate) lottery: Option<Box<crate::game_ui::lottery::LotteryWindow>>,
     pub(crate) sprite_styles: std::collections::BTreeMap<usize, crate::canvas::SpriteStyle>,
+    /// 图内文字按控件和按钮状态切换，原始图号、位置、裁剪与命中不变。
+    pub(crate) caption_sprites: std::collections::BTreeMap<(usize, usize), crate::font::picture::CaptionSprite>,
     /// 触屏面板和无图按钮共用控件的层次、透明度、位置及裁剪。
     pub(crate) touch_sprites: std::collections::BTreeMap<usize, crate::assets::Sprite>,
     /// 活动视频和普通图像共用画布、裁剪与纹理生命周期。
@@ -401,12 +422,13 @@ pub struct Scene {
     pub(crate) touch_head: Option<[i32; 2]>,
     /// 个人生存战的信息页签与正文沿用相同动画位置，公告在它左边折行。
     pub(crate) touch_pvp_info: Option<[i32; 2]>,
+    pub(crate) touch_war: Option<WarTouchLayout>,
     pub(crate) touch_pvp_revival: Option<[i32; 2]>,
     pub(crate) touch_chat_top: i32,
     pub(crate) hit_draws: Vec<crate::hit_layers::HitDraw>,
     pub(crate) map_particles: Vec<crate::town::ParticleDraw>,
-    /// 只有可见且存活的参战者登记。三类保护各自触发还需的实际 HP，无对应阶段时留空。
-    pub(crate) pvp_protection: std::collections::BTreeMap<u16, [Option<i32>; 3]>,
+    /// 只有可见且存活的参战者登记。浮空、倒地、站立指示点分别使用各自的血槽比例。
+    pub(crate) pvp_protection: std::collections::BTreeMap<u16, [Option<crate::game_ui::GaugeValue>; 3]>,
     pub(crate) shadows: crate::shadow::GroundShadows,
     pub(crate) actor_effects: std::collections::BTreeMap<usize, crate::actor_view::BodyEffects>,
     pub(crate) tab_groups: Vec<crate::tabs::TabGroup>,
@@ -417,6 +439,8 @@ pub struct Scene {
     pub(crate) activation_hover: std::collections::BTreeMap<usize, dnf_pvf::ui::parameters::Image>,
     pub(crate) visual_clips: std::collections::BTreeMap<usize, [i32; 4]>,
     pub(crate) modal_start: usize,
+    /// 物品操作模态允许本层的右键取放及操作光标，后续普通对话框会重新关门。
+    pub(crate) item_modal: bool,
     /// 引导窗口只遮挡覆盖处的技能格高亮，实际输入仍受 modal_start 限制。
     pub(crate) tutorial_cover: Option<ControlId>,
     pub(crate) control_windows: Vec<crate::control_windows::ControlWindow>,
@@ -502,8 +526,8 @@ impl Scene {
         self.right_pressed = previous.right_pressed
             && !previous.fullscreen_cutscene
             && self.path == previous.path
-            && self.modal_start == 0
-            && previous.modal_start == 0;
+            && ((self.modal_start == 0 && previous.modal_start == 0)
+                || self.item_modal && previous.item_modal);
         self.town_pressed = previous.town_pressed
             && self.path == previous.path
             && self.modal_start == 0
@@ -520,10 +544,18 @@ impl Scene {
             .and_then(|id| self.states[id.0].editor.as_ref())
             .is_some()
     }
+    /// 商店和背包共用物品模态层，保留当前操作光标，不能让右键移向场景。
+    pub(crate) fn begin_item_modal(&mut self) {
+        let action = self.cursor_action;
+        self.begin_modal();
+        self.item_modal = true;
+        self.cursor_action = action;
+    }
     /// 将后续注册的控件设为当前模态输入范围，保留底层绘制和业务禁用状态。
     pub fn begin_modal(&mut self) {
         self.cancel_item_drag();
         self.modal_start = self.document.controls.len();
+        self.item_modal = false;
         self.cursor_action = Default::default();
         self.cancelled_action = None;
         self.store_position = None;
@@ -665,6 +697,8 @@ impl Scene {
             pointer: None,
             contact: None,
             hud_layout: Default::default(),
+            low_durability: Vec::new(),
+            pulsing_images: Vec::new(),
             gesture: Default::default(),
             touch_controls: assets.touch_controls,
             touch_pad: None,
@@ -708,6 +742,8 @@ impl Scene {
             screen_fade: 0,
             map_layer_end: [0; 7],
             flashes: Vec::new(),
+            bottom_particles: Vec::new(),
+            flash_before: Vec::new(),
             mono_layers: Vec::new(),
             screen_fade_before: None,
             modal_tint: None,
@@ -728,7 +764,9 @@ impl Scene {
             actor_objects: Default::default(),
             dialog_colors: Default::default(),
             jitter_images: Default::default(),
+            lottery: None,
             sprite_styles: Default::default(),
+            caption_sprites: Default::default(),
             touch_sprites: Default::default(),
             video_frame: None,
             touch_statuses: Default::default(),
@@ -742,6 +780,7 @@ impl Scene {
             touch_pvp_menu: None,
             touch_head: None,
             touch_pvp_info: None,
+            touch_war: None,
             touch_pvp_revival: None,
             touch_chat_top: 98,
             sprite_outlines: Default::default(),
@@ -753,6 +792,7 @@ impl Scene {
             shadows: Default::default(),
             actor_effects: Default::default(),
             game_players: Default::default(),
+            title_clocks: Default::default(),
             appearance_groups: Default::default(),
             synced_animations: Default::default(),
             empty_game_layers: Default::default(),
@@ -765,6 +805,7 @@ impl Scene {
             activation_hover: Default::default(),
             visual_clips: Default::default(),
             modal_start: 0,
+            item_modal: false,
             tutorial_cover: None,
             control_windows: Vec::new(),
             control_window_focus: None,
@@ -1267,7 +1308,7 @@ impl Scene {
         } else {
             self.mirrored_animations.remove(&id.0);
         }
-        self.advance_game_animations()
+        self.advance_game_animation(id.0)
     }
     /// 城镇的穿戴层有自己的游戏时钟，外部同步的装备层共用主体时刻。
     pub(crate) fn has_game_clock(&self, index: usize) -> bool {
@@ -1399,21 +1440,26 @@ impl Scene {
         }
         Ok(())
     }
+    /// 登记新层时只初始化本层，避免每添加一个称号或气球都重新推进其他角色。
+    fn advance_game_animation(&mut self, index: usize) -> Result<()> {
+        if !self.states[index].alive {
+            return Ok(());
+        }
+        let clock = self.game_players.get_mut(&index).context("game animation missing")?;
+        if !self.title_clocks.align(index, self.states[index].visible, self.elapsed_ms, clock)? {
+            return Ok(());
+        }
+        let finished = IsEnd(clock);
+        let entered = ProcAnimation(clock, self.elapsed_ms as i32)?;
+        let newly_finished = !finished && IsEnd(clock);
+        self.apply_game_animation(index, entered, newly_finished)
+    }
+
     /// 公共游戏帧消费者同时更新图像与帧通知，不借用控件播放器的循环截断策略。
     fn advance_game_animations(&mut self) -> Result<()> {
         let ids: Vec<_> = self.game_players.keys().copied().collect();
         for index in ids {
-            if !self.states[index].alive {
-                continue;
-            }
-            let clock = self
-                .game_players
-                .get_mut(&index)
-                .expect("game animation registered");
-            let finished = IsEnd(clock);
-            let entered = ProcAnimation(clock, self.elapsed_ms as i32)?;
-            let newly_finished = !finished && IsEnd(clock);
-            self.apply_game_animation(index, entered, newly_finished)?;
+            self.advance_game_animation(index)?;
         }
         Ok(())
     }
@@ -1493,6 +1539,7 @@ impl Scene {
             trail.inherit(previous);
         }
         self.elapsed_ms = previous.elapsed_ms;
+        self.title_clocks.inherit(&previous.title_clocks);
         // 旧动画按绘制顺序消费。地图层通常同序，逆序存放后每次只需匹配并弹出末项。
         // 重排时仍从最早的可用实例开始，重复名称、重复路径都不能复用同一个时钟。
         let mut available: Vec<_> = previous
@@ -1529,6 +1576,7 @@ impl Scene {
                 self.players[index] = previous.players[old].clone();
                 self.states[index].animation = previous.states[old].animation.clone();
                 if let Some(clock) = previous.game_players.get(&old) {
+                    self.title_clocks.reuse(index, &previous.title_clocks, old);
                     self.game_players.insert(index, clock.clone());
                 }
             } else if let Some(clock) = self.game_players.get_mut(&index) {
@@ -1627,7 +1675,17 @@ impl Scene {
         #[cfg(test)]
         assert_widescreen(canvas);
         font.begin_frame();
+        for i in 0..self.pulsing_images.len() {
+            let (id, half, peak) = self.pulsing_images[i];
+            let phase = dnf_game::animation::triangle_phase(self.elapsed_ms, half)?;
+            self.set_alpha(id, (u64::from(peak) * phase / half) as u8)?;
+        }
         self.advance_game_animations()?;
+        if let Some(mut panel) = self.lottery.take() {
+            let result = panel.animate(self, assets, font);
+            self.lottery = Some(panel);
+            result?;
+        }
         let record = canvas.mobile_surface && !canvas.recording;
         if record {
             canvas.begin_frame();

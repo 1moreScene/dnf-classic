@@ -77,15 +77,15 @@
 
 `--dev-seed-items` 是本项目仅供开发阶段的统一开关。服务端和 `tools/start_dnf.py` 默认关闭，F5「DNF：服务端」已显式传入该参数。启动后用「DNF：客户端」连接。「DNF：客户端 + 服务端」会重启服务端且未启用种子。启用后在服务端终端提示，不在游戏界面添加说明。开发组合见 [dev_seed.rs](../../crates/server/src/dev_seed.rs)，不代表原版建角奖励。
 
-- 开启时，监听之前按固定 PVF 校验六个职业的样本。建角与发放共用同一 SQLite 事务。已有角色、重登、返回选角和创建失败均不发放。关闭开关并重启不会清除已有库存。
+- 开启时，监听之前按固定 PVF 校验六个职业的样本。建角与发放共用同一 MySQL 事务。已有角色、重登、返回选角和创建失败均不发放。关闭开关并重启不会清除已有库存。
 - 装扮栏从第一个格子依次放普通帽、皮肤、限时装扮、透明帽、八件高级装扮、八件稀有装扮，再按主件的 [set item] 放入八件或九件整套装扮。高级腰部带展开动画。首件帽子选取第二项魔法防御。末尾追加一件一级可穿的上衣，按职业初始技能查找选择项。其余采用第一个选项。保留装备等级和使用期限，角色初始等级与穿戴不变。
 - 使用每件 EQU 允许的孔数最多的完整方案，未声明方案的装扮保持无孔。主背包 169..176 放入单色、职业技能和混色徽章。每种数量等于可匹配的空孔数，核对 STK 堆叠限制。进入城镇按 I 切换装扮页，首件帽子可用第一堆徽章测试镶嵌。
-- 可用 `python -X utf8 tools/start_dnf.py --server-only --database runtime/development.sqlite --dev-seed-items` 在独立数据库上测试。删除开关后重新启动服务端即可停止发放。
+- 可用 `python -X utf8 tools/start_dnf.py --server-only --database runtime/mysql/development.json --dev-seed-items` 在已配置的独立 MySQL 测试库上测试。删除开关后重新启动服务端即可停止发放。
 
 ### 期限
 
 - EQU 的 0x8DBD9C、0x8DBDD1 及 STK 的 0x8D8E69、0x8D8E9E 分别读取使用天数与截止日期。0x45A9A0 优先返回非零天数，0x45A9BA 后按当前时刻计算日期差，显示下限为一天。这个查询不能证明服务端的到期策略。
-- 本项目使用 SQLite character_items.acquired_at 和 expires_at 的 Unix 秒。新物品从插入时起算，旧库没有获得日期时以迁移时间作为起点。非零实例到期时间优先，否则按使用天数计算，另用非零绝对日期限制上界。无期限时装扮 additional 为零，限时装扮最多下发 i32 正上限秒。徽章仍在 additional 传数量。参考第三方 ItemAndEconomyPackets.cs 的 AvatarRemainingSeconds。
+- 本项目使用 MySQL character_items.acquired_at 和 expires_at 的 Unix 秒。新物品从插入时起算。非零实例到期时间优先，否则按使用天数计算，另用非零绝对日期限制上界。无期限时装扮 additional 为零，限时装扮最多下发 i32 正上限秒。徽章仍在 additional 传数量。参考第三方 ItemAndEconomyPackets.cs 的 AvatarRemainingSeconds。
 - 角色列表跳过到期装备。选择角色时在同一事务清理过期物品并生成快照。进城用本人详情重新核对外观，避免沿用选角期间到期的穿戴行。在线到期时清除过期实例、释放格子，装扮栏或徽章页发送删除行，穿戴栏重建身份和详情。读循环在半包超时重试之间也检查到期，不重置收包计时器。未实现商城续期、到期邮件和倒计时提示。
 
 ### 装扮栏的角色与滚动条

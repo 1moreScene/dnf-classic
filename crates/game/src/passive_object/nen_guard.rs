@@ -197,7 +197,8 @@ impl PassiveObject {
     /// 时长、生命、直径与两份缓存由派生类提供，后续消费与怪物的念气罩共用。
     fn guard(&self) -> Option<(i32, i32, i32, &[AttachedClip; 2])> {
         match &self.definition.class {
-            factory::Class::CNVehomosNenGuard(g) => Some((g.duration, g.hp, g.diameter, &g.layers)),
+            factory::Class::CNVehomosNenGuard(g)
+            | factory::Class::CNVehomosNenGuardReverse(g) => Some((g.duration, g.hp, g.diameter, &g.layers)),
             factory::Class::CNNenGuard(layers) => {
                 let Instance::Guard {
                     duration,
@@ -269,7 +270,12 @@ impl PassiveObject {
         Ok(())
     }
 
-    /// 6D18E0 只保护同队活动对象。先按高度排除，再用 408580 对象距离。
+    /// D97104 的 +390、+394 由 6D1A30、6D19C0 拒绝同队对象。
+    pub(crate) fn reverse_nen_guard(&self) -> bool {
+        matches!(self.definition.class, factory::Class::CNVehomosNenGuardReverse(_))
+    }
+
+    /// 6D18E0 和 6D19C0 共用直径及生效阶段。队伍关系由受体判定。
     pub(crate) fn nen_guard_area(&self) -> Option<([i32; 3], i32)> {
         let (_, _, diameter, _) = self.guard()?;
         (!self.dead && self.visual_index < 2).then(|| (self.position(), diameter / 2))

@@ -176,21 +176,23 @@ class ProductionSession(unittest.TestCase):
         return p
 
     def test_guild(self):
-        """按原线序建会，模拟已完成的疲劳累积，验证升级、技能槽和余额。"""
+        """核名后直接登记，模拟已完成的疲劳累积，验证升级、技能槽和余额。"""
         p = self.seed([])
         with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE character_progress SET gold=700000')
         test_town_presence.TownPresence.select(self, p, 0)
         p.send(168, b'')
-        for op, text in [(166, b'Citris'), (167, b'citris60')]:
-            p.send(op, struct.pack('<I', len(text)) + text)
-            self.assertEqual(p.receive(), (1, op, bytes([1])))
+        name = b'Citris'
+        p.send(166, struct.pack('<I', len(name)) + name)
+        self.assertEqual(p.receive(), (1, 166, bytes([1])))
         p.send(71, b'')
         self.assertEqual(p.receive(), (1, 71, bytes([1])))
         self.assertEqual(p.receive()[:2], (0, 71))
         self.assertEqual(p.receive()[:2], (0, 14))
+        self.assertEqual(p.receive()[:2], (0, 2))
         self.assertEqual(p.receive(), (0, 139, bytes([1])))
         self.assertEqual(p.receive()[:2], (0, 70))
+        self.assertEqual(p.receive()[:2], (1, 70))
         p.send(31, bytes([200]))
         self.assertEqual(p.receive(), (1, 31, bytes([0, 0x5c])))
         p.send(76, b'')
@@ -200,12 +202,17 @@ class ProductionSession(unittest.TestCase):
         p.send(76, b'')
         self.assertEqual(p.receive(), (1, 76, bytes([1])))
         self.assertEqual(p.receive()[:2], (0, 14))
+        self.assertEqual(p.receive()[:2], (0, 2))
+        self.assertEqual(p.receive(), (0, 139, bytes([1])))
         self.assertEqual(p.receive()[:2], (0, 70))
+        self.assertEqual(p.receive()[:2], (1, 70))
         p.send(31, bytes([200]))
         kind, op, data = p.receive()
         self.assertEqual((kind, op, data[-3:]), (1, 31, bytes([255, 200, 1])))
         self.assertEqual(p.receive()[:2], (0, 14))
+        self.assertEqual(p.receive(), (0, 139, bytes([1])))
         self.assertEqual(p.receive()[:2], (0, 70))
+        self.assertEqual(p.receive()[:2], (1, 70))
         p.send(31, bytes([201]))
         self.assertEqual(p.receive(), (1, 31, bytes([0, 0x16])))
         with closing(mysql_database.Session(self.root / 'characters.json')) as db:
@@ -314,69 +321,119 @@ class ProductionSession(unittest.TestCase):
             v=s.encode('gbk')
             return struct.pack('<I',len(v))+v
 
+        def receive(p):
+            """公会标识刷新会产生其他角色的公开身份和活动状态，不得误当作公会私有通知。"""
+            while True:
+                kind, op, data = p.receive()
+                if kind == 0 and op == 2 and data[0] == 0:
+                    self.assertIn(struct.unpack_from('<H',data,3)[0], (a.actor,b.actor))
+                elif kind == 0 and op == 3:
+                    self.assertIn(data, (a.activity,b.activity))
+                else:
+                    return kind, op, data
+
         def send(p,op,data,answer=bytes([1])):
             '''命令与推送严格区分，即使编号相同也不混收。'''
             p.send(op,data)
-            self.assertEqual(p.receive(),(1,op,answer))
+            self.assertEqual(receive(p),(1,op,answer))
 
-        def snapshot(p,grade):
+        def roster(p,count,all_members=False):
+            """主动同步的名册有独立命令类型，只有首屏包含公会名称、积分和总数。"""
+            k, op, body=receive(p)
+            self.assertEqual((k,op),(1,150 if all_members else 70))
+            self.assertEqual(body[:5],bytes([1,1,0,0,0]))
+            self.assertEqual(body[5:5+len(title)],title)
+            self.assertEqual(struct.unpack_from('<HB',body,len(title)+9),(count,count))
+            return body
+
+        def snapshot(p,grade,count,all_members=False):
             '''同步等级、成员数和会长位。'''
-            self.assertEqual(p.receive(),(0,139,bytes([grade])))
-            kind,op,body=p.receive()
+            self.assertEqual(receive(p),(0,139,bytes([grade])))
+            kind,op,body=receive(p)
             self.assertEqual((kind,op),(0,70))
             self.assertEqual(body[len(title)],int(grade==1))
+            roster(p,count,all_members)
             return body
 
         title=text('Citris')
         a.send(168,b'')
         send(a,166,title)
-        send(a,167,text('guild60'))
         send(a,71,b'')
-        self.assertEqual(a.receive()[:2],(0,71))
-        self.assertEqual(a.receive()[:2],(0,14))
-        snapshot(a,1)
+        self.assertEqual(receive(a)[:2],(0,71))
+        self.assertEqual(receive(a)[:2],(0,14))
+        snapshot(a,1,1)
         send(a,161,text('成员乙'))
-        self.assertEqual(b.receive(),(0,159,title+text('会长甲')))
+        self.assertEqual(receive(b),(0,159,title+text('会长甲')))
         send(a,161,text('成员乙'),bytes([0,35]))
         send(b,162,bytes([1]))
-        snapshot(b,0)
-        self.assertEqual(a.receive(),(0,160,bytes([1])+text('成员乙')))
-        snapshot(a,1)
+        snapshot(b,0,2)
+        self.assertEqual(receive(a),(0,160,bytes([1])+text('成员乙')))
+        self.assertEqual(receive(a),(0,139,bytes([1])))
+        roster(a,2)
         send(b,136,text('会长甲')+bytes([2]),bytes([0,36]))
         send(a,136,text('成员乙')+bytes([2]),bytes([1,0])+text('成员乙')+bytes([2]))
-        snapshot(a,1)
-        snapshot(b,2)
+        self.assertEqual(receive(a),(0,139,bytes([1])))
+        roster(a,2)
+        self.assertEqual(receive(b),(0,152,bytes([2])))
+        self.assertEqual(receive(b),(0,139,bytes([2])))
+        roster(b,2)
         # 真实购买 201。副会长操作，会长付款，两人同步技能，个人 SP 保持不变。
         with closing(mysql_database.Session(self.root/'characters.json')) as db,db:
             db.execute('UPDATE guild_state SET experience=1350')
         send(a,76,b'')
-        self.assertEqual([a.receive()[:2] for _ in range(2)],[(0,14),(0,70)])
-        snapshot(b,2)
+        self.assertEqual(receive(a)[:2],(0,14))
+        snapshot(a,1,2)
+        snapshot(b,2,2)
         b.send(31,bytes([201]))
-        kind,op,body=b.receive()
+        kind,op,body=receive(b)
         self.assertEqual((kind,op,body[-3:]),(1,31,bytes([255,201,1])))
-        kind,op,member=b.receive()
-        self.assertEqual((kind,op),(0,70))
-        self.assertEqual(a.receive()[:2],(0,14))
-        master=snapshot(a,1)
+        member=snapshot(b,2,2)
+        self.assertEqual(receive(a)[:2],(0,14))
+        k,op,skills=receive(a)
+        self.assertEqual((k,op),(0,19))
+        self.assertIn(bytes([201,1]),skills)
+        master=snapshot(a,1,2)
         for info in (member,master):
             self.assertIn(struct.pack('<IB',201,1),info)
+        # 0 级新进成员能看公会技能，个人技能通知中没有 201，重新任命后恢复。
+        for grade in (0,2):
+            row = text('成员乙') + bytes([grade])
+            send(a,136,row,b'\1\0'+row)
+            self.assertEqual(receive(a),(0,139,b'\1'))
+            roster(a,2)
+            self.assertEqual(receive(b),(0,152,bytes([grade])))
+            k,op,data = receive(b)
+            self.assertEqual((k,op),(0,19))
+            skills = list(struct.iter_unpack('<BBB',data[3:3+3*data[2]]))
+            self.assertEqual(any(row[1:]==(201,1) for row in skills),grade != 0)
+            self.assertEqual(receive(b),(0,139,bytes([grade])))
+            roster(b,2)
         with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT gold FROM character_progress ORDER BY character_id').fetchall(),[(0,),(700000,)])
         a.send(150,b'')
-        kind,op,body=a.receive()
+        kind,op,body=receive(a)
         self.assertEqual((kind,op),(1,150))
         self.assertIn(text('成员乙'),body)
         self.assertIn(text('会长甲'),body)
         send(a,165,text('成员乙'))
-        snapshot(a,3)
-        snapshot(b,1)
+        self.assertEqual(receive(a),(0,161,text('成员乙')))
+        snapshot(a,3,2,True)
+        self.assertEqual(receive(b),(0,161,text('成员乙')))
+        self.assertEqual(receive(b),(0,162,b''))
+        snapshot(b,1,2)
         send(b,163,text(''),bytes([0,87]))
         send(a,163,text(''),bytes([1,1])+title+text('会长甲'))
-        self.assertEqual(a.receive(),(0,139,bytes([5])))
-        snapshot(b,1)
+        notice=struct.pack('<IIB',1,1,1)+title+text('会长甲')
+        for peer in (a,b):
+            self.assertEqual(receive(peer),(0,59,notice))
+        self.assertEqual(receive(a)[:2],(0,19))
+        self.assertEqual(receive(a),(0,139,bytes([5])))
+        self.assertEqual(receive(b),(0,139,bytes([1])))
+        roster(b,1)
         send(b,163,text(''),bytes([1,1])+title+text('成员乙'))
-        self.assertEqual(b.receive(),(0,139,bytes([5])))
+        self.assertEqual(receive(b),(0,61,b''))
+        self.assertEqual(receive(b)[:2],(0,19))
+        self.assertEqual(receive(b),(0,139,bytes([5])))
         with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM guilds').fetchone(),(0,))
 

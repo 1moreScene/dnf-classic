@@ -26,8 +26,8 @@ python tools/exe_disasm.py --range 0x5200A1:0x520143 --range 0xAA74D0:0xAA79EC -
 ## 登记表与场地实例
 
 - 5200A1..520142 以 14h 步长遍历 MAP 的 [NPC]。五项是编号、方向、X、Y、Z。4A4A50 → 4A4DC0 → 4A4630 创建实例，51F090 登记至 22h 域，虚表 +C8、+8C 设置朝向和位置。8FA711、8FA73A 读取场地动画和声音。8FA924 检查角色。各段结构见 [NPC](generated/types/npc.md)、[SHP](generated/types/shp.md) 及归档中的 sample/npcsample.npc 和 sample/itemshopsample.shp。
-- 原版在地图类型 1 将编号在 [1000,2000) 的实例 Z 加 1000。项目到结算才实例化这组对象，不参与攻击、被击和怪物清场计数。与[物品召唤](item-summons.md)的 4F86A0 → 39h → 94546D 共用脚本、动画和命中登记。地图对象随房间销毁，召唤物沿用原到期时钟。地图实例不发送同伴召唤包。
-- 4A47CC → AD8030 → AD61F0 取得首帧裁剪边。4A2F7A..4A2FEF 使用顶边上方 16 处绘制场地名，4A39BA 推进一秒淡入。51C6E0 逆序查找，51C7BC 通过 4A2D10 按脚点和高度区分区域，详见[鼠标](../resources/game-cursor.md)。自动转向、场地环境音的完整条件仍待核对。
+- 原版只在地图类型 1 将编号在 [1000,2000) 的实例 Z 加 1000。项目到结算才创建这组对象。其余 MAP 实例按声明进房即创建，包括[两塔每一层的死神](tower-npc.md)。场地 NPC 不参与攻击、被击和怪物清场计数。与[物品召唤](item-summons.md)的 4F86A0 → 39h → 94546D 共用脚本、动画和命中登记。地图对象随房间销毁，召唤物沿用原到期时钟。地图实例不发送同伴召唤包。
+- 4A47CC → AD8030 → AD61F0 取得首帧裁剪边。4A2F7A..4A2FEF 使用顶边上方 16 处绘制场地名，4A39BA 只在 4A2600 启动计时后推进一秒淡入，地图常驻 NPC 默认立即显示。51C6E0 逆序查找，51C7BC 通过 4A2D10 按脚点和高度区分区域，详见[鼠标](../resources/game-cursor.md)。自动转向、场地环境音的完整条件仍待核对。
 - 例子为 npc/npc.lst 的 1000 → npc/delilah.npc → [item shop] 1000 → itemshop/itemshop.lst → equipmentshop_dungeon1.shp，类型为 [weapon shop]，商品为 1016。[field name] 引用 8::field_name_1735。林纳斯 NPC 编号 1 的物品店编号为 2。金库继续由 [item storage] 0 及容量决定外观。
 
 [逐个 NPC 的菜单和操作范围](npc-coverage.md)列出所有登记项。npc.lst 有 65 个编号，16 指向归档中缺少的 board_pub.npc，其他 64 个能加载。另有 11 个未登记的 NPC 脚本。排除 sample 后，MAP 中有 355 处 NPC 声明，1000、1001、1005 分别占 175、72、6 处。仅 map/hendonmyre/jap_replace/hendon.map 引用未登记的 43、46 到 54，项目不为这些编号虚构替代人物。登记、地图声明与可交互菜单分开验证。
@@ -93,7 +93,7 @@ AA7805 遍历 22h 域。靠近右边 300 范围时向左 100，靠近左边 300 
 | Handlers/Items/CompoundHandlers.cs | A373897EAAB1369543277D6E26492104E6FB45636575CE1E331956F0657149B4 |
 
 - 97AD89、97ADBE、97AE5F 经 94E0D0 分别设置模式 5、4、7。A6BE0D、A6BE16、A6BE25 决定 Base 末帧为 67、71、117，A6BF62 在按下时固定末帧，松开时每百毫秒取 EBE9B0 的偏移。选择商品时用店内格的物品编号，出售或分解时用背包的实际格。窗口世代改变或目标已变时不能提交旧确认。
-- 9A7E4F..9A7F7D 使用 949..951，9A7BB5..9A7C04 发 21，三个 u32 为物品、件数、商店。410800..410818 通过 4202B8 和 41FFF0 分派，命令 21 的购买结果进入 413157。服务器校验 SHP、城镇或副本清场、金币、胜点、[need material]、分栏与期限。1000、1001 只允许在地下城通关后购买。未接入塔层间、点券和势力战点数。9AA306..9AA34C 发 24，空间 u8、槽 u16、数量 u16。参考服务端另要求三者之和 u32。出售用 [value]，无此项取 [price]，先按 equipment/pricetable.tbl 的 [비율] 除千取整，再按剩余耐久比例截断。参考服 CommerceHandlers.cs 的 Handle_SELL_ITEM 同样取 u16 件数并校验来源和库存。
+- 9A7E4F..9A7F7D 使用 949..951，9A7BB5..9A7C04 发 21，三个 u32 为物品、件数、商店。410800..410818 通过 4202B8 和 41FFF0 分派，命令 21 的购买结果进入 413157。服务器校验 SHP、城镇或副本清场、金币、胜点、[need material]、分栏与期限。普通副本要求通关后交易。两塔允许在已载入的楼层向[本层物品店](tower-npc.md)出售，商店 1001 的商品表为空。未接入点券和势力战点数。9AA306..9AA34C 发 24，空间 u8、槽 u16、数量 u16。参考服务端另要求三者之和 u32。出售用 [value]，无此项取 [price]，先按 equipment/pricetable.tbl 的 [비율] 除千取整，再按剩余耐久比例截断。参考服 CommerceHandlers.cs 的 Handle_SELL_ITEM 同样取 u16 件数并校验来源和库存。
 - 952040..952196 先检查能否出售。装备直接进入确认。堆叠物品的虚表 +34 返回数量，大于 1 才在 952160 打开 CNRDStackNumberSet 模式 3。A74F07..A74F7C 默认填满，项目按命令 24 的 u16 范围限制单笔数量。A7546D 跳过零件数，A757ED..A7580A 在需要确认时打开 35 号 CNRDItemSellConfirmWindow。购买确认对应 A75773 的 34 号。9AA091..9AA103 以单价乘件数，装备取 1110，堆叠物品即使只有一件也取 1111。项目在数量提交时复核店铺、槽位和物品编号，最终确认再次核价。
 - 同版 `raw-exe/DNF.exe`（SHA-256 `93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a`）在 952090、952175 将管理器 +19A0 是否为出售模式 5 记入 1160430，95218C 暂时清零模式。多件时 952127..952160 经 A74BA0 将标记保存在数量窗 +3C，A757ED..A7580A 转入确认窗时再写 1160430。9AA380 确认调用 9AA1E0 后，9AA3B2..9AA3C3 按标记调用 94E0D0(5)，无需等待频道回复。取消和普通拖入不恢复出售模式，952052..95206A 拒绝不可出售物品时没有清零。项目只对原店铺仍有效的确认恢复此模式。`tests/test_npc.py` 的 NativeShopRules 替换发包、关闭回调并传递数量窗字段，分别执行装备、单件和多件分支。NpcSession 用客户端回放验证连续出售。
 - 命令 24 进入 413B53，失败跳往 413CFC。成功在 413BEB 写余额，413BEF..413C04 取背包第零格虚表 +40 交给 4498C0。48AD2C..48AD88 以金额 0 调用 47CFB0 创建该格，47D066..47D091 选 GOLD_DROP1。D20DDC 的 +30 指向 484310，更新数量时保留 +6C 的声音，+40 指向 48BF00 读取它。声音与[地面金币](../resources/dungeon-loot.md)共用资源。tests/test_npc.py 覆盖两种入口、数量与确认取消、部分出售、装备出售和余额溢出拒绝。离屏验证检查播放命令，未对比原进程的扬声器输出。
@@ -172,9 +172,9 @@ python -m unittest -v test_npc test_upgrade test_dungeon_result
 
 ServerSession.Mail.cs 第 144 至 239 行按会话分页，每次 20 封，先通知再回复。CharacterStore.Mail.cs 第 285 至 295、847 至 870 行给出 15 天期限以及有未领附件时禁止保存或删除的条件。ItemAndEconomyPackets.cs 第 286 至 384 行给出正文与附件分段。RequestPackets.cs 第 389 行的物品邮费与本版 EXE 有差异，见下文。UpgradeHandlers.cs 第 398 至 432 行在背包满时改寄整批损毁结晶。CharacterStore.Mail.cs 第 58 至 81 行将未能入包的翻牌奖励转寄。以上服务端规则来自本地参考实现，客户端 EXE 无法独立证实。
 
-9FFA58 至 9FFAA9 虽取得 MailWindow2.img 的第 0 帧，同时用 21114 设置窗口名。9FFAB0 至 9FFAD4 设置 19 × 20 格、(78,153) 及样式 5。9FFB52 至 9FFC2A 在 (2,17) 以 70 为步长，用 WindowCommon.img 86 至 89 和 21110 至 21112 设置三个原生页签。9FCB8E 在第一页签的 (-4,18) 画 NewWindowUI/MailWindow.img 第 2 帧，9FD109 在寄信页的 (-1,63) 画第 0 帧，9FA4FC 在阅读窗的 (-1,4) 画第 1 帧。9FEC1F、9FEC72 使用公共编辑皮肤 63 至 65。9FEF3E、9FF004 设置 21113 和 21401 两个按钮。9FFD50 至 9FFE1D 的十行属于寄信页候选人下拉框，9FC98D 取 +D8 的第二项，9FCAA6 从该页 +80 读人名。群发未接入。
+9FFA58 至 9FFAA9 虽取得 MailWindow2.img 的第 0 帧，同时用 21114 设置窗口名。9FFAB0 至 9FFAD4 设置 19 × 20 格、(78,153) 及样式 5。9FFB52 至 9FFC2A 在 (2,17) 以 70 为步长，用 WindowCommon.img 86 至 89 和 21110 至 21112 设置三个原生页签。9FCB8E 在第一页签的 (-4,18) 画 NewWindowUI/MailWindow.img 第 2 帧，9FD109 在寄信页的 (-1,63) 画第 0 帧，9FA4FC 在阅读窗的 (-1,4) 画第 1 帧。9FEC1F、9FEC72 使用公共编辑皮肤 63 至 65。9FEF3E、9FF004 设置 21113 和 21401 两个按钮。9FFD50 至 9FFE1D 的十行属于寄信页候选人下拉框，9FC98D 取 +D8 的第二项，9FCAA6 从该页 +80 读人名。
 
-9FF09D 至 9FF0E0 在收件人编辑框右侧放 WindowCommon.img 第 59 至 62 帧。9FFE8C 在 (53,59) 放置 +104 的首项，9FCA58 读取 6586。9FFD50 在 (53,75) 开始放最近联系人，均使用 MailWindow2.img 第 27、28 帧。9FEA36 至 9FEADE 检查公会等级 1 或 2，权限不足提示 6585。项目共用可编辑 BasicComboBox 和原图行按钮，不通过个人寄信命令发送公会群发。9FF9BD 经 9FD830、9FD750、B2C5A0 取账号配置第 22 项，01076C48 指向 ECC4B8 的 LATEST SEND TO NAME。9FE0A0 至 9FE261 去重并经 B2DD30 写回。每行 32 个 UTF-16 码元，共 640 字节，复用 DNF.cfg 原有校验。
+9FF09D 至 9FF0E0 在收件人编辑框右侧放 WindowCommon.img 第 59 至 62 帧。9FFE8C 在 (53,59) 放置 +104 的首项，9FCA58 读取 6586。9FFD50 在 (53,75) 开始放最近联系人，均使用 MailWindow2.img 第 27、28 帧。9FEA36 至 9FEADE 检查公会等级 1 或 2，权限不足提示 6585。项目共用可编辑 BasicComboBox 和原图行按钮。[公会邮件](guild-server.md#公会邮件)沿用命令 97，收件人写 g，尾字段写本人公会编号。9FF9BD 经 9FD830、9FD750、B2C5A0 取账号配置第 22 项，01076C48 指向 ECC4B8 的 LATEST SEND TO NAME。9FE0A0 至 9FE261 去重并经 B2DD30 写回。每行 32 个 UTF-16 码元，共 640 字节，复用 DNF.cfg 原有校验。
 
 9FEE35 至 9FEEBB 创建宽 207 的多行正文区，起点为窗口坐标加 (8,70)，七行，行间距 3。9FEEC3 写入 23016，9FB160 处理首次点击。9FBCF1 和 9FF771、9FF957 经 BB52C0 读取同一份正文，未编辑时保留默认内容。9FBD1E、9FBD5D 用 B71110 的字节长度和 255 在 (170,174) 显示计数。构造参数另有 0xFE，编辑区以显示上限为准，GBK 按完整字符截断。未用原版实测边界输入。
 

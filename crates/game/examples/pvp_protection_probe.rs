@@ -100,6 +100,7 @@ fn main() -> Result<()> {
     owner.enter_pvp(&pvf)?;
     owner.runtime.network_identity = Some([1, 1]);
     let map = CNRDMap {
+        original_gate_cells: Default::default(),
         tiles: vec![vec![[0; 14]; 32]; 32],
         extended_tiles: vec![],
         virtual_movable_area: vec![],

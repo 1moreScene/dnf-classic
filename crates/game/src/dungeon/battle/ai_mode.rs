@@ -24,6 +24,10 @@ pub(super) struct Instance {
     pub(super) alignment:Option<(i32,i32)>,
     pub(super) crossing_x: i32,
     pub(super) island_command: Option<i32>,
+    /// 84C200 在进入模式 5 时写 +304C，84C280 在退避后清除。
+    pub(super) kinol_charge: bool,
+    /// 84C99D 的 +3050 只在原条件双列同时变化时按倍数调整。
+    pub(super) kinol_command_chance: Option<u32>,
     pub(super) pending_goal:Option<[i32;2]>,
     pub(super) object_goal:Option<crate::action::Key>,
     pub(super) night_vision_lit:bool,
@@ -305,7 +309,7 @@ impl Monster {
     pub(super) fn native_mode_walk(&mut self,map:&CNRDMap,target:Option<[i32;3]>,now:i32,
         mut roll:impl FnMut()->u32)->Result<Walk> {
         // 80A070 的 +300C 切断 +6B8 → 501C80 的新方向命令，不清除原有物理轴。
-        if self.soldier_legs_broken() || now.wrapping_sub(self.created)<=0 {return Ok(Walk::Direction([0;2]))}
+        if self.soldier_legs_broken() || self.zepplin_blocks_walk() || now.wrapping_sub(self.created)<=0 {return Ok(Walk::Direction([0;2]))}
         // 50DF12…50DFB8 即使 +2440 还未到期，已到达的轴也必须停下。
         // 5016A0 和 5091BA 使用两轴相等，不检查距离阈值。
         if self.native_ai_mode.mode == 27 && self.native_ai_mode.pattern == 1 {

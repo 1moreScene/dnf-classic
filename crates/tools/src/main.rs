@@ -651,6 +651,8 @@ fn write_markdown(report: &Inventory<'_>, output: &Path) -> Result<()> {
         serde_json::from_str(include_str!("../../../docs/pvf-script/wdm-meanings.json"))?;
     let dgn_meanings: BTreeMap<String, String> =
         serde_json::from_str(include_str!("../../../docs/pvf-script/dgn-meanings.json"))?;
+    let tbl_meanings: BTreeMap<String, String> =
+        serde_json::from_str(include_str!("../../../docs/pvf-script/tbl-meanings.json"))?;
     let etc_meanings: BTreeMap<String, String> =
         serde_json::from_str(include_str!("../../../docs/pvf-script/etc-meanings.json"))?;
     let mob: BTreeMap<String, String> =
@@ -734,6 +736,10 @@ fn write_markdown(report: &Inventory<'_>, output: &Path) -> Result<()> {
                 "本表区分声明读取、运行时消费与仅保留原文的字段。原版入口和未覆盖的场景见 [OBJ 核对记录](../../obj.md)。"
             } else if ext == ".equ" {
                 "次数涵盖所有 EQU 文件。标为普通装备条件的释义限于 [if] 和 [then] 及套装对应区段，不能外推到同名根标签。依据和验证边界见[普通装备条件](../../equipment-conditions.md)和[普通装备字段](../../equipment-fields.md)。"
+            } else if ext == ".cre" {
+                "种类定义由 `CreatureSkillInfo` 解析，共用参数由 `CreatureCommonDocument` 解析。运行时支持范围见[宠物动作与技能](../../creature-runtime.md)。"
+            } else if ext == ".pet" {
+                "样例的标签含义见 [PET](../../items/pet.md)。该表的 Falcon 与装备栏的 CRE 是不同脚本类型。"
             } else if ext == ".stk" {
                 "本表的附魔释义限于[怪物卡片、徽章和附魔配方](../../enchant.md)。冷却字段的解析、判定、维持和绘制见[物品与技能使用反馈](../../../resources/use-feedback.md)。其他标签的统计不代表已实现对应行为。"
             } else if ext == ".exj" {
@@ -761,6 +767,7 @@ fn write_markdown(report: &Inventory<'_>, output: &Path) -> Result<()> {
             let sample = &tag.samples[0];
             let explanation = (ext == ".equ").then(|| &meanings["equ"][name]).and_then(|row| {
                 let label = row["sources"].as_array()?.iter().find_map(|s| match s.as_str()? {
+                    "docs/pvf-script/creature-inventory.md" | "docs/pvf-script/creature.md" => Some("宠物装备"),
                     "docs/pvf-script/equipment-conditions.md" => Some("普通装备条件"),
                     "docs/pvf-script/equipment-fields.md" => Some("普通装备"),
                     "docs/pvf-script/item-info.md" => Some("物品说明"),
@@ -775,6 +782,17 @@ fn write_markdown(report: &Inventory<'_>, output: &Path) -> Result<()> {
                     return None;
                 }
                 Some(format!("装备与套装 · {}", markdown(row[0].as_str()?)))
+            }).or_else(|| {
+                // CRE 与 PET 都含动作和数值向量，用各自脚本族的释义，避免互相套用参数布局。
+                let family = match ext.as_str() {
+                    ".cre" => "cre",
+                    ".pet" => "pet",
+                    _ => return None,
+                };
+                if let Some(end) = name.strip_prefix("[/") {
+                    return Some(format!("结束 [{} 列表", markdown(end)));
+                }
+                Some(markdown(meanings[family][name][0].as_str()?))
             });
             doc.push_str(&format!(
                 "| {} | {} | {} | {}:{} | {} |\n",
@@ -813,6 +831,8 @@ fn write_markdown(report: &Inventory<'_>, output: &Path) -> Result<()> {
                     wdm_meanings.get(name).map(String::as_str).unwrap_or("词法识别；语义待验证")
                 } else if ext == ".dgn" {
                     dgn_meanings.get(name).map(String::as_str).unwrap_or("词法识别；语义待验证")
+                } else if ext == ".tbl" {
+                    tbl_meanings.get(name).map(String::as_str).unwrap_or("词法识别；语义待验证")
                 } else if ext == ".atk" {
                     atk.get(name).map(String::as_str).unwrap_or("未核对的新标签")
                 } else if ext == ".mob" {

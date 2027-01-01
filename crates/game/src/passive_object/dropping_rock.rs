@@ -90,6 +90,17 @@ impl PassiveObject {
         now: i32,
     ) -> Result<()> {
         if self.stage.native.trigger.is_none() {
+            // MAP 本体和借房主席位创建的普通 ACT 子物件经同一 +268 回调。
+            // 怪物的受体回报在 target_reported_hit 消费，角色武器和专用类保留各自的处理。
+            if packet.stuck && matches!(self.definition.class, factory::Class::Generic)
+                && (packet.attacker[0] == dnf_protocol::peer::MAP_OBJECT_NETWORK
+                    || self.map_source_level.is_some())
+            {
+                self.stuck_attack_event(packet.target, now)?;
+                if self.dead {
+                    return Ok(());
+                }
+            }
             return self.complete_hit(packet.stuck, stop);
         }
         // 94464D 在 +268 之前写入本次命中种子，93F9D0 从同一 +10A498 读取。

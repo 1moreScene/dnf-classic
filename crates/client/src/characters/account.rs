@@ -251,6 +251,28 @@ impl CharacterFlow {
         Ok(())
     }
 
+    /// 回到选角或登录时一起卸载本角色的场景和输入所有者，防止断线前的房间窗口拦截登录。
+    pub(super) fn clear_character_session(&mut self) {
+        self.state.character_session = None;
+        self.town = None;
+        self.party = Default::default();
+        self.pvp = Default::default();
+        self.war = Default::default();
+        self.repeat_keys.clear();
+        self.pad.layout(None);
+        self.pad.discard();
+        self.worldmap = None;
+        self.eplp_action = None;
+        self.retry = None;
+        self.practice = None;
+        self.training_load.cancel();
+        self.dungeon = None;
+        self.comic = None;
+        self.creature_feed_check = None;
+        self.game_ui = Default::default();
+        self.active = None;
+    }
+
     /// 注销、断线都丢弃旧连接及其角色快照，阻止上一账号的响应改变新页面。
     pub(super) fn logout(&mut self) {
         self.network = None;
@@ -260,22 +282,16 @@ impl CharacterFlow {
         self.channels.reset();
         self.state.connected = false;
         self.state.pending = false;
-        self.state.character_session = None;
+        self.clear_character_session();
+        // 决斗场跨频道跳转会经过选角，只有会话结束才放弃目标和原频道。
+        self.pvp_channel = None;
+        self.pvp_origin = None;
         self.state.characters.clear();
         self.state.selected = None;
         self.state.scroll = 0;
         self.state.description_scroll = 0;
         self.state.page = Page::Login;
         self.state.modal = None;
-        self.town = None;
-        self.party = Default::default();
-        self.worldmap = None;
-        self.practice = None;
-        self.training_load.cancel();
-        self.dungeon = None;
-        self.comic = None;
-        self.game_ui = Default::default();
-        self.active = None;
         self.dirty = true;
     }
 }

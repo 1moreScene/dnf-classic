@@ -59,6 +59,8 @@ RANGES = {
     "shout": (0x5AAEA0, 0x5AAEEC), "blast": (0x6B54D0, 0x6B59C0),
     "change_apply": (0x47E92D, 0x47EBB0), "tower_rules": (0x8AD2E2, 0x8AD41E),
     "tower_drop": (0x8AD5DB, 0x8AD61B),
+    "tower_item_runtime": (0x4967D3, 0x496841), "tower_item_check": (0x4C7435, 0x4C74AA),
+    "tower_item_stats": (0x589B10, 0x589BC0), "tower_item_limits": (0xFD6558, 0xFD6584),
     "except_status": (0x8D0F80, 0x8D1038),
     "particle_init": (0x456850, 0x45696F), "particle_load": (0x93B340, 0x93B390),
     "particle_release": (0x48037F, 0x480396), "remove_branch": (0x47F25A, 0x47F266),
@@ -198,7 +200,6 @@ def account_items(server, original, project, entries, chinese):
     for group in decode(raw)[1].split('[type]')[1:]:
         day = re.search(r'\[term\]\s+(\d+)', group)
         terms[int(group.split()[0])] = int(day[1]) if day else None
-    blocked = {29: '拍卖行上架和手续费'}
     assert len(vouchers) == 8 and len(premiums) == 22
     # 200 不在参考服表中。核对原版五天说明、同名期限 40 及与霸王五天配套的 793。
     paths = {e['id']: e['path'] for e in entries}
@@ -221,8 +222,8 @@ def account_items(server, original, project, entries, chinese):
                 assert effect in terms and terms[term] and fields['[stackable type]'][0] == '[etc]'
             else:
                 assert not fields.get('[int data]') and fields['[stackable type]'][0] == '[waste]'
-            writer.writerow([i, chinese[key], '待支持' if effect in blocked else '账号生效' if effect else '开放', vouchers.get(i), term,
-                             terms.get(term), effect, blocked.get(effect), path, digest(body)])
+            writer.writerow([i, chinese[key], '账号生效' if effect else '开放', vouchers.get(i), term,
+                             terms.get(term), effect, None, path, digest(body)])
     return vouchers, digest(raw)
 
 
@@ -271,9 +272,17 @@ def research(server_root=None):
             assert not set(RECOVERY).intersection(d) and not d.get('[int data]')
             scope = '账号点券'
         if set(RECOVERY).intersection(d):
-            if 6500 <= i < 7000:
-                blocked.append('死亡之塔')
             scope = '待支持 ' + ' '.join(blocked) if blocked else '恢复'
+            if 6500 <= i < 7000:
+                scope += ' 死亡之塔'
+        if i in (6502, 6503, 6504, 6505, 6511, 6513, 6514, 6518, 6519):
+            scope = '派生属性变化 死亡之塔'
+        elif i == 6506:
+            scope = '冲击波 死亡之塔'
+        elif i == 6512:
+            scope = '全解除 死亡之塔'
+        elif 6507 <= i <= 6510:
+            scope = '普通消耗 死亡之塔'
         if '[stat change]' in d:
             scope = '恢复及属性变化' if set(RECOVERY).intersection(d) else '属性变化'
             if '[expiration date]' in d:

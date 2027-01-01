@@ -72,20 +72,25 @@ pub struct GravityParameters {
     pub jump_speed_multiplier: f32,
 }
 impl GravityParameters {
+    /// 4C9260 先取基础重力，有效地图存在时再叠加对象和房间修正。固定模式和跳跃共用。
+    pub(crate) fn adjusted(base: i32, actor: i32, map: Option<i32>) -> i32 {
+        match map {
+            Some(value) if base != 0 => base.wrapping_add(actor).wrapping_add(value),
+            _ => base,
+        }
+    }
+
     /// 原 4C9260：固定模式以 -1500 为基础；普通模式再按跳跃速度百分比及修正计算。
     pub fn acceleration(self, fixed: bool) -> Result<i32> {
         ensure!(
             self.jump_speed_multiplier.is_finite(),
             "non-finite jump speed multiplier"
         );
-        let mut gravity = if fixed { -1500 } else { self.base_gravity };
-        if (fixed || gravity != 0)
-            && let Some(adjustment) = self.map_adjustment
-        {
-            gravity = gravity
-                .wrapping_add(self.actor_adjustment)
-                .wrapping_add(adjustment);
-        }
+        let gravity = Self::adjusted(
+            if fixed { BASE_GRAVITY } else { self.base_gravity },
+            self.actor_adjustment,
+            self.map_adjustment,
+        );
         Ok(if fixed {
             gravity
         } else {

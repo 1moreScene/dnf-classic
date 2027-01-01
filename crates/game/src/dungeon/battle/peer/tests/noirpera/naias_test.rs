@@ -1,6 +1,8 @@
 //! 用冰奈斯自身的 MAP 行和 MOB 回放。诺伊佩拉的 1061 是另一种生物。
 use super::*;
 use dnf_protocol::peer::{CREATE_PASSIVE_OBJECT, StationaryObjectPacket};
+#[path = "monster_gas_test.rs"]
+mod monster_gas;
 
 /// 7001 第二行登记普通冰奈斯。两端加载同一 MAP，控制者为第一席。
 fn water_fixture(

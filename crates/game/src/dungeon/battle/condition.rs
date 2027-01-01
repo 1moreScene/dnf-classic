@@ -26,6 +26,12 @@ enum Change {
 }
 
 impl Monster {
+    /// 84C225 和 84C2D9 成对修改原始技能槽零的概率。
+    pub(super) fn kinol_rate(&mut self, entering: bool) {
+        self.change_condition(&[if entering { Change::Multiply(0, 1.5) } else { Change::Divide(0, 1.5) }]);
+        self.native_ai_mode.kinol_charge = entering;
+    }
+
     /// +261C、+2620 构造时均为 -1。首个条件通知以前不提前进入任一分支。
     pub fn ai_condition(&self) -> Option<[u8; 2]> {
         self.condition
@@ -178,6 +184,16 @@ impl Monster {
         let mob = self.info.monster_index;
         self.change_condition(callbacks::leave(mob, old[0], old[1]));
         self.change_condition(callbacks::enter(mob, new[0], new[1]));
+        // 84D730 只在两个原始实参同时为零时发出怒吼，单列变化的 -2 不命中。
+        if mob == 7 && new == [0, 0] {
+            self.request_etc_choice(2, 2, None, true);
+            self.native.sounds.push("AURA_FURY");
+        }
+        if native_rtti::ai_mode_callback(mob) == 0x84C430 {
+            let chance = self.native_ai_mode.kinol_command_chance.get_or_insert(10);
+            if old == [0, 2] { *chance /= 2; }
+            if new == [0, 2] { *chance *= 2; }
+        }
         self.lord_condition(old,new);
         if self.hunter.is_some() {self.hunter_condition(old,new);}
         self.zealot_condition(new);

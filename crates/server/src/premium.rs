@@ -1,54 +1,45 @@
 //! Citris60 账号契约。续期、技能快照、越级消费和到期返还与来源物品共用事务。
 use crate::{Frame, Session, Shared, Store, Stored, avatar, wire};
 use anyhow::{Context, Result, ensure};
-use dnf_pvf::equipment::{EXPERT, LETHE, MONARCH};
+use dnf_pvf::equipment::{AUCTION_COUPON, EXPERT, LETHE, MONARCH, PRIVATE_STORE};
 use crate::db::{Connection, OptionalExtension, Transaction, params};
 use std::collections::BTreeMap;
-
-/// 技能等级的实际花费独立保存，洗点时连同技能槽备份，避免按新价格计算退款。
-pub(super) fn schema(db: &Connection) -> Result<()> {
-    db.execute_batch("
-    CREATE TABLE IF NOT EXISTS character_premium_skills(
-        character_id INTEGER NOT NULL,skill_id INTEGER NOT NULL,skill_level INTEGER NOT NULL,
-        required_level INTEGER NOT NULL,sp_cost INTEGER NOT NULL,PRIMARY KEY(character_id,skill_id,skill_level),
-        FOREIGN KEY(character_id,skill_id) REFERENCES character_skills(character_id,skill_id) ON DELETE CASCADE);
-    CREATE TABLE IF NOT EXISTS character_lethe(
-        character_id INTEGER PRIMARY KEY REFERENCES characters ON DELETE CASCADE,
-        job INTEGER NOT NULL,grow_type INTEGER NOT NULL,level INTEGER NOT NULL,sp INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS lethe_skills(
-        character_id INTEGER REFERENCES character_lethe ON DELETE CASCADE,
-        skill_id INTEGER,level INTEGER,slot_index INTEGER,PRIMARY KEY(character_id,skill_id));
-    CREATE TABLE IF NOT EXISTS lethe_costs(
-        character_id INTEGER REFERENCES character_lethe ON DELETE CASCADE,
-        skill_id INTEGER,skill_level INTEGER,required_level INTEGER,sp_cost INTEGER,
-        PRIMARY KEY(character_id,skill_id,skill_level));
-    CREATE TABLE IF NOT EXISTS character_pending_returns(
-        character_id INTEGER REFERENCES characters ON DELETE CASCADE,
-        item_id INTEGER,additional INTEGER,attribute INTEGER,durability INTEGER,sealed INTEGER,
-        enchant INTEGER,enhance_type INTEGER,enhance_value INTEGER,avatar_sockets BLOB,look INTEGER,
-        acquired_at INTEGER,expires_at INTEGER,unlock_at INTEGER);")?;
-    if !db.prepare("SELECT 1 FROM pragma_table_info('character_lethe') WHERE name='permanent_sp'")?.exists([])? {
-        db.execute_batch("ALTER TABLE character_lethe ADD COLUMN permanent_sp INTEGER NOT NULL DEFAULT 0;")?;
-    }
-    Ok(())
-}
 
 /// 在线资格使用数据库的绝对截止时间，客户端剩余秒数不能作为授权依据。
 pub(super) fn active(db: &Connection, id: i64, kind: u8) -> Result<bool> {
     Ok(db
         .prepare_cached(
             "SELECT 1 FROM account_premiums JOIN characters USING(account_id)
-        WHERE character_id=?1 AND service_id=?2 AND expires_at>unixepoch()",
+        WHERE character_id=?1 AND service_id=?2 AND expires_at>UNIX_TIMESTAMP()",
         )?
         .exists(params![id, kind])?)
 }
 
-/// 仅取三种契约，黑钻仍由疲劳值流程换算服务号。
+/// CitrisPremiumKind 将黑钻 256 映射到脚本 43。LoadPremiums 明确排除表中的 44，网吧单独依赖账号标记。
+pub(super) fn experience_percent(
+    db: &Connection,
+    rules: &dnf_pvf::equipment::PremiumRules,
+    id: i64,
+    now: i64,
+) -> Result<u16> {
+    let Some(percent) = rules.experience_percent(43) else {
+        return Ok(0);
+    };
+    if db.prepare_cached(
+        "SELECT 1 FROM account_premiums JOIN characters USING(account_id)
+         WHERE character_id=?1 AND service_id=256 AND expires_at>?2",
+    )?.exists(params![id, now])? {
+        return Ok(percent);
+    }
+    Ok(0)
+}
+
+/// 取个人商店、拍卖行优惠券和三种契约，黑钻仍由疲劳值流程换算服务号。
 pub(super) fn deadlines(db: &Connection, id: i64) -> Result<BTreeMap<u8, i64>> {
     Ok(db
         .prepare_cached(
             "SELECT service_id,expires_at FROM account_premiums JOIN characters USING(account_id)
-        WHERE character_id=?1 AND service_id IN (22,27,33) AND expires_at>unixepoch()",
+        WHERE character_id=?1 AND service_id IN (8,22,27,29,33) AND expires_at>UNIX_TIMESTAMP()",
         )?
         .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<crate::db::Result<_>>()?)
@@ -76,8 +67,8 @@ pub(super) fn lethe_notice(event: u8) -> Frame {
 
 /// 购买者和首次使用的其他角色各自只保存一次，续期和重复重置不得覆盖。
 fn snapshot(tx: &Transaction, id: i64) -> Result<bool> {
-    if tx.execute(
-        "INSERT OR IGNORE INTO character_lethe(character_id,job,grow_type,level,sp,permanent_sp)
+    if tx.insert_if_absent(
+        "INSERT INTO character_lethe(character_id,job,grow_type,level,sp,permanent_sp)
         SELECT character_id,job,grow_type,level,skill_points,?2
         FROM characters JOIN character_progress USING(character_id) WHERE character_id=?1",
         params![id, crate::experience::permanent_sp(tx, id)?],
@@ -102,7 +93,7 @@ pub(super) fn has_returns(db:&Connection,id:i64)->Result<bool>{
 /// 195 固定账号各角色当前加点，移除备份，不撤销尚有效的达人之契约。
 pub(super) fn confirm(tx: &Transaction, id: i64) -> Result<Option<Frame>> {
     if tx.execute(
-        "UPDATE account_premiums SET expires_at=0 WHERE service_id=33 AND expires_at>unixepoch()
+        "UPDATE account_premiums SET expires_at=0 WHERE service_id=33 AND expires_at>UNIX_TIMESTAMP()
         AND account_id=(SELECT account_id FROM characters WHERE character_id=?1)",
         [id],
     )? != 1
@@ -131,8 +122,7 @@ impl Store {
         )?;
         // 首次开通也按账号和服务号串行。先插入或锁住主键，避免并发读取空行后争用间隙锁。
         tx.execute(
-            "INSERT INTO account_premiums VALUES(?1,?2,0) ON CONFLICT(account_id,service_id)
-            DO UPDATE SET expires_at=expires_at",
+            "INSERT INTO account_premiums VALUES(?1,?2,0) ON DUPLICATE KEY UPDATE expires_at=expires_at",
             params![account, kind],
         )?;
         // 开包和提取附件可能早已建立快照，须取前一笔续期实际提交的截止时间。
@@ -142,7 +132,7 @@ impl Store {
             |r| r.get(0),
         )?;
         let now = avatar::now()?;
-        if old != 0 && old <= now {
+        if old != 0 && old <= now && matches!(kind, MONARCH | EXPERT | LETHE) {
             let others = tx
                 .prepare("SELECT character_id,level FROM characters WHERE account_id=?1")?
                 .query_map([account], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, u8>(1)?)))?
@@ -263,7 +253,7 @@ impl Store {
         if tx
             .prepare_cached(
                 "SELECT 1 FROM account_premiums JOIN characters USING(account_id)
-            WHERE character_id=?1 AND service_id=22 AND expires_at<=unixepoch()",
+            WHERE character_id=?1 AND service_id=22 AND expires_at<=UNIX_TIMESTAMP()",
             )?
             .exists([id])?
         {
@@ -308,7 +298,7 @@ impl Store {
                     FROM character_items WHERE character_id=?1 AND slot=?2 AND space=?3",
                     params![id,slot,space],crate::player_store::inventory_item)?;
                 tx.execute("INSERT INTO character_item_locks SELECT character_id,?3,?2,unlock_at FROM character_pending_returns
-                    WHERE rowid=?1 AND (unlock_at=0 OR unlock_at>unixepoch())",params![key,slot,space])?;
+                    WHERE rowid=?1 AND (unlock_at=0 OR unlock_at>UNIX_TIMESTAMP())",params![key,slot,space])?;
                 if space == 1 {
                     returned.additional = (end - now).clamp(0, i64::from(i32::MAX)) as u32;
                     if returned.avatar_sockets.is_empty() {
@@ -383,15 +373,14 @@ impl Session {
         self.next_premium_sync = now + 1;
         let mut store = shared.actor_store(self.channel,self.actor_id)?;
         let id = row.id;
+        self.check_private_store(&mut store)?;
         let version=store.database.premium_version();
-        let external=store.database.external_version()?;
         let due=self.premium_deadlines.values().any(|&end|end<=now);
-        let retry=self.pending_returns && (self.retry_returns || self.premium_external!=external);
-        if !due && !retry && self.premium_version==version && self.premium_external==external{
+        let retry=self.pending_returns && self.retry_returns;
+        if !due && !retry && self.premium_version==version{
             return Ok(());
         }
         self.premium_version=version;
-        self.premium_external=external;
         let current = deadlines(&store.database, id)?;
         if current == self.premium_deadlines && !retry {
             return Ok(());
@@ -400,11 +389,17 @@ impl Session {
         let row = self.selected.as_ref().context("missing character")?;
         let tx = store.database.unchecked_transaction()?;
         let mut frames = Vec::new();
-        let (skills, restored) = self.reconcile_for_session(&store, &tx, row, &mut frames)?;
+        let contract_changed = [MONARCH, EXPERT, LETHE].iter()
+            .any(|kind| current.get(kind) != self.premium_deadlines.get(kind));
+        let (skills, restored) = if contract_changed || retry {
+            self.reconcile_for_session(&store, &tx, row, &mut frames)?
+        } else {
+            (false, false)
+        };
         if restored {
             frames.push(lethe_notice(1));
         }
-        for kind in [MONARCH, EXPERT, LETHE] {
+        for kind in [PRIVATE_STORE, MONARCH, EXPERT, AUCTION_COUPON, LETHE] {
             if current.get(&kind) != self.premium_deadlines.get(&kind) {
                 let seconds = (current.get(&kind).copied().unwrap_or(now) - now)
                     .clamp(0, i64::from(i32::MAX));

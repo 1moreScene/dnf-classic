@@ -9,7 +9,9 @@ mod cutscene;
 #[cfg(test)]
 mod background_test;
 mod effects;
+mod power_statue;
 mod disguise;
+mod ghost;
 mod waiting;
 pub(crate) mod draw_order;
 pub(crate) use draw_order::Key as DrawKey;
@@ -159,7 +161,11 @@ pub struct TownScene {
     effects: effects::AttachedAnimations,
     #[serde(skip)]
     career: crate::appearance::career::Effects,
+    #[serde(skip)]
+    ghosts: BTreeMap<u16, ghost::GhostMotion>,
     pub players: BTreeMap<u16, TownPlayer>,
+    #[serde(skip)]
+    pub(crate) creatures: BTreeMap<u16, crate::creature::Pet>,
     #[serde(skip)]
     pub(crate) balloon: crate::game_ui::MessageBalloon,
     pub party: Option<dnf_protocol::party::Party>,
@@ -168,7 +174,7 @@ pub struct TownScene {
     #[serde(skip)]
     disguise_until: Option<u64>,
     #[serde(skip)]
-    private: bool,
+    pub(crate) private: bool,
     #[serde(skip)]
     checker: CNCommandChecker,
     #[serde(skip)]
@@ -303,6 +309,7 @@ impl MapScene {
         // 地下城在建房时已经登记了 MAP 物件。其他入口直接复用本次绘制加载的声明。
         let refresh_events = collision.is_some() && object_scene.event.is_some();
         let mut collision_map = collision.unwrap_or_else(|| CNRDMap {
+            original_gate_cells: Default::default(),
             tiles: tiles.iter().map(|t| t.pass_type.clone()).collect(),
             extended_tiles: extended_tiles.iter().map(|t| t.pass_type.clone()).collect(),
             virtual_movable_area: map.virtual_movable_area.clone(),
@@ -416,6 +423,7 @@ impl TownScene {
             )?,
             // 原运动记录构造 5237C0 与重置 5225C0 将 +34 初始朝向设为 1（右）。
             player: CNRDVirtualCharacter::entered(position, MovementDirection::Right)?,
+            ghosts: Default::default(),
             destination_mark: None,
             local_level: 0,
             local_growth: None,
@@ -448,6 +456,7 @@ impl TownScene {
             }),
             appearances: None,
             last_tick_ms: 0,
+            creatures: BTreeMap::new(),
             sent_position: None,
             entry,
             last_gate,
@@ -879,7 +888,7 @@ impl TownScene {
         font: &mut Font,
         character: &dnf_protocol::Character,
     ) -> Result<Scene> {
-        self.scene_with_inventory(assets, font, character, None)
+        self.scene_with_inventory(assets, font, character, None, |_| false)
     }
 
     /// 金库与玩家使用相同的普通层纵坐标排序和镜头投影。只在收到本人仓库列表后显示。
@@ -889,6 +898,21 @@ impl TownScene {
         font: &mut Font,
         character: &dnf_protocol::Character,
         capacity: Option<u16>,
+        shop_open: impl Fn(u16) -> bool,
+    ) -> Result<Scene> {
+        self.scene_with_stores(assets, font, character, capacity, shop_open, None, None)
+    }
+
+    /// 跟随对象和开店后替换的摊位动画使用原场景普通层排序。文字和鼠标命中仍归界面层。
+    pub(crate) fn scene_with_stores(
+        &self,
+        assets: &mut Assets,
+        font: &mut Font,
+        character: &dnf_protocol::Character,
+        capacity: Option<u16>,
+        shop_open: impl Fn(u16) -> bool,
+        stores: Option<&crate::game_ui::private_store::Stores>,
+        war: Option<&dnf_protocol::guild::power::PowerWar>,
     ) -> Result<Scene> {
         let others: Vec<_> = self.players.values().collect();
         let mut world_y: Vec<_> = others
@@ -897,6 +921,9 @@ impl TownScene {
             .collect();
         // 同一落点时本人最后画，保留自身光圈和姓名；镜头始终由本人控制。
         world_y.push(self.player.position()[1]);
+        let first_pet = world_y.len();
+        let pets: Vec<_> = self.creatures.iter().collect();
+        world_y.extend(pets.iter().map(|(_, pet)| pet.follow.position()[1]));
         let mark_index = world_y.len();
         let [x, y] = self.player.target;
         let marker = self.destination_mark.as_ref().filter(|mark| !IsEnd(mark));
@@ -908,6 +935,9 @@ impl TownScene {
         if let Some((npc, _)) = storage {
             world_y.push(npc.position[1]);
         }
+        let store_start = world_y.len();
+        let objects = stores.map(|s| s.town_objects(self)).unwrap_or_default();
+        world_y.extend(objects.iter().map(|(_, p)| p[1]));
         let resident_start = world_y.len();
         world_y.extend(
             self.residents
@@ -921,6 +951,15 @@ impl TownScene {
         }
         self.ground_images(&mut circles, None);
         let mut scene = self.scene_with_layers(assets, &world_y, |_| Layer::Normal, |_|None, fighters, circles, [], |scene, assets, index| {
+            if (first_pet..mark_index).contains(&index) {
+                let (&actor, pet) = pets[index - first_pet];
+                return pet.draw(scene, assets, &self.world, actor, font);
+            }
+            if (store_start..resident_start).contains(&index) && let Some(stores) = stores {
+                let (actor, [x, y]) = objects[index - store_start];
+                let p = self.screen_position([x, y, 0], Layer::Normal);
+                return stores.draw_town_object(scene, assets, actor, p);
+            }
             if index >= resident_start {
                 let (i, npc) = &self.residents[index - resident_start];
                 let placement = &self.map.npcs[*i];
@@ -939,6 +978,12 @@ impl TownScene {
                 let left = placement.direction == "[left]";
                 if left {
                     scene.mirrored_animations.insert(id.index());
+                }
+                if let Some(place)=npc.role("[powerwar statue]") {
+                    let Some(war)=war else {return Ok(())};
+                    if !power_statue::draw(scene,assets,font,npc,position,place.try_into()?,war)? {
+                        return Ok(());
+                    }
                 }
                 return scene.register_npc(assets, font, id, placement.id.try_into()?, npc, &name);
             }
@@ -1014,7 +1059,7 @@ impl TownScene {
                 )?;
                 return scene.sync_game_animation(id, mark, false, 1.);
             }
-            self.add_character(scene, assets, font, character, others.get(index).copied())
+            self.add_character(scene, assets, font, character, others.get(index).copied(), &shop_open)
         })?;
         scene.audio.listener = self.player.position()[0];
         if self.object_scene.room.is_none() {
@@ -1187,9 +1232,6 @@ impl MapScene {
         monster_objects: impl IntoIterator<Item = ([u16; 2], &'a PassiveObject)>,
         mut draw: impl FnMut(&mut Scene, &mut Assets, usize) -> Result<()>,
     ) -> Result<Scene> {
-        let object_layer = |object: &PassiveObject| {
-            object.definition.document.layer.as_deref().map_or(Ok(Layer::Normal), Layer::parse)
-        };
         let mut entries = Vec::with_capacity(world_y.len());
         let mut submit = |index, layer: Layer, y, identity:Option<DrawKey>, registration, reference| {
             let depth = if layer == Layer::Normal { y } else { 0 };
@@ -1216,7 +1258,8 @@ impl MapScene {
             .collect();
         // 6D1C29 的地面动画在普通物件之前进入地面队列，复用原物件的时钟和脚点。
         for (id, object) in monster_objects {
-            if !object.dead && object.object_layers().iter().any(|a| a.ground) {
+            if !object.dead && object.definition.map_layer == Layer::Normal
+                && object.object_layers().iter().any(|a| a.ground) {
                 ground.push((GetYPos(object), Ground::MonsterObject(id, object)));
             }
         }
@@ -1226,7 +1269,9 @@ impl MapScene {
         let mut screen_layers=Vec::new();
         let mut screen_animations=Vec::new();
         let mut contact_overlays=Vec::new();
+        let mut bottom_flash = false;
         for (view, actor) in actors {
+            bottom_flash |= actor.effects.visible_flashes(|_| false).any(|f| f.layer == Layer::Bottom);
             contact_overlays.extend(actor.body_contact_overlays());
             // 5D34A0 按 Mark3 的原帧插值读取透明度，FF0000FF 的低字节为红。
             for (target, layer) in actor.g0_mark_flashes() {
@@ -1256,7 +1301,7 @@ impl MapScene {
                 }
             }
             for object in actor.objects.instances.iter().filter(|o| !o.dead) {
-                let layer = object_layer(object)?;
+                let layer = object.definition.map_layer;
                 submit(world_y.len() + passive.len(), layer, object.drawing_y(),object.network_identity().map(DrawKey::network),0,None);
                 independent.extend(object.scene_effects.iter());
                 if layer == Layer::Normal && object.attached.iter().any(|a| a.ground) {
@@ -1338,7 +1383,7 @@ impl MapScene {
                 clocks.push((&animation.clock,false,1.,None));
             }
             for object in traps.world.instances.iter().filter(|o|!o.dead) {
-                let layer = object_layer(object)?;
+                let layer = object.definition.map_layer;
                 // 624FFF → 51F090 单独登记到 cover 层，遮住普通层角色，保留其后的界面。
                 if let Some((cover, alpha)) = object.map_cover() {
                     visuals.push((Layer::Cover, object.position(), cover.path.as_str()));
@@ -1431,7 +1476,8 @@ impl MapScene {
                         Ground::MonsterObject([net, uid], object) => {
                             let [x, _, _] = object.position();
                             let at = self.screen_position([x, y, 0], Layer::Normal);
-                            for (j, sub) in object.object_layers().iter().enumerate().filter(|(_, a)| a.ground) {
+                            let layers = object.object_layers();
+                            for (j, sub) in layers.iter().chain(object.ground_overlay()).enumerate().filter(|(_, a)| a.ground) {
                                 let name = format!("mob-{net}-{uid}-object-{}-layer-{j}", object.id);
                                 let id = scene.add_control(Control::new(name, at,
                                     Parameters::Animation { path: sub.path.clone() })?, assets)?;
@@ -1457,6 +1503,10 @@ impl MapScene {
                     next_object += 1;
                 }
                 if let Some((prefix, p, map)) = particle {
+                    // 5201A7 的图形粒子经 51F1F0 尾插。底层不按 Y 重排，地图批次先于战斗特效。
+                    if bottom_flash && layer == Layer::Bottom && !map {
+                        scene.bottom_particles.push((p.motion.spawn.at, scene.states.len()));
+                    }
                     if map && p.image.is_none() && p.overlay.is_none()
                         && let Visual::Animation(path, clock) = &p.visual
                     {
@@ -1605,6 +1655,7 @@ impl TownScene {
         font: &mut Font,
         local: &dnf_protocol::Character,
         other: Option<&TownPlayer>,
+        shop_open: &impl Fn(u16) -> bool,
     ) -> Result<()> {
         let (character, player, motion, appearances, prefix) = if let Some(user) = other {
             (
@@ -1642,7 +1693,9 @@ impl TownScene {
             fighter.draw_effects(scene, assets, &self.world, head)?;
             if let Some(label) = fighter.side.label(&fighter.active.player) {
                 crate::appearance::draw_player_name(scene, assets, font, &prefix, head,
-                    &character.name, label, true)?;
+                    actor, character, label, true)?;
+            } else {
+                crate::appearance::title::retain_equipment(scene, character, &prefix);
             }
             let balloon = other.map_or(&self.balloon, |user| &user.balloon);
             return balloon.draw(scene, assets, font, actor, head);
@@ -1650,11 +1703,19 @@ impl TownScene {
         let career = other.map_or(&self.career, |user| &user.career);
         let appearances = effects.costume.as_ref().map(|c| &c.motions).or(appearances);
         let left = motion.facing == MovementDirection::Left;
-        if effects.costume.is_none() {
+        let ghost = self.ghosts.get(&actor);
+        if ghost.is_none() && effects.costume.is_none() {
             career.draw(scene, assets, &prefix, position, left, true)?;
         }
-        let height = if let Some(appearances) = appearances {
+        let height = if let Some(ghost) = ghost {
+            ghost.draw(scene, assets, &prefix, position, left)?;
+            appearances.context("幽灵缺少原角色姓名高度")?[0].caption_height
+        } else if let Some(appearances) = appearances {
             let appearance = &appearances[usize::from(motion.moving)];
+            crate::appearance::title::draw_balloon(
+                scene, assets, character, &prefix, position, appearance.caption_height, left,
+                player.axes[0].velocity, Some(actor),
+            )?;
             let start = scene.document().controls.len();
             let height = appearance.add(
                 scene,
@@ -1669,7 +1730,6 @@ impl TownScene {
             if let Some(trail) = crate::actor_view::Spectrum::new(appearance, start, [x, y, 0], Some(actor)) {
                 scene.spectra.insert(start + appearance.layers.len() - 1, trail);
             }
-            appearance.draw_title(scene, assets, &prefix, position, height, None)?;
             scene.town_bodies.push(TownBody {
                 actor,
                 body,
@@ -1682,38 +1742,44 @@ impl TownScene {
             height
         } else {
             let rest = crate::appearance::AppearanceMotion::load(assets, character, "[rest motion]")?;
+            crate::appearance::title::draw_balloon(
+                scene, assets, character, &prefix, position, rest.caption_height, left,
+                player.axes[0].velocity, Some(actor),
+            )?;
             let start = scene.states.len();
             let height = rest.add(scene, assets, character, position, false, left)?;
             scene.shadows.register(start..scene.states.len(), rest.body_layer, position, [x, y, 0]);
             height
         };
-        if effects.costume.is_none() {
+        if ghost.is_none() && effects.costume.is_none() {
             career.draw(scene, assets, &prefix, position, left, false)?;
         }
         effects.draw(scene, assets, &prefix, position, false)?;
-        crate::appearance::draw_player_name(
+        let name_start = scene.states.len();
+        let reserve = crate::appearance::draw_player_name(
             scene,
             assets,
             font,
             &prefix,
             [position[0], position[1] - height],
-            &character.name,
-            if assets.show_rank {
-                crate::appearance::PlayerLabel::Rank(character.pvp_grade.into())
-            } else {
-                crate::appearance::PlayerLabel::Level(character.level.into())
-            },
+            actor, character, crate::appearance::PlayerLabel::Level(character.level.into()),
             party.is_some(),
         )?;
-        // 4B65D9 虚拟角色带 0x12，539C0E 为姓名预留 14 像素。高度取休息动作首帧。
+        // 4B6B8E..4B6BDB 个人商店和分解商店在营业时不画姓名和称号。保留称号时钟及聊天需要的留高。
+        if shop_open(actor) {
+            for index in name_start..scene.states.len() {
+                scene.set_visible(scene.id(index)?, false)?;
+            }
+        }
+        // 4B65D9 虚拟角色带 0x12，539BFC 按 +1B0 的称号实例选择预留高度。高度取休息动作首帧。
         let caption = appearances.map_or(height, |v| v[0].caption_height);
         let balloon = other.map_or(&self.balloon, |user| &user.balloon);
-        balloon.draw(
+        balloon.draw_with_reserve(
             scene,
             assets,
             font,
             actor,
-            [position[0], position[1] - caption - 14],
+            [position[0], position[1] - caption], reserve,
         )
     }
     /// 酒馆按实际在场的职业角色绘制，成员名单还包含未加载完毕和正在观战的角色。

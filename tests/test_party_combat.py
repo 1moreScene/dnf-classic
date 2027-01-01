@@ -691,10 +691,24 @@ class PartyCombat(unittest.TestCase):
                                 for seat in range(4)), (self.last_gauge, seen))
 
     def test_mixed_level_result(self):
-        """满级队长没有经验加成，队员保留个人经验。两人从发牌到 EPLP 同步。"""
+        """满级队长穿戴装扮，全队显示各自加成，只有队员获得经验。两人从发牌到 EPLP 同步。"""
+        self.mixed_result(False)
+
+    def test_all_cards_selected(self):
+        """两端先后选完两排，最后一份归属应答起第 500 毫秒同时开放操作。"""
+        self.mixed_result(True)
+
+    def mixed_result(self, select):
+        """同一组宽屏客户端分别验证全选和等待超时两条路径。"""
         accounts, host, guest = self.clients_at_gate()
         with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute("UPDATE characters SET level=60 WHERE name='折返甲'")
+            db.execute("INSERT INTO character_items(character_id,space,slot,item_id) "
+                       "SELECT character_id,3,0,39000 FROM characters WHERE name='折返甲'")
+            db.execute("INSERT INTO character_progress(character_id,gold) SELECT character_id,100000 FROM characters "
+                       "ON DUPLICATE KEY UPDATE gold=100000")
+            db.execute("UPDATE character_progress SET experience=211790101,skill_points=3481,sp_awarded_level=60 "
+                       "WHERE character_id=(SELECT character_id FROM characters WHERE name='折返甲')")
         with self.streams(accounts, host, guest) as clients:
             transitions = [[], []]
             follower = GateFollower()
@@ -702,9 +716,9 @@ class PartyCombat(unittest.TestCase):
             class Reward(Exception):
                 """两人均已进入结算。"""
 
-            def step(event, guest_ms=None):
+            def step(event, guest_ms=None, guest_input=None):
                 """相同帧长驱动两端，也可单独让队员延迟完成当前阶段。"""
-                events = [event, follower.step(1, event['ms'] if guest_ms is None else guest_ms)]
+                events = [event, guest_input or follower.step(1, event['ms'] if guest_ms is None else guest_ms)]
                 for client, action in zip(clients, events):
                     client.stdin.write(json.dumps(action) + '\n')
                     client.stdin.flush()
@@ -719,8 +733,16 @@ class PartyCombat(unittest.TestCase):
                 for trace, row in zip(transitions, rows):
                     trace.append((tuple(row['start']['position']), row['screen_fade'], row['phase']))
                 if all(r['battle']['reward'] for r in rows):
-                    self.assertEqual(rows[0]['battle']['reward'][0], 0)
-                    self.assertGreater(rows[1]['battle']['channel_exp'], 0)
+                    for row in rows:
+                        b = row['battle']
+                        self.assertGreater(b['reward'][0], 0)
+                        self.assertEqual(b['avatar_exp'], max(1, b['reward'][0] * 5 // 100))
+                        self.assertGreater(b['channel_exp'], 0)
+                    with closing(mysql_database.Session(self.root / 'characters.json')) as db:
+                        progress = db.execute("SELECT experience,skill_points FROM character_progress "
+                                              "JOIN characters USING(character_id) ORDER BY character_id").fetchall()
+                    self.assertEqual(progress[0], (211790101, 3481))
+                    self.assertGreater(progress[1][0], rows[1]['battle']['reward'][0])
                     raise Reward()
                 return rows[0]
 
@@ -749,10 +771,32 @@ class PartyCombat(unittest.TestCase):
                 if expected == 'deal':
                     self.assertEqual(stages(10000, 0), ['deal'] * 2)
                     self.assertEqual(stages(0, 10000), ['deal'] * 2)
+                elif expected == 'cards' and select:
+                    for seat, x in enumerate((80, 240)):
+                        for y in (150, 390):
+                            clicks = [dict(ms=16), dict(ms=16)]
+                            clicks[seat]['click'] = [x, y]
+                            step(clicks[0], guest_input=clicks[1])
+                        for _ in range(100):
+                            states = [r['battle'] for r in step(dict(ms=0))]
+                            if all(b['owners'] and b['owners'][seat] == b['paid_owners'][seat] == seat
+                                   for b in states):
+                                break
+                        else:
+                            self.fail([(b['owners'], b['paid_owners']) for b in states])
+                        if not seat:
+                            self.assertEqual(stages(600), ['revealed', 'cards'])
+                            self.assertTrue(all(b['chest']['complete'] is None for b in states))
+                    for b in states:
+                        self.assertEqual(b['result_ms'], b['chest']['complete'])
+                        self.assertLess(b['result_ms'] - b['chest']['ready'], 4000)
+                    self.assertEqual(stages(499), ['revealed'] * 2)
+                    self.assertEqual(stages(1), ['finished'] * 2)
+                    return
                 elif expected == 'cards':
                     self.assertEqual(stages(3999), ['cards'] * 2)
                     stages(1)
-            self.assertEqual(stages(6499), ['revealed'] * 2)
+            self.assertEqual(stages(5199), ['revealed'] * 2)
             self.assertEqual(stages(1), ['finished'] * 2)
 
     def test_four_clients_clear(self):
@@ -957,7 +1001,7 @@ class PartyCombat(unittest.TestCase):
                         guest_turn = False
                 if group[0]['clear']:
                     finish_frames += 1
-                    # 35 后等待 3000 毫秒，再逐项评分、经验和四秒选牌。检查双方只在选牌阶段提交。
+                    # 35 后按 1.25 倍速播放评分和经验，四秒选牌保持实际时间。
                     for v in group:
                         if v.get('result_stage') in ('waiting', 'score', 'rank', 'experience'):
                             self.assertFalse(v['claimed'])

@@ -197,6 +197,7 @@ fn at_ranger_sonic_hit() -> Result<()> {
 fn at_ranger_sonic_peer() -> Result<()> {
     let a = crate::test_archive()?;
     let map = CNRDMap {
+        original_gate_cells: Default::default(),
         tiles: vec![vec![[0; 14]; 80]],
         extended_tiles: vec![],
         virtual_movable_area: vec![],

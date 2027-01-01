@@ -609,9 +609,11 @@ fn antberr_gent_south_party_target() -> Result<()> {
                     if p.index == 8191 {
                         let birth = StationaryObjectPacket::<0>::decode_body(&msg.body)?;
                         assert_eq!(birth.position.map(i32::from), [x - 100, y, 130]);
-                        assert!(remote.effects.flashes.is_empty());
-                        assert_eq!(local.effects.flashes.len(), 1);
-                        let flash = &local.effects.flashes[0];
+                        assert!(remote.effects.visible_flashes(|_| true).next().is_none());
+                        let mut flashes = local.effects.visible_flashes(|_| false);
+                        let flash = flashes.next().context("标记受体的底层闪屏")?;
+                        assert_eq!(flash.layer, dnf_pvf::town::Layer::Bottom);
+                        assert!(flashes.next().is_none());
                         assert_eq!(flash.spans, [500, 3000, 500]);
                         assert_eq!(flash.sample(250), Some([0, 0, 0, 75]));
                         assert_eq!(flash.sample(3500), Some([0, 0, 0, 150]));

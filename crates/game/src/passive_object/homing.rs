@@ -67,6 +67,18 @@ pub(super) fn planar_direction(from:[i32;3],to:[i32;3],flat:bool)->i32 {
 }
 
 impl Tracking {
+    /// 520B50 的物理起点保留小数。后续转角和定时速度更新各自维护选定的目标。
+    fn new(motion: &ParticleMotion, target: Option<Key>, speed: f32) -> Self {
+        Self {
+            origin: [motion.position[0], motion.position[1]],
+            target,
+            point: [0; 3],
+            next_check: 0,
+            angle: 0.,
+            speed,
+        }
+    }
+
     /// 52305B..523171 恰好半圈时取正向。偏差达到阈值时保持原整数角度。
     fn turn(&self, wanted: i32, limit: f32, tolerance: f32, delta: i32) -> f32 {
         let current = truncate_i32(f64::from(self.angle)).rem_euclid(360);
@@ -181,19 +193,43 @@ impl PassiveObject {
             attacker: None,
             removed: None,
         };
-        let mut tracking = Tracking {
-            origin: [self.motion.position[0], self.motion.position[1]],
-            target: subject.homing_target(h),
-            point: [0; 3],
-            next_check: 0,
-            angle: 0.,
-            speed: truncate_i32(f64::from(h.velocity[0])) as f32,
-        };
+        let mut tracking = Tracking::new(&self.motion, subject.homing_target(h),
+            truncate_i32(f64::from(h.velocity[0])) as f32);
         let initial =
             h.initial_rotation.unwrap_or_default() + if self.motion.right { 0. } else { 180. };
         let rotation = tracking.set_angle(h, initial, 0, &mut self.motion);
         self.tracking = Some(Box::new(tracking));
         self.rotate_motion(rotation);
+    }
+
+    /// 6C7670 先安装直接创建者，再从该怪物的 +5D8 锁定当前目标。15h 两端使用同一入口。
+    pub(crate) fn set_throw_creator(&mut self, owner: Identity, target: Option<Key>) {
+        self.set_monster_creator(owner);
+        if let factory::Class::CNDarkElfSpiritHunterArrow { steering_interval, speed, .. } = self.definition.class {
+            let mut tracking = Tracking::new(&self.motion, target, speed as f32);
+            tracking.next_check = steering_interval;
+            self.tracking = Some(Box::new(tracking));
+        }
+    }
+
+    /// 6C77B3…6C783C 从本次运动后的坐标求纵深修正距离，直接写两轴供下一帧积分。
+    fn steer_spirit_arrow(&mut self, age: i32, speed: i32, interval: i32) {
+        let point = self.position();
+        let Some(track) = &mut self.tracking else { return };
+        let Some(key) = track.target else { return };
+        let Some(target) = self.scene.iter().find(|c| c.key == key && c.alive) else {
+            // 6C7740 在锁定对象移除时清指针，不重新选敌或清掉上一帧速度。
+            track.target = None;
+            return;
+        };
+        if age <= track.next_check { return; }
+        track.next_check = age.wrapping_add(interval);
+        let distance = crate::global::motion::GetDistanceObject(point, target.position, false);
+        for axis in 0..2 {
+            let difference = point[axis].wrapping_sub(target.position[axis]);
+            let velocity = if distance == 0 { speed } else { difference.wrapping_mul(speed) / distance };
+            self.motion.velocity[axis] = -(velocity as f32);
+        }
     }
 
     /// 522DFA 和 523217 使 PTL 局部位移相对于追踪运动的原点；失去目标后仍沿末速度前进。
@@ -222,6 +258,10 @@ impl PassiveObject {
         let doc = self.particle.as_ref().context("missing homing particle")?;
         let step = self.motion.step_from(doc, now, origin)?;
         self.motion.velocity[..2].copy_from_slice(&velocity[..2]);
+        // 6C778E 先走公共更新，6C77A9 才检查改向时钟。普通追踪仍使用上一次显示坐标。
+        if let factory::Class::CNDarkElfSpiritHunterArrow { steering_interval, speed, .. } = self.definition.class {
+            self.steer_spirit_arrow(age, speed, steering_interval);
+        }
         Ok(step)
     }
 
@@ -278,3 +318,7 @@ impl PassiveObject {
         self.rotate_motion(rotation);
     }
 }
+
+#[cfg(test)]
+#[path = "spirit_arrow_test.rs"]
+mod spirit_arrow_test;

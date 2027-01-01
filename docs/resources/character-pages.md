@@ -22,7 +22,7 @@ cargo run -p dnf-client
 
 默认连接 `127.0.0.1:18002`。启动先显示登录页，新数据库不预置账号。请通过“注册账号”创建账号，再登录选角。旧库保留原账号及角色。更换服务器使用 `--server`。自动化可显式传入 `--account NAME` 并设置 `DNF_PASSWORD`，也可用 `--password-env` 指定环境变量名。口令不通过命令行传递。详情见[账号注册和登录](account.md)。
 
-服务端 `--database` 默认读取 `runtime/mysql/server.json`，支持 `--listen`、`--pvf`。MySQL 使用 InnoDB、外键、写事务和全服唯一姓名约束，口令保存为带随机盐的 PBKDF2 哈希。项目数据库与参考服务端完全独立。部署、备份和旧库导入见[MySQL 角色库](mysql.md)。新机可从原始客户端[重建全部资源](rebuild.md)。
+服务端 `--database` 默认读取 `runtime/mysql/server.json`，支持 `--listen`、`--pvf`。MySQL 使用 InnoDB、外键、写事务和全服唯一姓名约束，口令保存为带随机盐的 PBKDF2 哈希。项目数据库与参考服务端完全独立。部署、备份和同库升级见[MySQL 角色库](mysql.md)。新机可从原始客户端[重建全部资源](rebuild.md)。
 
 ## 页面与输入
 
@@ -30,7 +30,7 @@ cargo run -p dnf-client
 
 选择页每屏两行四列。原 Citris60-Server 的 CharacterStore.Records.cs 第 86–90、444、594–605 行限制为十六人。按本项目要求已扩展为每账号二十人，名册数量和槽号仍为 u16，选择和删除仍按名册位置 u8 查回实际槽号和角色主键。第五行沿用原列表滚动方式，末页首行由 dnf_protocol::MAX_CHARACTERS 计算。鼠标点击和方向键改变选中项，Enter 请求选择角色。删除使用原 `CNRDCharacterDeleteConfirmWindow`，显示角色名、不可恢复提示和词条 7620，输入词条 7621（当前中文为“立即删除”）后才允许确认；命令 6 仍发送绑定的名册序号与完整角色名。创建页确认职业后打开来源命名面板，使用公共编辑框处理文本、预编辑、输入法提交及十二个 UTF-16 单元上限；服务端另检查 29 个 GBK 字节上限、禁用字符、词条和重名。滚动输入和删除窗口的完整证据与验证范围见[创建页滚动与删除角色](character-page-input.md)。
 
-本机已有 MySQL 存档使用 `tools/mysql_local.py check` 的同库校验和 `tools/migrate_mysql.py::expand_character_slots` 修改原槽号约束。新库使用 `crates/server/mysql.sql`。旧 SQLite 开发存档在启动时于原事务内升级，保留角色主键、引用和自增水位。扩容属于项目调整，未将它作为原版行为。名册超过十六人后，旧客户端和旧服务端均需要更新。
+本机已有 MySQL 存档使用 `tools/mysql_local.py check` 的同库校验和 `tools/migrate_mysql.py::expand_character_slots` 修改原槽号约束。新库使用 `crates/server/mysql.sql`。扩容属于项目调整，未将它作为原版行为。名册超过十六人后，旧客户端和旧服务端均需要更新。
 
 鬼剑士头像使用来源第 13、14、15、16 帧对应正常、悬停、按下和禁用状态；其余职业按首期要求禁用。命名窗口通过公共 `Scene::begin_modal` 限制命中和 Tab 焦点范围，底层控件保持原业务状态，打开弹窗不会让鬼剑士变灰。公共编辑框按原字形在正文前缀宽度减一处绘制 `|`，只向左扩展光标裁剪一像素，修复空姓名框光标被裁掉的问题。输入法预编辑期间的 Enter 和 Esc 先交给编辑框处理。
 

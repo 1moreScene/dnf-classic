@@ -25,6 +25,10 @@ impl Battle {
                 continue;
             }
             m.reaction.map_adjustment = adjustment;
+            // 8360E0 仅在原状态零按房间重力重算目标，不能改写正在下压的加速度。
+            if m.zepplin.is_some() && matches!(m.state, State::Waiting | State::Moving) {
+                m.enter_zepplin_hover()?;
+            }
             if let Some(axes) = m.summon.as_mut().and_then(|s| s.launch.as_mut()) {
                 axes[2].acceleration = BASE_GRAVITY + adjustment;
             }

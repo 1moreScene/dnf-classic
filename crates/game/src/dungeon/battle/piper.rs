@@ -73,6 +73,8 @@ pub(super) struct Instance {
     rush_hit: bool,
     rush_shot: bool,
     armed: bool,
+    /// 本次离地来自鼠塔。控制席在交给重力后清除，观察席在收到落地坐标后清除。
+    pub(super) tower_height: bool,
     damage: i32,
     window_start: i32,
     pending: bool,
@@ -107,6 +109,49 @@ impl Monster {
                 .instances
                 .iter()
                 .any(|o| !o.dead && o.definition.index == 30534)
+    }
+
+    /// 62018C 只取鼠塔自己的来源。副本可能晚一帧，04 的升高仍须匹配已登记鼠塔的 ANI 图像上沿。
+    pub(super) fn piper_tower_height(&self, z: f32) -> bool {
+        let Some(Parameters::Piper { tops, .. }) = self.data.piper.as_deref() else {
+            return false;
+        };
+        z > 0.
+            && self
+                .objects
+                .instances
+                .iter()
+                .any(|o| !o.dead && o.definition.index == 30534)
+            && tops.iter().skip(4).any(|&height| z == height as f32)
+    }
+
+    /// 6201D0 → 4A5CC0 → 522090 仅控制席覆写位置。失去承托后交给公共 Z 轴，不等待下一轮原槽 9。
+    fn advance_tower_height(&mut self, tops: &[i32]) {
+        let point = self.objects.instances.iter().find_map(|o| {
+            if o.dead || o.definition.index != 30534 {
+                return None;
+            }
+            let frame = o.animation.as_ref()?.frame?;
+            if frame <= 3 {
+                return None;
+            }
+            let [x, y, _] = o.position();
+            Some([x, y, *tops.get(frame)?])
+        });
+        let s = self.piper.as_mut().unwrap();
+        if let Some(point) = point {
+            s.tower_height = true;
+            self.act_vertical = None;
+            self.set_attack_position(point);
+        } else if s.tower_height
+            && self.reaction.axes.is_none()
+            && !matches!(self.state, State::Held | State::Down)
+        {
+            s.tower_height = false;
+            if self.position[2] > 0. {
+                self.act_vertical.get_or_insert(0.);
+            }
+        }
     }
 
     /// 8787A0 仅 CNRealPeterThePiper 的 +678 覆盖此分支。只在二次转职标志为真时抽取一次。
@@ -147,15 +192,25 @@ impl Monster {
             _ => None,
         };
         let dead = self.hp <= 0 || self.state_packet().state == 5;
+        // 8782F2 双端解除锁存。一次收集只保留最后的 05 时，副本可能直接看到控制端提交的待机。
+        let released = received
+            && (matches!(self.state, State::Waiting | State::Moving)
+                || slot == Some(9) && !self.piper_tower());
         let s = self.piper.as_mut().unwrap();
         if dead {
             **s = Instance::default();
             self.clear_pipe_layers(0);
             return Ok(());
         }
+        if released {
+            s.armed = false;
+        }
         s.resume = (s.armed && slot != Some(9) && !received).then_some(now);
         match slot {
-            Some(0) => self.native.sounds.push("R_PIPE_ATK"),
+            Some(0) => {
+                // 878012 公共入口与 8788E1 子类追加入口同组同句，同帧最后一次仍是下标零。
+                self.request_speech(24, Some(0), false);
+            }
             Some(1..=3) => {
                 if slot == Some(2) {
                     s.changed_teams = true;
@@ -359,15 +414,8 @@ impl Monster {
                 tops,
                 ..
             } => {
-                if let Some((pos, top)) = self.objects.instances.iter().find_map(|o| {
-                    if o.dead || o.definition.index != 30534 {
-                        return None;
-                    }
-                    let frame = o.animation.as_ref()?.frame?;
-                    (frame > 3)
-                        .then(|| (o.position(), tops.get(frame).copied().unwrap_or_default()))
-                }) {
-                    self.set_attack_position([pos[0], pos[1], top]);
+                if controller {
+                    self.advance_tower_height(tops);
                 }
                 (*threshold, *window)
             }

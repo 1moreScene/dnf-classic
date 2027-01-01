@@ -31,7 +31,7 @@
 | [/skill preloading image] | 293 | 293 | skill/fighter/dashafterdash.skl:340 | 结束 [skill preloading image] 区段。 |
 | [/skill under cooltime effect] | 14 | 14 | skill/mage/chaserfire.skl:48 | 结束 [skill under cooltime effect] 区段。 |
 | [/static data] | 674 | 574 | skill/fighter/cancelbackstep.skl:37 | 结束 [static data] 区段。 |
-| [/warroom] | 233 | 233 | skill/swordman/hardattack.skl:122 | 结束 [warroom] 区段。 |
+| [/warroom] | 233 | 233 | skill/swordman/hardattack.skl:122 | 结束 [warroom]。 |
 | [auto cooltime apply] | 37 | 37 | skill/fighter/dashafterdash.skl:37 | 接收技能使用时，1 发起冷却，-1 写入持续时间 -1（持续冷却），其他值不执行这两种操作。 |
 | [auto limit count reduce] | 4 | 4 | skill/priest/fountainoflife.skl:87 | 非零时按公共使用流程自动扣减技能次数。 |
 | [basic explain] | 755 | 755 | skill/atgunner/statusup.skl:7 | 技能简要说明，保留语言表引用，详情窗口按需解析。 |
@@ -77,5 +77,5 @@
 | [static data] | 674 | 574 | skill/fighter/cancelbackstep.skl:36 | 按零起始索引读取的静态整数表，供职业技能和说明参数使用。防具精通按职业和防具子类型选列，重甲和板甲另有未掌握时的惩罚列。 |
 | [steel learning skill] | 17 | 17 | skill/fighter/dashpunch.skl:16 | 偷学技能的四个整数。第一项仅 1 启用，第二项保存于 +28C，第三项是 SP 百分比，第四项为额外所需等级。由导师类型、职业适合度、转职上限及 NPC 名单共同筛选。 |
 | [type] | 757 | 757 | skill/atgunner/statusup.skl:22 | 主动或被动技能。影响面板槽位、使用流程及详情显示。 |
-| [warroom] | 233 | 233 | skill/swordman/hardattack.skl:121 | 模式 6、7 的战争地区声明。 |
+| [warroom] | 233 | 233 | skill/swordman/hardattack.skl:121 | 91D200 的场景 6、7 覆盖声明。战场使用模式 6，空段保留 [dungeon] 参数，技能伤害另按档位天平换算。 |
 | [weapon effect type] | 147 | 147 | skill/swordman/hardattack.skl:29 | 选择无、物理或魔法武器的 MP 与冷却倍率。 |

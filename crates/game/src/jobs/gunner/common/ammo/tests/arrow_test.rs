@@ -47,6 +47,7 @@ fn gunner_ammo_bowgun_collision() -> Result<()> {
     let a = crate::test_archive()?;
     let gun = Gunner::load(&a, BasicJob::Gunner, GunnerWeapon::Bowgun)?;
     let wall = CNRDMap {
+        original_gate_cells: Default::default(),
         tiles: vec![vec![[0; 14]; 80]],
         extended_tiles: vec![],
         virtual_movable_area: vec![],

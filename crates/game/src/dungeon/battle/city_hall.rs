@@ -75,7 +75,6 @@ pub(super) struct Instance {
     pub(super) leaving_attack: bool,
     after_death: usize,
     damage_at: Option<i32>,
-    voiced: bool,
 }
 
 impl Instance {
@@ -95,7 +94,6 @@ impl Instance {
             leaving_attack: false,
             after_death: 0,
             damage_at: None,
-            voiced: false,
         }
     }
 }
@@ -137,11 +135,7 @@ impl Monster {
     }
 
     /// 874922…874A86 先检查本帧间隔，再以最大生命百分比更新下帧的快速分支。
-    pub(super) fn advance_city_hall(
-        &mut self,
-        player: &mut PlayerCharacter,
-        now: i32,
-    ) -> Result<()> {
+    pub(super) fn advance_city_hall(&mut self, now: i32) -> Result<()> {
         let p = self
             .data
             .native
@@ -153,11 +147,6 @@ impl Monster {
             .hall
             .as_mut()
             .context("missing city hall instance")?;
-        // 87471A 写入 +2698。50B54C 取得 +2430 目标后播放一次并清空声音名。
-        if self.control.target.is_some() && !s.voiced {
-            player.runtime.resources.play("R_DOOR_VOICE");
-            s.voiced = true;
-        }
         let age = now.wrapping_sub(s.last);
         let ready = if s.accelerated {
             if age > p.fast_interval && s.fast >= p.fast_limit {

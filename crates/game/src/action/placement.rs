@@ -340,3 +340,119 @@ pub struct SpawnSummon {
     pub position: [i32; 3],
     pub right: bool,
 }
+
+/// 同一落地行为可先请求创建静止物件，再提交怪物。两条指令分别由 33h、16h 核对。
+pub(crate) struct LandingSummon {
+    pub(crate) spec: SpawnSummon,
+    pub(crate) fixed: [bool; 3],
+    pub(crate) child: Option<(dnf_protocol::peer::BehaviorPacket, Create)>,
+}
+
+impl Program {
+    /// 523287 的越地移除先于 4A8B4D。仅允许已越地的自身检查保留一条固定召唤，
+    /// 该行为必须只执行一次，或自身显式销毁。普通按帧和计时指令不能借 17h 提前交付。
+    pub(crate) fn landing_monster_summon(&self, me: Candidate, state: &State) -> Result<Option<LandingSummon>> {
+        if me.position[2] >= 0 { return Ok(None); }
+        for (trigger, t) in self.triggers.iter().enumerate() {
+            if t.disabled || t.event.is_some() || t.frames.is_some() || !t.tests.is_empty() {
+                continue;
+            }
+            let [Step::Which(Selector::Me), Step::Filter(selection::Check::Z(op, z)),
+                 Step::Behavior(Selector::Me | Selector::Checked, ids), ..] = t.steps.as_slice()
+            else { continue };
+            let [slot] = ids.as_slice() else { continue };
+            let Some(commands) = self.behaviors.get(*slot) else { continue };
+            if !matches!(op.as_str(), "[<=]" | "[=<]") || !compare(me.position[2], op, *z)
+                || !(t.limit == Some(1) || t.limit.is_none() && commands.iter().any(|c| matches!(c, Command::Destroy))) {
+                continue;
+            }
+            let (create, row) = match commands.as_slice() {
+                [Command::Create(c), Command::Summon(s)]
+                | [Command::Create(c), Command::Summon(s), Command::Destroy] => (c, s),
+                _ => continue,
+            };
+            let Some(spec) = row.fixed_monster(me)? else { continue };
+            let Some(source) = me.network else { continue };
+            let child = if state.timers.get(trigger).is_some_and(|(enabled, progress)| *enabled && progress.count == 0)
+                && create.particle.is_empty() && create.warning.is_none() && create.warning_parameters.is_none()
+                && create.choices.is_empty()
+                && create.coordinates.as_ref().is_none_or(|v| v.iter().all(|n| matches!(n, Number::Fixed(_))))
+                && !create.target_team
+            {
+                Some((dnf_protocol::peer::BehaviorPacket {
+                    source, action: [0, 0], trigger: trigger.try_into()?,
+                    behavior: (*slot).try_into()?, targets: vec![source],
+                }, create.clone()))
+            } else { None };
+            return Ok(Some(LandingSummon { spec, fixed: row.fixed_position_axes(), child }));
+        }
+        Ok(None)
+    }
+
+    /// 只复核当前 ACT 的自身召唤。承伤、命中、外部请求及其他对象的行为仍走原回调。
+    /// AEBD44 逐条提交 16h，行号和次数只在召唤成功登记后递进。
+    pub(crate) fn active_monster_summon(
+        &self,
+        me: Candidate,
+        animation: &crate::animation::CNRDAnimation,
+        elapsed: i32,
+        delivered: usize,
+        index: u16,
+    ) -> Result<Option<(SpawnSummon, [bool; 3], bool)>> {
+        for t in &self.triggers {
+            if t.disabled || t.event.is_some() { continue; }
+            let slot = match t.steps.as_slice() {
+                [Step::Behavior(Selector::Me, ids)] if ids.len() == 1 => ids[0],
+                // AFE35E 只取自身。空中物件的落地前置不能凭收到 16h 就跳过。
+                [Step::Which(Selector::Me), Step::Filter(selection::Check::Z(op, z)),
+                 Step::Behavior(Selector::Checked, ids), ..]
+                    if ids.len() == 1 && compare(me.position[2],op,*z) => ids[0],
+                _ => continue,
+            };
+            let Some(commands) = self.behaviors.get(slot) else { continue };
+            let summons = commands.iter().filter_map(|c| match c {
+                Command::Summon(s) if s.is_monster() && !s.circle => Some(s),
+                _ => None,
+            });
+            let rows = summons.clone().count();
+            if rows == 0 { continue; }
+            let round = delivered / rows;
+            let rounds = match (t.frames, t.tests.as_slice(), t.limit) {
+                (Some([first,last]), [], _) if first == last && first >= 0
+                    && !animation.clip.looping && (first as usize) < animation.clip.frames.len()
+                    && elapsed >= animation.GetFrameStartTime(first) => 1,
+                // ON SET ACTION 记录起点，同一行为末尾重写 GET TIME，每轮只执行该组声明一次。
+                (None, [Comparison(Expression::Variable(name,period),op,Expression::Time)], Some(limit))
+                    if *period > 0 && limit > 0 && matches!(op.as_str(), "[<=]" | "[=<]")
+                        && self.resets_summon_clock(name, commands)
+                        && i64::from(elapsed) >= (round as i64 + 1) * i64::from(*period) => limit,
+                (None, [], Some(1)) => 1,
+                _ => continue,
+            };
+            if round >= rounds { return Ok(None); }
+            let row = summons.into_iter().nth(delivered % rows).unwrap();
+            if !row.index.contains(index.into())
+                || !row.pos.offsets.iter().all(|n| matches!(n, Number::Fixed(_)))
+                || row.jump.as_ref().is_some_and(|j| j.directions.iter().any(Option::is_none)
+                    || !j.values.iter().all(|n| matches!(n, Number::Fixed(_)))) {
+                return Ok(None);
+            }
+            // AF5435 读入的随机编号由控制端选定。验收固定该编号，重用原方向、等级、跳出和坐标解析。
+            let mut concrete = row.clone();
+            concrete.index = Number::Fixed(index.into());
+            let spec = concrete.resolve(me, me, &mut SeededRandom { seed: crate::random::INITIAL_GLOBAL_RANDOM_SEED })?;
+            return Ok(Some((spec, row.fixed_position_axes(), round + 1 == rounds && delivered % rows + 1 == rows)));
+        }
+        Ok(None)
+    }
+
+    /// 确认同一变量在进入动作和执行召唤时分别记录时钟，不能将其他 IF 当作固定间隔。
+    fn resets_summon_clock(&self, name: &str, commands: &[Command]) -> bool {
+        let assigns = |commands: &[Command]| commands.iter().any(|cmd|
+            matches!(cmd, Command::Assign(key, Expression::Time) if key == name));
+        assigns(commands) && self.triggers.iter().any(|t|
+            t.event == Some(Event::Enter) && !t.disabled && t.tests.is_empty()
+                && matches!(t.steps.as_slice(), [Step::Behavior(Selector::Me, ids)]
+                    if ids.len() == 1 && self.behaviors.get(ids[0]).is_some_and(|body| assigns(body))))
+    }
+}

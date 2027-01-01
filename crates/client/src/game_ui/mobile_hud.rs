@@ -325,12 +325,15 @@ impl Scene {
     }
 
     /// 对矩形上离圆心最近的一点做检测。图标、说明与余次框均避让按键的完整触控区。
-    pub(crate) fn touch_clear_of_controls(&self, [x, y, w, h]: [i32; 4]) -> bool {
-        self.touch_status_controls.iter().all(|&[u, v, size]| {
-            let dx = u - u.clamp(x, x + w);
-            let dy = v - v.clamp(y, y + h);
-            4 * (dx * dx + dy * dy) > size * size
-        })
+    pub(crate) fn touch_circle_clear([u, v, size]: [i32; 3], [x, y, w, h]: [i32; 4]) -> bool {
+        let dx = u - u.clamp(x, x + w);
+        let dy = v - v.clamp(y, y + h);
+        4 * (dx * dx + dy * dy) > size * size
+    }
+
+    /// 按当帧投影逐个避让，包含角色保存的自定义按键和临时指令。
+    pub(crate) fn touch_clear_of_controls(&self, rect: [i32; 4]) -> bool {
+        self.touch_status_controls.iter().all(|&c| Self::touch_circle_clear(c, rect))
     }
 
     /// 职业物件先于按键和 HUD 创建。仅登记显示层的范围，保留原版计时和碰撞坐标。
@@ -437,6 +440,47 @@ impl Scene {
         )?;
         self.set_size(id, [w, h])?;
         Ok(id)
+    }
+
+    /// 战场等待窗固定在右侧，物品栏最右侧菱形还会伸出底板八列。技能编辑与物品沿用同一排。
+    pub(super) fn touch_item_strip(&self) -> [i32; 4] {
+        let mut rect = ITEM_STRIP;
+        if self.touch_war.is_some() && self.hud_right_reserve > 0 {
+            let view = self.screen_view();
+            let right = view.left + view.width - self.hud_right_reserve;
+            rect[0] = rect[0].min(right - rect[2] - 8);
+        }
+        rect
+    }
+
+    /// 底板和快捷槽共用同一处位移，图标、冷却遮罩和触点不分离。
+    pub(super) fn touch_slot_x(&self, column: usize) -> i32 {
+        self.touch_item_strip()[0] + (196 - ITEM_STRIP[0]) + 42 * column as i32
+    }
+
+    /// 战场等待窗贴右，给通知、三个导航入口和性能读数分配互不相交的横向区域。
+    pub(crate) fn reserve_war_waiting(&mut self, width: i32) {
+        let view = self.screen_view();
+        let right = view.left + view.width - width;
+        self.hud_right_reserve = width;
+        self.touch_war = Some(Default::default());
+        let [start, _] = self.touch_header_space();
+        let preferred = right - MENU_INSET;
+        let first = start + 2 * EMBLEM_STEP + EMBLEM_STEP / 2;
+        let last = right - EMBLEM_STEP / 2;
+        // 16:10 等较窄画幅放不下通知和三个完整图章时，将整排导航移动到信息栏下方。
+        let [x, y] = if first > last {
+            let y = self.touch_status_top + EMBLEM_STEP / 2;
+            self.touch_status_top += EMBLEM_STEP;
+            [last, y]
+        } else {
+            [preferred.max(first), 40]
+        };
+        // 较窄画幅借用性能读数所在一列，读数随实际导航下沿下移。
+        if x > preferred {
+            self.hud_title_height = self.hud_title_height.max(y + EMBLEM_STEP / 2);
+        }
+        self.touch_pvp_menu = Some([x, y]);
     }
 
     /// 经典席位与右上角的三个入口共用顶部空间，时钟和团队余命始终在血条下方。

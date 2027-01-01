@@ -35,7 +35,7 @@ impl Instance {
             db.execute("INSERT INTO character_items(character_id,space,slot,item_id,additional,attribute,durability,sealed,
                        enchant,enhance_type,enhance_value,avatar_sockets,look,acquired_at,expires_at)
                        VALUES(?1,0,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)
-                       ON CONFLICT(character_id,space,slot) DO UPDATE SET additional=excluded.additional",
+                       ON DUPLICATE KEY UPDATE additional=VALUES(additional)",
                        params![id,item.slot,item.id,item.additional,item.attribute,item.durability,item.sealed,
                          item.enchant,item.enhance_type,item.enhance_value,item.avatar_sockets,self.look,self.acquired,end])?;
         }
@@ -192,3 +192,6 @@ impl Session {
         Ok(req.success())
     }
 }
+
+#[cfg(test)]
+include!("tower_discard_test.rs");

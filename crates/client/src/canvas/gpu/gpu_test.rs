@@ -36,6 +36,7 @@ fn scene(c: &mut Canvas, s: &Sprite, phase: i32) {
                 alpha_ref: 21,
                 rotation: if mode % 2 == 0 { 0. } else { 0.37 },
                 effect_rgb: if mode >= 3 { Some([217, 35, 89]) } else { None },
+                ..Default::default()
             };
             c.sprite_anchored(
                 s,

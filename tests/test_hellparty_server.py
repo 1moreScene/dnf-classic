@@ -6,7 +6,7 @@ import struct
 import unittest
 
 import test_characters as characters
-from test_career_dungeons import route, script
+from test_career_dungeons import check_death, route, script
 from test_dungeon import Archive, PVF, block
 import test_party as party
 from test_town_presence import position
@@ -247,4 +247,4 @@ class HellPartyServer(unittest.TestCase):
     def kill(self, p, m):
         """沿用地图行的 UID，不按模板编号合并同波怪物。"""
         p.send(42, struct.pack('<HH25x', m[2], p.actor))
-        self.assertEqual(struct.unpack_from('<H', self.notice(p, 38, (37,)))[0], m[2])
+        check_death(self, p, m, self.notice(p, 38, (37,)))

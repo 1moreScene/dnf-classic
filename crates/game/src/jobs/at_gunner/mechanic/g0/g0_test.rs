@@ -326,6 +326,7 @@ fn at_mechanic_g0_input_and_lifecycle() -> Result<()> {
 fn at_mechanic_g0_projectiles_peer() -> Result<()> {
     let a = archive()?;
     let map = CNRDMap {
+        original_gate_cells: Default::default(),
         tiles: vec![vec![[0; 14]; 45]; 60],
         extended_tiles: vec![],
         virtual_movable_area: vec![],

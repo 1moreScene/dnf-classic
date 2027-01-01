@@ -25,7 +25,7 @@ impl IconDecoration {
         ("interface/iteminventorywindow.img", 4, 0x4d);
 
     /// 附着类型与装备、材料及任务物品共用一张原编号表。
-    fn attach(kind: &str) -> u8 {
+    pub(super) fn attach(kind: &str) -> u8 {
         match kind {
             "[trade]" => 1,
             "[trade delete]" => 2,
@@ -168,7 +168,8 @@ impl Scene {
             .items
             .slots
             .iter()
-            .filter(|slot| slot.hit.after == index && slot.hit.context != super::PACKAGE_ITEM)
+            .filter(|slot| slot.hit.after == index
+                && slot.hit.context != super::PACKAGE_ITEM && !slot.hit.cash_product())
         {
             let Some(item) = &slot.hit.item else {
                 continue;
@@ -221,9 +222,14 @@ impl Scene {
             let position = slot.position(self);
             // 483C97 → 483660 在边框之前画数量。装备的 additional 是品质种子。
             // 969F92 的徽章页传入的是扣除暂放数后的实例，窗口内单枚副本没有数量角标。
-            if (slot.stackable.is_some() && (slot.hit.context <= 1 || slot.hit.space == 2))
+            // 971E57..971E6B 的宠物格同样传入数量显示标志，仅 STK 使用堆数。
+            if (slot.stackable.is_some() && (slot.hit.context <= 1 || slot.hit.space == 2
+                || slot.hit.context == 3 && slot.hit.space == 7))
                 || (slot.hit.context == 2 && slot.hit.space == 0)
-                || (slot.hit.context == super::MAIL_ITEM && assets.equipped_catalog()?.1.stackables.contains_key(&item.id))
+                || ((matches!(slot.hit.context, super::MAIL_ITEM | super::AUCTION_ITEM)
+                    || slot.hit.space == super::super::private_store::SPACE
+                    || slot.hit.context == 4 && slot.hit.space == dnf_protocol::exchange::SPACE)
+                    && assets.equipped_catalog()?.1.stackables.contains_key(&item.id))
             {
                 decoration.draw_count(assets, canvas, position, item.additional)?;
             }
@@ -234,6 +240,18 @@ impl Scene {
                 IconDecoration::draw_avatar_sockets(assets, canvas, position, &item.avatar_sockets)?;
             }
             decoration.draw(assets, canvas, position, item.sealed)?;
+            // 483CAF → 58D950。试用图标随实例 UID，放在普通边框之后、资格遮罩之前。
+            if !slot.hit.another
+                && (slot.hit.space == 3 && slot.hit.slot == 19
+                    || slot.hit.space == 7 && dnf_protocol::inventory::CREATURE_SLOTS.contains(&slot.hit.slot))
+                && self.items.viewer.as_ref()
+                    .and_then(|v| v.creatures.get(&item.additional))
+                    .is_some_and(|r| r.trial())
+                && assets.equipped_catalog()?.0.get(&item.id)
+                    .is_some_and(|e| e.slot == 19 && e.parameters.as_ref().and_then(|v| v.sub_type) == Some(0))
+            {
+                canvas.sprite(&assets.sprite("interface/demoicon.img", 0)?, position[0], position[1]);
+            }
             if !slot.hit.another && self.items.locks.iter().any(|l| l.space == slot.hit.space && l.slot == slot.hit.slot) {
                 // 沿用本版 Base.img 的锁标，锁的生效和移除只看 270。
                 canvas.sprite(&assets.sprite("interface/base.img", 0x9c)?, position[0], position[1]);
@@ -246,6 +264,7 @@ impl Scene {
                     viewer.job,
                     viewer.equip_level(assets,item.id)?,
                     self.items.pause,
+                    self.items.tower_consumables_only,
                     viewer.equipped.iter().any(|w| w.slot == 19),
                     |id| viewer.skill_level(id),
                 )?

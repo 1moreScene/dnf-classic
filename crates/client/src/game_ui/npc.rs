@@ -9,6 +9,7 @@ use crate::{
     cursor::CursorAction,
     assets::Assets,
     characters::Modal,
+    control_windows::CNRDPopupMenu,
     font::Font,
     layout,
     scene::{ControlId, EventKind, Scene, UiEvent},
@@ -43,9 +44,13 @@ struct Menu {
     sera: bool,
     quests:bool,
     guild:Option<bool>,
-    agit:[bool;2],
+    guild_teacher: bool,
+    agit:[bool;3],
+    guild_storage: bool,
+    donate_power: bool,
     power:Option<i32>,
     power_state:u8,
+    join_power:bool,
     power_manager:bool,
     manage:[bool;2],
     giveup:Option<i32>,
@@ -114,12 +119,7 @@ impl Scene {
         key: &str,
     ) -> Result<()> {
         let [x, y] = self.state(id)?.position;
-        let b = assets
-            .animation(&npc.animation)?
-            .frames
-            .first()
-            .context("empty NPC animation")?
-            .bounds(assets, 1.)?;
+        let top = self.draw_npc_name(assets, font, id, npc, key)?;
         let mut skills = 0;
         for (job, ids) in &npc.skills {
             if !ids.is_empty()
@@ -134,12 +134,31 @@ impl Scene {
             control: id,
             index: Some(index),
             rect: [x - 100, y - 200, 200, 210],
-            head: y - b.top - 13,
+            head: y - top - 13,
             skills,
             post_box: npc.role("[post box]").is_some(),
             quest_cursor: false,
             mark_rect: None,
         });
+        Ok(())
+    }
+
+    /// 4A2F7A 的场地名称独立于菜单命中区，返回首帧上沿供头顶交互复用。
+    pub(crate) fn draw_npc_name(
+        &mut self,
+        assets: &mut Assets,
+        font: &mut Font,
+        id: ControlId,
+        npc: &Npc,
+        key: &str,
+    ) -> Result<i32> {
+        let [x, y] = self.state(id)?.position;
+        let b = assets
+            .animation(&npc.animation)?
+            .frames
+            .first()
+            .context("empty NPC animation")?
+            .bounds(assets, 1.)?;
         if let Some(field) = &npc.field_name
             && let Some(label) = assets.optional_script_text(field)?
             && !label.is_empty()
@@ -163,11 +182,35 @@ impl Scene {
                 },
             )?;
         }
-        Ok(())
+        Ok(b.top)
     }
 }
 
 impl Menu {
+    /// A710ED、A71404、A718CB 按会员品级、当前基地和公会经验筛选博肯及势力代表菜单。
+    fn guild_permissions(&mut self, ui: &GameUi, assets: &Assets) -> Result<()> {
+        if self.guild_teacher {
+            if !ui.guild_manager() {
+                self.skills.clear();
+            }
+            self.guild = ui.guild_npc_action(assets)?;
+        }
+        if let Some(g) = &ui.data.guild {
+            self.agit[0] &= g.master && !g.agit;
+            self.agit[1] &= g.master && g.agit;
+            self.agit[2] &= g.master && g.agit;
+            self.donate_power &= g.master;
+            self.power_manager = ui.guild_manager();
+            self.power_state = g.power;
+            self.join_power = ui.data.power_war.joined;
+        } else {
+            self.agit = [false; 3];
+            self.donate_power = false;
+        }
+        self.guild_storage &= ui.can_use_guild_storage();
+        Ok(())
+    }
+
     /// A70FE5..A72232 依次登记可用命令，位置取决于此前实际登记的行数。
     fn rows(&self) -> impl Iterator<Item = (&'static str, i32)> + Clone {
         let power = matches!(self.power, Some(2 | 3)) && self.power_manager;
@@ -178,15 +221,18 @@ impl Menu {
         [
             self.dialog.as_ref().map(|_| ("npc:talk", 47)),
             self.shop.map(|_| ("npc:shop", 44)),
-            (!self.skills.is_empty()).then_some(("npc:learn", if self.guild.is_some() { 29 } else { 128 })),
+            (!self.skills.is_empty()).then_some(("npc:learn", if self.guild_teacher { 29 } else { 128 })),
             self.quests.then_some(("npc:quest", 41)),
             self.recover.then_some(("npc:stamina", 168)),
             self.sera.then_some(("npc:cash", 181)),
             self.guild.map(|member| ("npc:guild", if member { 196 } else { 193 })),
             self.upgrade.then_some(("npc:upgrade", 190)),
             self.amplify.then_some(("npc:amplify", 122)),
+            self.donate_power.then_some(("npc:donate-power", 70)),
             self.agit[0].then_some(("npc:create-agit", 132)),
             self.agit[1].then_some(("npc:delete-agit", 135)),
+            self.agit[2].then_some(("npc:upgrade-agit", 196)),
+            self.guild_storage.then_some(("npc:guild-storage", 196)),
             self.disjoint.then_some(("npc:disjoint", 204)),
             self.convert.then_some(("npc:convert", 119)),
             self.product.map(|_| ("npc:production", 207)),
@@ -208,7 +254,7 @@ impl Menu {
     fn draw(&self, scene: &mut Scene, assets: &mut Assets, font: &mut Font) -> Result<()> {
         let path = "interface/popup.img";
         let rows = self.rows();
-        let [x, y, _, height] = layout::command_rect(self.point, rows.clone().count());
+        let rect @ [x, y, _, _] = layout::command_rect(self.point, rows.clone().count());
         scene.begin_modal();
         layout::image(scene, assets, "npc:menu", path, 103, [x, y])?;
         if let Some((path, index)) = &self.face {
@@ -224,21 +270,30 @@ impl Menu {
             [255; 4],
         )?;
         for (i, (name, start)) in rows.enumerate() {
-            if name == "npc:training" {
-                // 沿用学习技能行的图标、透明背景、悬停及按下帧。标题由原字体绘制。
-                let button = Button { path: path.into(), frames: [start, start+1, start+2, start] };
+            if matches!(name, "npc:training" | "npc:donate-power" | "npc:upgrade-agit" | "npc:guild-storage") {
+                // A70562 的 70..72 在中文版写作申请密保卡。捐赠取 21477 原句，基地升级沿用 21508。
+                let caption = match name {
+                    "npc:donate-power" => assets.strings.getStr(21477)?.split_once("全部")
+                        .and_then(|(_, s)| s.split_once("为")).context("missing donation title")?.0,
+                    "npc:upgrade-agit" => assets.strings.getStr(21508)?.split_once("Lv")
+                        .context("missing guild agit title")?.0,
+                    "npc:guild-storage" => assets.strings.getStr(21590)?,
+                    _ => super::training::TITLE,
+                }.to_owned();
+                let source = if name == "npc:donate-power" { "interface/popup02.img" } else { path };
+                let button = Button { path: source.into(), frames: [start, start+1, start+2, start] };
                 let id = scene.add_control(Control::new(name, [x,y+21*(i as i32+1)],
                     Parameters::TextButton { button, string_id: 0 })?, assets)?;
                 scene.states[id.index()].command_caption = true;
-                scene.set_text(id,super::training::TITLE,font)?;
+                scene.set_text(id,&caption,font)?;
                 scene.set_button_audio(id, "COMMAND_SELECT", None)?;
                 continue;
             }
             let button=if matches!(name,"npc:power"|"npc:power-war") {
-                super::power::menu_button(assets, name=="npc:power-war",self.power_state)?
+                super::power::menu_button(assets, name=="npc:power-war",if name=="npc:power-war"{self.join_power.into()}else{self.power_state})?
             }else{
                 Button {
-                        path: if matches!(name,"npc:create-agit"|"npc:delete-agit") || (name=="npc:learn"&&self.guild.is_some()) || matches!(name, "npc:repair-machine" | "npc:upgrade-machine" | "npc:giveup" | "npc:amplify" | "npc:travel" | "npc:convert") {
+                        path: if matches!(name,"npc:create-agit"|"npc:delete-agit") || (name=="npc:learn"&&self.guild_teacher) || matches!(name, "npc:repair-machine" | "npc:upgrade-machine" | "npc:giveup" | "npc:amplify" | "npc:travel" | "npc:convert") {
                             "interface/popup02.img"
                         } else {
                             path
@@ -250,13 +305,7 @@ impl Menu {
             let id=scene.add_control(Control::new(name,[x,y+21*(i as i32+1)],Parameters::Button(button))?,assets)?;
             scene.set_button_audio(id, "COMMAND_SELECT", None)?;
         }
-        scene.register_window(
-            scene.id(scene.modal_start)?,
-            self.index.into(),
-            [x, y, 100, height],
-            [0; 4],
-            true,
-        )
+        scene.register_popup_menu(CNRDPopupMenu::Npc(self.index), rect)
     }
 
     /// A12A70 先检查职业、等级、完成记录与虚弱条件。当前版本的 191 条对白职业字段全为 -1。
@@ -360,6 +409,9 @@ impl Menu {
             && move_town.is_none()
             && npc.role("[job change]").is_none()
             && npc.role("[guild]").is_none()
+            && npc.role("[upgrade guild agit]").is_none()
+            && npc.role("[guild storage]").is_none()
+            && npc.role("[donate power war point]").is_none()
         {
             return Ok(None);
         }
@@ -367,7 +419,15 @@ impl Menu {
         let manage=[npc.role("[disjoint repair]").is_some(),npc.role("[disjoint upgrade]").is_some()];
         let giveup=npc.role("[job change]");
         let guild=npc.role("[guild]").map(|_|false);
-        let agit=[npc.role("[create guild agit]").is_some(),npc.role("[delete guild agit]").is_some()];
+        // 8FAB55、8FAB97 识别角色，但本版 NPC 表未登记。项目指定由博肯补开两个入口。
+        let agit = [
+            npc.role("[create guild agit]").is_some(),
+            npc.role("[delete guild agit]").is_some(),
+            index == 18 || npc.role("[upgrade guild agit]").is_some(),
+        ];
+        let guild_storage = index == 18 || npc.role("[guild storage]").is_some();
+        // 8FAAC2、A715B7 识别职能 15h。项目指定由博肯接收会长的全额捐赠。
+        let donate_power = index == 18 || npc.role("[donate power war point]").is_some();
         let power=npc.role("[power war]");
         let [hello, farewell] = npc.popup_wav;
         if !hello.is_empty() {
@@ -375,8 +435,8 @@ impl Menu {
         }
         Ok(Some(Self {
             quests:false,
-            guild,manage,giveup,
-            sera,agit,power, power_state:0,power_manager:false,
+            guild_teacher: guild.is_some(), guild,manage,giveup,
+            sera,agit,guild_storage,donate_power,power, power_state:0,join_power:false,power_manager:false,
             index,
             point,
             title,
@@ -400,12 +460,10 @@ impl Menu {
 
 impl GameUi {
     /// 只接受来自当前风振菜单的命令，已失效的控件和其他 NPC 不可代发。
-    pub(crate) fn training_selected(&self, events: &[UiEvent]) -> bool {
+    pub(crate) fn training_selected(&self, scene: &Scene, events: &[UiEvent]) -> bool {
         self.selected_npc() == Some(super::training::MASTER)
-            && events.iter().any(|event| {
-                event.name == "npc:training" && matches!(event.kind, EventKind::Clicked)
-                    && event.window_generation == Some(super::training::MASTER.into())
-            })
+            && scene.popup_menu_command(CNRDPopupMenu::Npc(super::training::MASTER), events)
+                == Some("npc:training")
     }
 
     /// 554E5D 读取当前弹出菜单的场地对象，关闭后不再接受迟到的对白。
@@ -431,10 +489,12 @@ impl GameUi {
     fn other_movement_blocked(&self) -> bool {
         self.convert.active
             || self.mail_open()
+            || self.auction_dialog()
             || self.vending.is_some()
             || self.gift_active()
             || self.npc_modal_without_map()
             || self.disjoint.visiting()
+            || self.private_store.active()
             || self.expert_open()
             || self.learning_open()
             || self.shop_open()
@@ -442,10 +502,14 @@ impl GameUi {
     }
     /// 副职业、数量和公会编辑框需要处理原生文本与输入法事件。
     pub(crate) fn editing_npc(&self) -> bool {
-        self.repeating()
+        self.event_message.is_some()
+            || self.repeating()
             || GetStateCashShop(self)
             || self.npc.service.is_some()
             || self.guild_window.open
+            || self.blacklist.modal()
+            || self.friends.modal()
+            || self.mentor.modal()
             || self.disjoint.modal()
             || self.npc.amount.is_some()
     }
@@ -455,7 +519,8 @@ impl GameUi {
     }
     /// 角色输入与界面命中共同检查的业务弹窗。
     fn npc_modal_without_map(&self) -> bool {
-        self.repeating()
+        self.event_message.is_some()
+            || self.repeating()
             || self.quest.confirm_giveup.is_some()
             || self.convert_modal()
             || IsPopupWindowOpened(&self.manager, 55)
@@ -468,6 +533,9 @@ impl GameUi {
             || GetStateCashShop(self)
             || self.npc.service.is_some()
             || self.guild_window.open
+            || self.blacklist.modal()
+            || self.friends.modal()
+            || self.mentor.modal()
             || self.quest.owner.is_some()
             || self.npc.menu.is_some()
             || self.npc.travel.is_some()
@@ -481,6 +549,22 @@ impl GameUi {
     pub(crate) fn shop_open(&self) -> bool {
         self.manager.find(SHOP).is_some()
     }
+
+    /// 右栏替换也会触发左栏卸载。重建前回收已失去所有者的预览、操作光标和待售数量。
+    pub(crate) fn sync_resident_windows(&mut self) -> Result<()> {
+        self.manager.proc();
+        if self.manager.find(WindowKind::Resident(5)).is_none() {
+            self.command_mode = None;
+        }
+        if !self.learning_open() {
+            self.learning = Default::default();
+        }
+        if self.npc.shop.is_some() && !self.shop_open() {
+            self.clear_shop()?;
+        }
+        Ok(())
+    }
+
     /// 确认框单独关闭，不回收当前物品店。
     pub(super) fn close_repair(&mut self) -> Result<()> {
         self.npc.material_scroll=0;
@@ -497,8 +581,15 @@ impl GameUi {
         self.manager.proc();
         Ok(())
     }
-    /// 97AB63 在离开店铺时取消未提交的修理，切图不保留场地指针。
+    /// 切图或退出 NPC 交互时同时收回学习窗口和其他服务。
     pub(crate) fn close_npc(&mut self) -> Result<()> {
+        self.close_learning()?;
+        self.close_npc_services()
+    }
+
+    /// 97AB63 离开店铺时取消未提交的修理。切换常驻窗时由管理器按侧槽卸载技能窗口。
+    fn close_npc_services(&mut self) -> Result<()> {
+        self.clear_event_message();
         self.disjoint.cancel();
         self.navigation.map=None;
         self.npc.cash=None;
@@ -513,21 +604,25 @@ impl GameUi {
         self.close_mail()?;
         self.close_vending()?;
         self.cancel_gift()?;
-        self.close_learning()?;
         self.close_upgrade()?;
         self.npc.menu = None;
         self.close_travel()?;
-        self.close_repair()?;
-        self.npc.shop = None;
-        if matches!(self.inventory.stack_number.as_ref().map(|n| &n.action), Some(StackAction::Sell { .. })) {
-            self.cancel_stack_number();
-        }
+        self.clear_shop()?;
         if let Some(h) = self.manager.find(SHOP) {
             self.manager.close(h)?;
             if let Some(h) = self.manager.find(self.inventory_kind()) {
                 self.manager.close(h)?;
             }
             self.manager.proc();
+        }
+        Ok(())
+    }
+    /// 97AB20..97AB93 主动离店和侧槽替换共用交易清理，不关闭新占据右侧的窗口。
+    fn clear_shop(&mut self) -> Result<()> {
+        self.close_repair()?;
+        self.npc.shop = None;
+        if matches!(self.inventory.stack_number.as_ref().map(|n| &n.action), Some(StackAction::Sell { .. })) {
+            self.cancel_stack_number();
         }
         Ok(())
     }
@@ -571,9 +666,13 @@ impl GameUi {
     }
     /// 对话、确认与商店逐层退出，不让同一次 Escape 调出系统菜单。
     pub(super) fn npc_key(&mut self, key: &str) -> Result<bool> {
+        if self.event_message.is_some(){
+            if key=="Escape"{self.clear_event_message();}
+            return Ok(true)
+        }
         if key=="Escape" && self.disjoint.escape(){return Ok(true)}
         if GetStateCashShop(self){
-            if key=="Escape"{self.escape_cash();}
+            if key=="Escape"{self.escape_cash()?;}
             return Ok(true)
         }
         if self.npc.service.is_some(){
@@ -664,12 +763,20 @@ impl GameUi {
         else if choice=="npc:upgrade-machine"{self.open_manage(assets,UPGRADE_DISJOINT_MACHINE)?;}
         else if choice=="npc:giveup"{self.open_manage(assets,GIVEUP_EXPERT_JOB)?;}
         else if choice=="npc:guild"{
-            self.open_guild()?;
-            self.guild_upgrade_prompt(assets)?;
+            // A71374..A7146C 重新核对权限和经验。菜单打开后可能入会、退会或已由另一名管理者升级。
+            if menu.guild == self.guild_npc_action(assets)? && menu.guild.is_some() {
+                self.open_guild()?;
+                if menu.guild == Some(true) {
+                    self.guild_window.confirm_upgrade();
+                }
+            }
         }else if choice=="npc:quest"{self.close_npc()?;self.quest.owner=Some(menu.index);}
         else if choice == "npc:convert" {
             self.open_convert()?;
         } else if choice == "npc:learn" {
+            if menu.guild_teacher && !self.guild_manager() {
+                return Ok(());
+            }
             self.open_learning(assets, scene.npc_job, menu.skills,
                 menu.index == dnf_game::skill::learning::STEAL_TEACHER)?;
         } else if matches!(choice, "npc:upgrade" | "npc:amplify") {
@@ -688,9 +795,8 @@ impl GameUi {
             let script = ItemShop::load(&assets.pvf, id.try_into()?)?;
             self.close_storage()?;
             self.close_emblem()?;
-            self.close_npc()?;
+            self.close_npc_services()?;
             self.manager.open(SHOP, [78, 153])?;
-            self.manager.open(WindowKind::Resident(0), [334, 40])?;
             self.npc.shop = Some(CNRDItemShopWindow {
                 id: id.try_into()?,
                 production: choice == "npc:production",
@@ -747,6 +853,51 @@ impl GameUi {
         *modal = Some(Modal::Notice { message });
         Ok(())
     }
+    /// A6EFE0 → A6E530 只分派本次菜单登记的命令，不能让常驻窗先消费这次释放。
+    pub(crate) fn popup_menu_events(
+        &mut self,
+        assets: &Assets,
+        scene: &mut Scene,
+        events: &[UiEvent],
+        modal: &mut Option<Modal>,
+    ) -> Result<(bool, Option<dnf_protocol::guild::Command>)> {
+        let Some(target) = self.npc.menu.as_ref() else { return Ok((false, None)) };
+        let Some(choice) = scene.popup_menu_command(CNRDPopupMenu::Npc(target.index), events)
+        else { return Ok((false, None)) };
+        if !target.rows().any(|(name, _)| name == choice) {
+            return Ok((false, None));
+        }
+        let menu = self.npc.menu.take().context("missing NPC command target")?;
+        let point = scene.pointer.unwrap_or_default();
+        match choice {
+            "npc:guild-storage" => {
+                use dnf_protocol::guild::{Command, storage::Action};
+                if self.can_use_guild_storage() {
+                    self.close_npc()?;
+                    return Ok((true, Some(Command::Storage(Action::Open))));
+                }
+            }
+            "npc:cash" => self.open_cash_shop(assets, scene.npc_job)?,
+            "npc:donate-power" | "npc:create-agit" | "npc:delete-agit" | "npc:upgrade-agit" | "npc:power" | "npc:power-war" => {
+                self.open_service(assets, modal, choice, point)?;
+            }
+            "npc:travel" => {
+                // A6E6C9 检查任务 4414，未完成时显示 19055。
+                if !self.completed_quests.contains(&dnf_game::town::travel::REQUIRED_QUEST) {
+                    *modal = Some(Modal::Notice {
+                        message: assets.strings.getStr(19055)?.to_owned(),
+                    });
+                } else if let Some(town) = menu.move_town {
+                    self.close_enchant()?;
+                    OpenPopupWindow(&mut self.manager, 142, point)?;
+                    self.npc.travel = Some(town);
+                }
+            }
+            _ => self.select_npc(assets, scene, menu, choice)?,
+        }
+        Ok((true, None))
+    }
+
     /// 97ADF3 进入单件修理，97AE2C 进入全修。确认前重新核对装备，拒绝过期的报价。
     pub(crate) fn npc_events(
         &mut self,
@@ -786,45 +937,6 @@ impl GameUi {
                 continue;
             }
             if self.npc.menu.is_some() {
-                if click
-                    && matches!(
-                        e.name.as_str(),
-                        "npc:create-agit" | "npc:delete-agit" | "npc:power" | "npc:power-war" | "npc:repair-machine" | "npc:upgrade-machine" | "npc:giveup" | "npc:learn" | "npc:quest" | "npc:guild"
-                            | "npc:stamina"
-                            | "npc:production"
-                            | "npc:disjoint"
-                            | "npc:convert"
-                            | "npc:shop" | "npc:cash"
-                            | "npc:talk"
-                            | "npc:upgrade"
-                            | "npc:amplify"
-                            | "npc:travel"
-                    )
-                    && let Some(menu) = self.npc.menu.take()
-                {
-                    if e.name=="npc:cash" && menu.sera {
-                        self.open_cash_shop(assets,scene.npc_job)?;
-                    } else if matches!(e.name.as_str(),"npc:create-agit"|"npc:delete-agit"|"npc:power"|"npc:power-war"){
-                        self.open_service(assets,modal,&e.name,point)?;
-                    } else if e.name == "npc:travel" {
-                        // A6E6C9 检查任务 4414，未完成时显示 19055。
-                        if !self
-                            .completed_quests
-                            .contains(&dnf_game::town::travel::REQUIRED_QUEST)
-                        {
-                            *modal = Some(Modal::Notice {
-                                message: assets.strings.getStr(19055)?.to_owned(),
-                            });
-                        } else if let Some(town) = menu.move_town {
-                            self.close_enchant()?;
-                            OpenPopupWindow(&mut self.manager, 142, point)?;
-                            self.npc.travel = Some(town);
-                        }
-                    } else {
-                        self.select_npc(assets, scene, menu, &e.name)?;
-                    }
-                    return Ok((true, None));
-                }
                 continue;
             }
             if click
@@ -844,13 +956,7 @@ impl GameUi {
                     let job=self.data.current.as_ref().map_or(0,|c|i32::from(c.expert_job));
                     if job!=3{menu.manage=[false;2];}
                     if job==0||menu.giveup!=Some(job){menu.giveup=None;}
-                    if menu.guild.is_some(){menu.guild=Some(self.data.guild.is_some())}
-                    if let Some(g)=&self.data.guild {
-                        menu.agit[0]&=g.master&&!g.agit;
-                        menu.agit[1]&=g.master&&g.agit;
-                        menu.power_manager=g.master||self.data.guild_grade==Some(2);
-                        menu.power_state=g.power;
-                    } else {menu.agit=[false;2];}
+                    menu.guild_permissions(self, assets)?;
                     menu.quests=quests;
                     // A710CB..A710E4 阿尔伯特的技能指令依赖任务 355。
                     if index == dnf_game::skill::learning::STEAL_TEACHER
@@ -958,6 +1064,7 @@ impl GameUi {
         }
         self.draw_guild(scene,assets,font)?;
         self.draw_store(scene,assets,font)?;
+        self.draw_event_message(scene,assets,font)?;
         if let Some(menu) = &self.npc.menu {
             menu.draw(scene, assets, font)?;
         }
@@ -1262,6 +1369,9 @@ impl GameUi {
                 if q.points > 0 {
                     cost.push(text(181)?.replace("%d", &q.points.to_string()));
                 }
+                if q.guild_points > 0 {
+                    cost.push(text(21606)?.replace("%d", &q.guild_points.to_string()));
+                }
                 if let Some((id, n)) = q.material {
                     cost.push(
                         text(949)?
@@ -1280,6 +1390,26 @@ impl GameUi {
                 )
             }
         })
+    }
+
+    /// 9A870F..9A8826 把缺额送入通用价格格式化，不能把个人胜点当作公会势力战点。
+    fn guild_trade_allowed(
+        assets: &Assets,
+        guild: Option<&dnf_protocol::guild::GuildInfo>,
+        quote: &TradeQuote,
+        modal: &mut Option<Modal>,
+    ) -> Result<bool> {
+        if quote.guild_points == 0 || quote.can_buy(assets.guild_rules()?, guild) {
+            return Ok(true);
+        }
+        let missing = quote.guild_points.saturating_sub(guild.map_or(0, |g| g.points));
+        if missing != 0 {
+            let text = |id| assets.strings.getStr(id);
+            *modal = Some(Modal::Notice {
+                message: format!("{}{}{}", text(952)?, text(21606)?.replace("%d", &missing.to_string()), text(953)?),
+            });
+        }
+        Ok(false)
     }
 
     /// 物品店和背包的格子分别送入购买和出售。确认时重读 SHP 与原槽位。
@@ -1308,7 +1438,8 @@ impl GameUi {
                         let valid = price(catalog, &assets.pvf, &self.data.inventory, trade)
                             .ok()
                             .as_ref()
-                            == Some(q);
+                            == Some(q)
+                            && Self::guild_trade_allowed(assets, self.data.guild.as_ref(), q, modal)?;
                         self.close_repair()?;
                         // 9AA3AD..9AA3C3 提交后即恢复类型 5，取消和拖入商店均不恢复。
                         if valid && let Some(handle) = resume_sell
@@ -1365,6 +1496,9 @@ impl GameUi {
             match price(catalog, &assets.pvf, &self.data.inventory, trade) {
                 Ok(q) => {
                     shop.mode = CursorAction::Normal;
+                    if !Self::guild_trade_allowed(assets, self.data.guild.as_ref(), &q, modal)? {
+                        return Ok(handled);
+                    }
                     let Some(handle) = self.manager.find(SHOP) else {
                         return Ok(handled);
                     };

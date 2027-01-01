@@ -261,14 +261,17 @@ impl Monster {
     }
 
     /// 火守卫 18h/1Ah 的收包和本机切换都先更新相同的倍率，动画事件仍由主体推进统一派发。
-    pub(super) fn set_knight_fire_stage(&mut self, stage: u8) {
+    pub(super) fn set_knight_fire_stage(&mut self, stage: u8, code: u8) {
         if self.info.monster_index != 50064 {
             return;
         }
+        if code == 0x18 {
+            self.request_speech(24, Some(1), true); // 80CD41
+        }
         if let Some(k) = &mut self.knight {
-            if usize::from(stage) > k.stage {
+            if code == 0x18 {
                 self.native.sounds.push("CONDITION_HASTE");
-            } else if usize::from(stage) < k.stage {
+            } else if code == 0x1a {
                 self.native.sounds.push("CONDITION_SLOW");
             }
             k.stage = stage.into();
@@ -381,13 +384,17 @@ impl Monster {
                 k.damage_total = 0;
             }
             let sound = if self.info.monster_index == 711 {
+                let line = 2 + k.stomps;
                 let sound = ["HAMMER_KING_01", "HAMMER_KING_02", "HAMMER_KING_03"][k.stomps];
                 k.stomps = (k.stomps + 1) % 3;
                 if k.stomps == 0 {
                     k.stomp_ready = now.wrapping_add(self.data.knight.as_ref().unwrap().ints[10]);
                 }
+                // 80DB14 在轮换之前用 +31A4 同时确定文本下标与声音。
+                self.request_speech(24, Some(line), false);
                 sound
             } else {
+                self.request_speech(24, Some(2), true); // 80BBD9
                 sound
             };
             self.native.sounds.push(sound);
@@ -566,7 +573,11 @@ impl Monster {
                 k.duration = p.ints[*slot as usize]
                     - (self.hp as f32 / maximum as f32 * p.ints[3] as f32) as i32;
                 k.since = now;
-                self.native.sounds.push("SUPERARMOR");
+                if k.awake {
+                    // 81080C 在唤醒完成后才允许 27、28 的台词和声音。
+                    self.request_speech(24, Some(usize::from(code - 26)), true); // 810823
+                    self.native.sounds.push("SUPERARMOR");
+                }
             }
             (50065, 29 | 30, []) => {
                 k.stage = (code - 28) as usize;
@@ -579,8 +590,10 @@ impl Monster {
             }
             (50068, 35, []) if k.stage < 3 => {
                 k.stage += 1;
+                self.request_speech(24, Some(1), false); // 80BB61
             }
             (50064, 34, []) => {
+                self.request_speech(24, Some(2), false); // 80CDF0
                 self.native.sounds.push("FIRE_GUARD_LAUGH");
             }
             (_, 0, []) if k.mode == Some(17) => {
@@ -881,6 +894,12 @@ impl Monster {
         if self.knight.as_ref().is_none_or(|k| !k.awake) || self.hp <= 0 {
             return Ok(());
         }
+        // 812D9D…812DCA 在控制权分支外执行，首个召唤时钟到点即触发，已达召唤上限仍发言。
+        if self.info.monster_index == 711 && self.knight.as_ref().is_some_and(|k| !k.called && now.wrapping_sub(k.next) >= 0) {
+            self.knight.as_mut().unwrap().called = true;
+            self.request_speech(24, Some(0), false); // 812DAF
+            self.native.sounds.push("R_HAMMER_KING");
+        }
         self.knight_phase(player, party.controller, now)?;
         self.advance_knight_visual(player, now)?;
         // 522D60 先积分上一帧的轴。接收端只推进 04 已安装的轴，防御后退由下方独立处理。
@@ -1146,6 +1165,9 @@ impl Battle {
         {
             return Ok(false);
         }
+        if p.command == 0x0d {
+            return self.accept_kinol(p, player, others, now);
+        }
         if p.command==0x14 || matches!(p.command,0x0f|0x12) && p.arguments.is_empty(){
             return self.dragon_message(p,player,others,now);
         }
@@ -1157,6 +1179,12 @@ impl Battle {
             return Ok(self.receive_soldier_call(sender, p.object, now));
         }
         if p.command == 0x0e && p.arguments.len() == 1 {
+            // 836380 以两个 BYTE 读取和 8082C7 的分身编号等长的正文。
+            if let Some(m) = self.monsters.iter_mut().find(|m| m.identity() == p.object
+                && m.master() == Some(sender) && m.hp > 0 && !m.acknowledged && m.zepplin_firing())
+            {
+                return m.receive_zepplin_drift(p.arguments[0]);
+            }
             return self.receive_lord_copy(p, now);
         }
         if p.command==0x0e {return self.apply_ador_message(sender,p,player,now);}

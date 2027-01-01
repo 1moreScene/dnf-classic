@@ -75,6 +75,7 @@ pub struct CNRDChatting {
     scroll: [usize; 2],
     top: i32,
     party_enabled: bool,
+    guild_enabled: bool,
     #[serde(skip)]
     now_ms: u64,
     #[serde(skip)]
@@ -101,6 +102,7 @@ impl Default for CNRDChatting {
             scroll: [0; 2],
             top: 53,
             party_enabled: false,
+            guild_enabled: false,
             now_ms: 0,
             announcement:None,
             dungeon: false,
@@ -109,13 +111,30 @@ impl Default for CNRDChatting {
 }
 
 impl CNRDChatting {
+    /// 427480、42751A 使用主人的名字、原词条和宠物名组成普通频道前缀。
+    pub(crate) fn creature_message(&mut self, chat: Chat, speaker: String) {
+        self.enqueue(chat, Some(speaker), None);
+    }
+
+    /// A62C1A、A62CA1、A62D4D 共用 A5D4F0。播放收信声与名字能否解析、分页是否可见无关。
+    fn receive_player(&mut self, chat: Chat, name: Option<String>, audio: &mut crate::audio::SceneAudio) {
+        self.enqueue(chat, name, None);
+        audio.play("CHAT_MESSAGE");
+    }
+
     /// 42718E..4271AB 的零类型直接使用系统类别 31；普通发言在接收时取角色名，离场不改历史。
     pub(crate) fn receive(
         &mut self,
         frame: &Frame,
         actors: &BTreeMap<u16, Character>,
         local: u16,
+        audio: &mut crate::audio::SceneAudio,
     ) -> Option<&Chat> {
+        if frame.kind == 0 && frame.opcode == dnf_protocol::chat::SOCIAL_CHAT {
+            let (name, chat) = Chat::group(&frame.body).ok()?;
+            self.receive_player(chat, Some(name), audio);
+            return self.pending.back().map(|(chat, _, _)| chat);
+        }
         if frame.kind == 0 && frame.opcode == dnf_protocol::chat::MEGAPHONE {
             let (_, name, chat) = dnf_protocol::chat::Megaphone::receive(&frame.body).ok()?;
             self.enqueue(chat, Some(name), Some(0xff00f2ffu32.to_le_bytes()));
@@ -139,7 +158,11 @@ impl CNRDChatting {
             // 公告弹窗、特殊喊话、宠物等有独立消费者。
             _ => return None,
         };
-        self.enqueue(chat, name, None);
+        if chat.kind == 31 {
+            self.enqueue(chat, name, None);
+        } else {
+            self.receive_player(chat, name, audio);
+        }
         self.pending.back().map(|(chat, _, _)| chat)
     }
 
@@ -239,6 +262,10 @@ impl CNRDChatting {
 
     /// A5BD20 共用排版队列，保留本地系统信息与频道通知的到达次序。
     fn enqueue(&mut self, chat: Chat, name: Option<String>, rgba: Option<[u8; 4]>) {
+        // A5BB63..A5BB98 只记有发言者的悄悄话。发送端回显、错误和筛选都不改回复对象。
+        if matches!(chat.kind, 1 | 7) && name.is_some() {
+            self.input.last_sender.clone_from(&name);
+        }
         // 每条非空正文至少占一行；同帧大量到达时也限制待排版队列。
         if self.pending.len() == CAPACITY {
             self.pending.pop_front();
@@ -381,6 +408,11 @@ impl CNRDChatting {
         self.top = if self.dungeon { 85 } else { 53 + extra_height };
     }
 
+    /// A67DF0 的页签悬停从 33 开始，早于正文面板的 53。连同悬停区一起避开救人气泡。
+    pub(crate) fn place_below_revival(&mut self, bottom: i32) {
+        self.top = self.top.max(bottom + (53 - 33));
+    }
+
     /// 触屏聊天页签在血蓝槽、展开的状态图标下方，滚动条、正文和悬停范围同步移动。
     fn touch_offset(&self, scene: &Scene) -> i32 {
         if scene.touch_controls {
@@ -441,7 +473,7 @@ impl CNRDChatting {
         let Some(action) = event.name.strip_prefix("chat:") else {
             return Ok(false);
         };
-        if self.input.event(event, self.party_enabled) {
+        if self.input.event(event, self.party_enabled, self.guild_enabled) {
             return Ok(true);
         }
         if let EventKind::ValueChanged(value) = event.kind
@@ -665,7 +697,8 @@ impl CNRDChatting {
         let offset = self.scroll[usize::from(self.expanded)];
         // 生存战的战绩和复活数字只挤占当前可见行，不改动聊天历史、筛选或滚动位置。
         let width = scene.touch_pvp_revival.or(scene.touch_pvp_info)
-            .map_or(WIDTH, |[x, _]| (x - scene.screen_view().left - 21 - 5).min(WIDTH));
+            .map(|[x, _]| x).or_else(|| scene.touch_war.as_ref()?.scores.map(|r| r[0]))
+            .map_or(WIDTH, |x| (x - scene.screen_view().left - 21 - 5).clamp(1, WIDTH));
         let mut row = 0;
         let limit = if self.expanded { 19 } else { 8 };
         for line in self.pages[self.selected]
@@ -710,7 +743,7 @@ impl CNRDChatting {
             color[3]=alpha;
             layout::text(scene,assets,font,"chat:announcement:text",text,[71,361,width,0],color)?;
         }
-        self.input.build(scene, assets, font, self.party_enabled)
+        self.input.build(scene, assets, font, self.party_enabled, self.guild_enabled)
     }
 
     /// 选图窗口只在前景重绘本次拒绝的正文，不把之前的城镇聊天和输入控件盖到地图上。

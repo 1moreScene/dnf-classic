@@ -65,9 +65,23 @@ impl CNRDMailWindow {
         self.editing_body = false;
     }
 
+    /// 9FF57F、9FB2C1 以收件人文字判定公会群发，手输和下拉选择共用附件限制。
+    fn set_recipient(&mut self, name: String, assets: &Assets) -> Result<()> {
+        if name == assets.strings.getStr(6586)? {
+            self.clear_attachment();
+            self.draft.gold = 0;
+            self.gold.clear();
+        }
+        self.draft.to = name;
+        Ok(())
+    }
+
     /// BB52C0 与 9FBCF1 都从同一缓冲区取当前正文。首次编辑前用 23016。
-    fn outgoing(&self, assets: &Assets) -> Result<Draft> {
+    fn outgoing(&self, assets: &Assets, guild_id: u32) -> Result<Draft> {
         let mut d = self.draft.clone();
+        if d.to == assets.strings.getStr(6586)? {
+            d.guild_id = guild_id;
+        }
         if !self.editing_body && d.text.is_empty() {
             d.text = assets.strings.getStr(23016)?.to_owned();
         }
@@ -256,10 +270,20 @@ fn contents(
     Ok(())
 }
 impl GameUi {
+    /// 9FEA36 选中条目和 9FF862 提交时必须分别检查本人的公会和职级。
+    fn can_mail_guild(&self) -> bool {
+        self.data.guild_id != 0 && self.guild_manager()
+    }
+
+    /// 434330 与 436ED9 共用 423170 更新未加载邮件数，拍卖结果有独立的聊天提示。
+    pub(super) fn update_mail_count(&mut self, count: i16) {
+        self.mail.unloaded = count.max(0) as u16;
+    }
+
     /// 4342E7 读取未加载的邮件数，正数另向聊天栏提交 2065。
     pub(crate) fn mail_notification(&mut self, assets: &Assets, body: &[u8]) -> Result<()> {
         let count = i16::from_le_bytes(body.try_into()?);
-        self.mail.unloaded = count.max(0) as u16;
+        self.update_mail_count(count);
         if count > 0 {
             self.chatting.system_notice_color(
                 31,
@@ -417,6 +441,9 @@ impl GameUi {
                 && destination.space == super::emblem::TEMP_SPACE
                 && a.id != 0
             {
+                if self.mail.draft.to == assets.strings.getStr(6586)? {
+                    return Ok((true, None));
+                }
                 let cat = assets.equipped_catalog()?;
                 if let Some(i) = self
                     .data
@@ -455,8 +482,8 @@ impl GameUi {
                 }
                 EventKind::TextChanged(t) => {
                     match name {
-                        "mail:to" => self.mail.draft.to = t.clone(),
-                        "mail:gold" => {
+                        "mail:to" => self.mail.set_recipient(t.clone(), assets)?,
+                        "mail:gold" if self.mail.draft.to != assets.strings.getStr(6586)? => {
                             self.mail.gold = t.clone();
                             self.mail.draft.gold = if t.is_empty() {
                                 0
@@ -472,11 +499,8 @@ impl GameUi {
                 EventKind::Selection(index) if name == "mail:to" => {
                     // 9FEA36 首行为全体公会成员，仅会长和副会长可选。
                     if *index == 0 {
-                        if self.data.guild.as_ref().is_some_and(|g| {
-                            g.master || matches!(self.data.guild_grade, Some(1 | 2))
-                        }) {
-                            self.mail.clear_attachment();
-                            self.mail.draft.to = assets.strings.getStr(6586)?.to_owned();
+                        if self.can_mail_guild() {
+                            self.mail.set_recipient(assets.strings.getStr(6586)?.to_owned(), assets)?;
                         } else {
                             let id = scene.find(name)?;
                             if let Some(editor) = &mut scene.states[id.index()].editor {
@@ -486,7 +510,7 @@ impl GameUi {
                         }
                     } else if let Some(recipient) = self.mail.recipients.get((*index - 1) as usize)
                     {
-                        self.mail.draft.to.clone_from(recipient);
+                        self.mail.set_recipient(recipient.clone(), assets)?;
                     }
                     continue;
                 }
@@ -524,7 +548,7 @@ impl GameUi {
                 }
                 "mail:send" | "mail:reply" => {
                     if name == "mail:reply" {
-                        self.mail.draft.to = self.mail.rows[&self.mail.selected].sender.clone();
+                        self.mail.set_recipient(self.mail.rows[&self.mail.selected].sender.clone(), assets)?;
                         self.close_letter()?;
                     }
                     self.mail.tab = 1;
@@ -532,27 +556,27 @@ impl GameUi {
                 }
                 "mail:more" => self.mail.line += 1,
                 "mail:back" => self.mail.line = self.mail.line.saturating_sub(1),
-                "mail:submit" => {
-                    let d = self.mail.outgoing(assets)?;
-                    // 避免把公会选项当作同名的单个角色寄出。
-                    if d.to == assets.strings.getStr(6586)? {
-                        continue;
+                "mail:submit" | "mail:accept" => {
+                    if name == "mail:accept" {
+                        self.close_letter()?;
                     }
-                    if d.to.is_empty() {
+                    let d = self.mail.outgoing(assets, self.data.guild_id)?;
+                    if d.to == assets.strings.getStr(6586)? && !self.can_mail_guild() {
+                        *modal = Some(notice(6585)?)
+                    } else if d.to.is_empty() {
                         *modal = Some(notice(2053)?)
                     } else if d.text.contains('%') {
                         *modal = Some(notice(2082)?)
                     } else if !d.valid() {
                         *modal = Some(notice(2054)?)
-                    } else if d.gold + d.fee() > self.data.inventory.currency(0).unwrap_or(0) {
+                    } else if d.gold + d.fee(assets.guild_rules()?.mail) > self.data.inventory.currency(0).unwrap_or(0) {
                         *modal = Some(notice(2060)?)
+                    } else if d.guild_id != 0 || name == "mail:accept" {
+                        // 9FF7E8..9FF985 公会纯文字信不进入附件确认框。
+                        request = Some(Request::Send(d));
                     } else {
                         self.manager.open(CONFIRM, [206, 170])?;
                     }
-                }
-                "mail:accept" => {
-                    self.close_letter()?;
-                    request = Some(Request::Send(self.mail.outgoing(assets)?));
                 }
                 "mail:extract" | "mail:attachment" if active == INBOX => {
                     self.mail.clear_attachment()
@@ -660,9 +684,12 @@ impl GameUi {
                     }
                 }
                 Request::Send(sent) => {
-                    self.mail.recipients.retain(|n| *n != sent.to);
-                    self.mail.recipients.insert(0, sent.to);
-                    self.mail.recipients.truncate(10);
+                    // 9FE7E5..9FE819 跳过 6586，历史联系人只记录单独写信的角色。
+                    if sent.guild_id == 0 {
+                        self.mail.recipients.retain(|n| *n != sent.to);
+                        self.mail.recipients.insert(0, sent.to);
+                        self.mail.recipients.truncate(10);
+                    }
                     self.mail.reset_draft();
                     message = Some(2063);
                 }
@@ -767,7 +794,7 @@ impl GameUi {
                 for (n, (id, val)) in [
                     (5487, b.draft.to.clone()),
                     (5488, b.draft.gold.to_string()),
-                    (5490, b.draft.fee().to_string()),
+                    (5490, b.draft.fee(assets.guild_rules()?.mail).to_string()),
                 ]
                 .into_iter()
                 .enumerate()
@@ -881,7 +908,11 @@ impl GameUi {
                 255,
             )?;
             let body = scene.find("mail:text")?;
-            let outgoing = b.outgoing(assets)?;
+            let outgoing = b.outgoing(assets, self.data.guild_id)?;
+            let guild = d.to == assets.strings.getStr(6586)?;
+            // 9FC3B2、9FCFB4 根据当前文字选邮费，职级和公会编号另在实际提交时验证。
+            let guild_fee = assets.guild_rules()?.mail;
+            let fee = if guild { guild_fee } else { outgoing.fee(guild_fee) };
             let edit = scene.states[body.index()]
                 .editor
                 .as_mut()
@@ -909,13 +940,15 @@ impl GameUi {
                 [x + 60, y + 197, 120],
                 20,
             )?;
+            let gold = scene.find("mail:gold")?;
+            SetEnableControl(scene, gold, !guild)?;
             let left = self
                 .data
                 .inventory
                 .currency(0)
                 .unwrap_or(0)
                 .checked_sub(d.gold)
-                .and_then(|gold| gold.checked_sub(d.fee()));
+                .and_then(|gold| gold.checked_sub(fee));
             if let Some(left) = left {
                 layout::text(
                     scene,
@@ -943,7 +976,7 @@ impl GameUi {
                 assets,
                 font,
                 "mail:fee",
-                &currency_number(d.fee()),
+                &currency_number(fee),
                 [x + 162, y + 216, 65, 15],
                 LABEL,
             )?;
@@ -962,6 +995,7 @@ impl GameUi {
                 .item(d.space, d.slot)
                 .filter(|i| d.item != 0 && i.id == d.item)
                 .cloned();
+            SetEnableControl(scene, slot, !guild)?;
             if let Some(i) = &mut item {
                 item_icon(scene, assets, "mail:item", i.id, [x + 195, y + 196])?;
                 if assets.equipped_catalog()?.1.stackables.contains_key(&i.id) {
@@ -1001,7 +1035,6 @@ impl GameUi {
                 scene,
                 submit,
                 !(left.is_none()
-                    || d.to == assets.strings.getStr(6586)?
                     || !outgoing.valid()
                     || (d.item != 0 && item.is_none())))?;
             layout::numbered_button(

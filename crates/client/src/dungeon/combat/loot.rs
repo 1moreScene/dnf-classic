@@ -132,6 +132,17 @@ impl RoomCombat {
         };
         Ok(actor.pickup_target)
     }
+    /// 884D30 只能锁定已经落地且本角色有拾取资格的目标，地面身份由服务端给定。
+    pub(in crate::dungeon) fn creature_drops(&self, owner:u16)->impl Iterator<Item=(u16,[i32;3])> + '_ {
+        self.ground.values().filter(move |d| d.motion.is_none() && (d.item.owner==u16::MAX || d.item.owner==owner))
+            .map(|d|(d.item.uid,d.position))
+    }
+
+    /// 确认、撤下或另一席拾取会使原地面编号失效，已发请求不再重复发送。
+    pub(in crate::dungeon) fn creature_drop(&self,uid:u16)->Option<[i32;3]> {
+        self.ground.get(&uid).filter(|d|d.motion.is_none()).map(|d|d.position)
+    }
+
     /// 4E92B6 只从本地角色实际进入状态 13 时提交请求，选择窗口不提前领取物品。
     pub(in crate::dungeon) fn begin_pickup(
         &mut self,
@@ -264,7 +275,7 @@ impl DungeonScene {
         ui: &mut crate::game_ui::GameUi,
     ) -> Result<()> {
         // 四人副本的分配通知不适用于决斗场，不能用八席的编号索引队伍。
-        if self.pvp.is_some() || self.combat.loot.notices.is_empty() {
+        if self.pvp.is_some() || self.war.is_some() || self.combat.loot.notices.is_empty() {
             return Ok(());
         }
         let mut names = [None; 4];
@@ -412,3 +423,32 @@ impl DungeonScene {
 
 #[cfg(test)]
 include!("loot_test.rs");
+
+impl DungeonScene {
+    /// 42DB73 战场物品不掷点。非拾取人只移除地面对象，金额和槽号必须对应本人的物品类别。
+    pub(crate) fn war_pickup(
+        &mut self, assets: &mut Assets, local: u16, uid: u16, actor: u16,
+        gain: Option<dnf_protocol::warroom::Gain>,
+    ) -> Result<()> {
+        use dnf_protocol::warroom::Gain;
+        let c = &mut self.combat;
+        let Some(drop) = c.ground.get(&uid) else { return Ok(()) };
+        match (actor == local, drop.item.is_gold(), gain) {
+            (false, _, None) => {}
+            (true, true, Some(Gain::Gold(value))) => {
+                let seat = self.local_seat.context("missing war seat")?;
+                c.loot.pickups.push(feedback::Pickup::gold(assets, seat, value)?);
+                c.loot.sounds.push("ITEM_PICK");
+            }
+            (true, false, Some(Gain::Slot(_))) => {
+                c.loot.pickups.push(feedback::Pickup::item(assets, actor, drop.item.index, false)?);
+                c.loot.sounds.push("GET_ITEM");
+            }
+            _ => anyhow::bail!("unexpected war item receipt"),
+        }
+        if c.loot.selected == Some(uid) { c.loot.selected = None; }
+        if c.loot.choice.as_ref().is_some_and(|v| v.uid == uid) { c.loot.choice = None; }
+        c.ground.remove(&uid);
+        Ok(())
+    }
+}

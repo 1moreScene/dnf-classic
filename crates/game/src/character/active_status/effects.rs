@@ -76,6 +76,7 @@ pub(super) struct Visuals {
     particle_parent: Option<ParticleParent>,
     poison_floor: Option<Box<PoisonFloor>>,
     freeze_rate: Option<[f32; 2]>,
+    burn_rate: Option<[f32; 2]>,
     pending: Vec<(Option<ActiveStatus>, i32, &'static str)>,
     pending_hits: Vec<(i32, i32, f32)>,
     hits_only: bool,
@@ -179,6 +180,16 @@ impl ActiveStatuses {
         }));
     }
 
+    /// 52A3AB..52A487 使用待机首帧。两轴分别乘 1.5、帧倍率和单精度倒数，写回后上限为 1。
+    pub fn set_burn_frame(&mut self, size: [u16; 2], scale: [f32; 2]) {
+        // D1BBAC、D15FF4、D2D02C。x87 连乘使用扩展精度，不能先在 f32 下对中间结果舍入。
+        let factors = [1.0_f32 / 100., 1.0_f32 / 141.];
+        self.visuals.burn_rate = Some(std::array::from_fn(|i| {
+            let rate = 1.5 * f64::from(size[i]) * f64::from(scale[i]) * f64::from(factors[i]);
+            (rate as f32).min(1.)
+        }));
+    }
+
     /// 4C1A56..4C1B25 在受击时取 +F0 高度，挂到当前受体。无异常槽，也不生成 0E。
     pub(crate) fn attach_weakness(&mut self, now: i32, height: i32, speed: f32) {
         self.visuals.pending_hits.push((now, height, speed));
@@ -231,6 +242,10 @@ impl ActiveStatuses {
             owner == Some(Freeze)
                 || name == "freezeparticle.ptl" && self.visuals.freeze_rate.is_none()
         })
+    }
+    /// 52A399 仅在新挂灼伤时取待机图。叠层和每次传播都沿用已创建实例。
+    pub fn needs_burn_frame(&self) -> bool {
+        self.visuals.pending.iter().any(|&(owner, _, _)| owner == Some(Burn))
     }
     /// ANI 只更新各自时钟，绘制时再查询受体的当前高度、方向和离地坐标。
     pub fn advance_visuals(
@@ -309,6 +324,8 @@ impl ActiveStatuses {
                 // 523E60 为三个冰层写入相同的比例，529175 将它保留给脱离角色的碎冰。
                 if owner == Some(Freeze) || name == "freezedie" {
                     animation.image_rate = v.freeze_rate;
+                } else if owner == Some(Burn) && let Some(rate) = v.burn_rate {
+                    animation.setImageRate(rate);
                 }
                 let height_rate = match owner {
                     Some(Bleeding) => Some(0.8),

@@ -5,12 +5,13 @@ impl DungeonEntry {
     /// 离线探针只装入指定的特殊副本声明，不改选图资格、材料或在线角色。
     pub fn probe_special(pvf: &Archive, level: u8, selection: SelectDungeon) -> Result<Self> {
         let script = DungeonScript::load(pvf, selection.dungeon_index.into())?;
-        if script.normal_entry() {
+        if script.normal_entry() || script.power_entry() {
             return Self::from_selection(pvf, level, selection);
         }
         Ok(Self {
             tower: tower::DeathTower::load(&script)?,
             dungeon: Some((selection, script)),
+            selected_difficulty: None,
             destroy_remaining: Vec::new(),
             phase: EntryPhase::Selecting,
             layout: None,
@@ -35,6 +36,7 @@ impl DungeonEntry {
         ensure!(!choices.is_empty(), "missing initial MAP");
         self.destroy_remaining = Self::destruction_targets(maze)?;
         self.layout = Some(DungeonLayout {
+            dummy: None,
             info,
             starts: vec![(pos, choices.clone())],
             rooms: vec![layout::RoomChoice {

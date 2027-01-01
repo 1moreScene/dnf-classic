@@ -456,6 +456,7 @@ fn jab_party_notifications() -> Result<()> {
     use dnf_protocol::peer::{CHANGE_SKILL_EFFECT, ObjectMessage};
     let a = archive()?;
     let map = crate::world::CNRDMap {
+        original_gate_cells: Default::default(),
         tiles: vec![],
         extended_tiles: vec![],
         virtual_movable_area: vec![],

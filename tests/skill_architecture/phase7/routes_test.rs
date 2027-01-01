@@ -35,6 +35,7 @@ fn movement_claims() -> Result<()> {
         assert_eq!(q.receive_moving_skill(&shot, seat ^ 1, 301)?, Some(false));
         assert_eq!(q.objects.instances.len(), before);
         let map = crate::world::CNRDMap {
+            original_gate_cells: Default::default(),
             tiles: vec![vec![[0; 14]; 45]; 60],
             extended_tiles: vec![],
             virtual_movable_area: vec![],

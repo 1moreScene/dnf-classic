@@ -64,9 +64,9 @@ fn antberr_gent_outer_bentinck() -> Result<()> {
         let mut scene = crate::particle_scene::ParticleScene::default();
         let mut height = 0;
         let mut has_fire = [false; 2];
-        let mut trail = false;
         for now in (2000..=8400).step_by(20) {
             p.runtime.resources.now_ms = now;
+            // 只回放本次选中的连招。冻结思考也会阻止 DestinationSelect.ai 选路，移动另测。
             b.monsters[0].next_think = 20000;
             b.update(&mut p, &room.collision, now, &[])?;
             b.resolve_monster_summons(pvf, &room.collision, &mut p, &mut scene, now)?;
@@ -91,9 +91,6 @@ fn antberr_gent_outer_bentinck() -> Result<()> {
                 now,
             )?;
             for o in &m.objects.instances {
-                trail |= m.state == State::Moving
-                    && o.definition.index == 50756
-                    && o.position() == m.position();
                 let e = seen.entry(o.local_identity()).or_insert((
                     o.definition.index,
                     now,
@@ -120,7 +117,6 @@ fn antberr_gent_outer_bentinck() -> Result<()> {
         match slot {
             0 => {
                 assert_eq!((count(8201), count(8206)), (1, 1));
-                assert!(trail, "移动第 4 帧未掉落油迹");
             }
             1 | 4 | 5 => {
                 let n = if slot == 1 { 6 } else { 7 - slot };
@@ -141,6 +137,50 @@ fn antberr_gent_outer_bentinck() -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// 7AC930 先算旧落点再选路。让目标在视野内、攻击范围外，按 MOB 各自的间隔思考和计算落点。
+#[test]
+fn antberr_gent_outer_bentinck_move() -> Result<()> {
+    let (pvf, room, mut b, _) = outer(10065, 2, 61)?;
+    b.install_control(11, None, 0);
+    let [x, y, _] = b.monsters[0].position();
+    let mut p = actor(pvf, 11, [x + 450, y, 0])?;
+    p.runtime.hit_enabled = false;
+    let mut scene = crate::particle_scene::ParticleScene::default();
+    let mut trail = None;
+    for now in (0..2000).step_by(20) {
+        // Move.act 在本帧步行推进前取 [ME] 坐标，帧末怪物已向前走了一步。
+        let origin = b.monsters[0].position();
+        p.runtime.resources.now_ms = now;
+        b.update(&mut p, &room.collision, now, &[])?;
+        b.resolve_monster_summons(pvf, &room.collision, &mut p, &mut scene, now)?;
+        let m = &b.monsters[0];
+        let mut oils = m
+            .objects
+            .instances
+            .iter()
+            .filter(|o| o.definition.index == 50756);
+        let oil = oils.next();
+        assert!(oils.next().is_none(), "同一移动周期重复掉落油迹 t={now}");
+        if m.state == State::Moving && m.animation.frame == Some(4) && trail.is_none() {
+            assert_eq!(m.destination_mode, Some(11));
+            assert_ne!(origin[0], x);
+            trail = Some(origin);
+        }
+        assert_eq!(
+            oil.map(|o| (o.position(), o.level, o.team)),
+            trail.map(|pos| (pos, 50, Some(100))),
+            "t={now} frame={:?}",
+            m.animation.frame
+        );
+        let done = trail.is_some() && m.animation.frame == Some(5);
+        b.finish_solo_frame()?;
+        if done {
+            return Ok(());
+        }
+    }
+    anyhow::bail!("移动第 4 帧及其后续帧未执行")
 }
 
 /// 本汀克的大油迹和小油迹分别校验直接投放者、真实受击框、火属性、首个爆炸和数量。
@@ -249,6 +289,10 @@ fn antberr_gent_outer_reload() -> Result<()> {
         for shot in 0..n + 2 {
             let start = 2000 + shot * 12000;
             let m = &mut b.monsters[0];
+            // 只回放每次开枪后的三秒。补上跳过时段末帧的 50D820 冷却更新，再进入周期思考。
+            if shot > 0 {
+                m.advance_script_cooltimes(start - 20);
+            }
             m.switch(State::Waiting, start)?;
             m.position = [x as f32, y as f32, 0.];
             m.next_think = 0;
@@ -383,11 +427,12 @@ fn antberr_gent_outer_melee() -> Result<()> {
                 b.monsters[0].next_think = 9000;
                 b.update(&mut p, &room.collision, now, &[])?;
                 let m = &mut b.monsters[0];
+                // 本体接触同时驱动 ACT 与 AI，单独投递 AI 事件不能派发攻击成功行为。
                 if !sent && m.state == State::Attack(2) {
-                    m.hit_event(pos, 0, ai::Event::Attack(false), now, || 0, |_| false)?;
+                    m.actor_event(&p, ai::Event::Attack(false), now)?;
                     sent = true;
                 } else if !sent2 && m.state == State::Attack(1) {
-                    m.hit_event(pos, 0, ai::Event::Attack(false), now, || 0, |_| false)?;
+                    m.actor_event(&p, ai::Event::Attack(false), now)?;
                     sent2 = true;
                 }
                 attached |= m.attached.iter().any(|(a, _)| {
@@ -470,7 +515,7 @@ fn antberr_gent_outer_oil_messages() -> Result<()> {
                 assert_eq!(o.attached.iter().filter(|a| a.ground).count(), 2);
             }
         }
-        host.attack_explosive_oils(&mut local, 1, true)?;
+        host.attack_explosive_oils(&mut local, &[], true)?;
         if id == 40009 {
             assert!(host.hits.is_empty());
         }
@@ -509,6 +554,8 @@ fn antberr_gent_outer_oil_expiry() -> Result<()> {
                 atk.elemental_properties.insert(0);
                 let response = o.native_defense_response(&atk);
                 assert_eq!((response.kind, response.damage_percent), (0, 0));
+                assert_eq!(o.definition.map_layer, dnf_pvf::town::Layer::Normal);
+                assert!(matches!(o.object_layers(), [layer] if layer.ground));
                 o.attached[0].clock.clip.duration_ms()
             };
             world.advance(duration - 1, pos, true)?;

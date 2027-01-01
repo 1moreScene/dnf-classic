@@ -48,12 +48,14 @@ pub(super) struct Instance {
     since: i32,
     laser: Option<[u16; 2]>,
     grab_ready: i32,
+    grab_protection: Option<i32>,
     ticking: bool,
     /// 7C95B0 的 17 与 7C9777 的 40002 共用对象号和地面坐标。04 的位置可落后一帧。
     pub(super) explosion: Option<(u16, [i32; 2])>,
     pub(super) received_explosion: bool,
     lightning: Option<(i32, usize, bool)>,
     pub(super) feedback: bool,
+    alarm_spoken: bool,
     pub(super) received_thunder: u8,
     pub(super) received_laser: bool,
     pub(super) alarm: Option<([i32; 3], i32)>,
@@ -332,6 +334,8 @@ impl Monster {
             && !self.vilmark.as_ref().unwrap().armed
         {
             self.control.target = Some(crate::action::Key::Character(source));
+            // 848C4F、848C96…848CA3 上校直接发言，普通伊凡另过一次 50%。
+            self.request_speech_with_chance(24, Some(4), (!captain).then_some(50));
             self.arm_ivan(1000, now)?;
         }
         Ok(())
@@ -492,6 +496,12 @@ impl Monster {
                 self.vilmark.as_mut().unwrap().fired = false;
             }
             17 => {
+                // 843C90 的旧状态 9 跳 843A1D。退出被抓时用 D14 设置保护计时。
+                if previous == State::Held && self.state != State::Held {
+                    self.request_speech(24, Some(0), false); // 843A2B
+                    self.vilmark.as_mut().unwrap().grab_protection =
+                        Some(now.wrapping_add(self.data.vilmark.as_ref().unwrap().ints[14]));
+                }
                 let v = self.vilmark.as_mut().unwrap();
                 if slot == Some(1) && v.stage < 4 {
                     v.stage += 1;
@@ -720,6 +730,11 @@ impl Monster {
         let has_robot = party.before.iter().chain(party.after).any(|m| {
             m.info.monster_index == 60011 && !m.acknowledged && m.hp > 0 && m.team() == self.team()
         });
+        // 8447B5…8447EF 被抓期间暂停检查。结束后只能消费一次。
+        if self.state != State::Held && self.vilmark.as_ref().unwrap().grab_protection.is_some_and(|end| now.wrapping_sub(end) >= 0) {
+            self.vilmark.as_mut().unwrap().grab_protection = None;
+            self.request_speech(24, Some(1), false);
+        }
         let stage = self.vilmark.as_ref().unwrap().stage;
         let max = self.max_hp();
         let v = self.vilmark.as_mut().unwrap();
@@ -973,6 +988,11 @@ impl Monster {
             return Ok(());
         }
         let left = p.ints[0] - now.wrapping_sub(self.created);
+        // 7C9967…7C9990 倒计时正值先排除最后六百毫秒的引爆分支。
+        if (601..3000).contains(&left) && !self.vilmark.as_ref().unwrap().alarm_spoken {
+            self.vilmark.as_mut().unwrap().alarm_spoken = true;
+            self.request_speech(24, Some(0), false);
+        }
         // 7C98D2 比较当前主体。移动、停步或受击换掉 Boom 后要补回主体和附层。
         if (1..=600).contains(&left) && self.attack_motion.extra != Some(1) {
             self.set_extra(1, now, &mut vec![])?;

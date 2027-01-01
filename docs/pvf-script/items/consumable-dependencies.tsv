@@ -16,7 +16,7 @@
 23	成员店礼品	[etc]	活动依赖	成员店和挑战者礼品	原购买渠道及对应的疲劳值权益	stackable/cash/memshop_premium2.stk	c264aa5f2d67820f11f0a4f11844ea1268926692a8073c4f358134b31afb47db
 24	크리쳐 먹이	[feed]	前置功能	宠物喂食	饱食度、宠物状态变化与背包扣料	stackable/cash/creature/creature_food.stk	2ba6cf42b518e8d2ecd0d287c5283893f1a0ad893150cb38d84136e893e5af73
 25	리네임 카드	[creature]	前置功能	宠物改名	已装备宠物名称校验、保存及显示同步	stackable/cash/creature/rename_card.stk	3d7fd899e86bdf486e8a324b679be39909a6e6096c75885b549a72451486dce5
-26	크리쳐 유지 권한서	[creature]	前置功能	宠物转永久	体验期限校验、实例转永久及到期回收	stackable/cash/creature/creature_mainauthor.stk	ca59180c9a40866e3c1a24483d9d969a2b496be7d217c51c4ea3b4f616fa0303
+26	크리쳐 유지 권한서	[creature]	投放来源待证	宠物转永久	已支持 105 试用标记转归属，试用实例发放与独立试用期限待证	stackable/cash/creature/creature_mainauthor.stk	ca59180c9a40866e3c1a24483d9d969a2b496be7d217c51c4ea3b4f616fa0303
 29	挑战者礼品	[etc]	活动依赖	成员店和挑战者礼品	原购买渠道及对应的疲劳值权益	stackable/cash/premium_challenger.stk	000cec64e10599d38fb2dbd06af238db490b91e0f6b06d142f6b704fe22324c5
 38	鬼剑士福包	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/luckybag_swordman.stk	9e68b1d79df6a4d40b88f84bf6d4a59f6e2742eec91d4805f7144c02b37d0aef
 39	格斗家福包	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/luckybag_fighter.stk	e8ed0db7e592f3e98199a089418da43ee633ac25a96c35f6b16f5bc6875337ca
@@ -45,7 +45,6 @@
 95	活动用，不使用	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/christmas_inboostermg.stk	b747c9b8af5b32926c526d11e44e135845f8c5d387282db067eeeea3ed6241f6
 98	活动用，不使用	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/christmas_inboosterpr.stk	398ee6bd9c981ed08d353ca7dbe49a57ec334090d2e85eef62add9c55f51b6c0
 114	活动用，不使用	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/booster_inpuppet.stk	457f749956a429ed2d4f0da9a9b6a016dff86889d25781af076b8f69b6109635
-137	拍卖行优惠券 (功能)	[etc]	前置功能	拍卖行优惠	上架额度及手续费权益和到期恢复	stackable/cash/ticket_premiumauction.stk	fd5ec855f56fdd72cd3c0c65923a1416aeaf73be29a48fb1ad8bfe94fecdd211
 153	挑战者礼包 2008 ：鬼剑士	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/package_challenger2008sm.stk	c822fc06ce3abd41f1969eb9871387063db3ebc54eb19bd46aace167b63eb43c
 154	挑战者礼包 2008 ：格斗家	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/package_challenger2008ft.stk	6680226b8e6b3a1a6620cfb83d127d14912e2623c9b80d078f584e2aafe5894a
 155	挑战者礼包 2008 ：神枪手	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/package_challenger2008gn.stk	d5f1c171f20bea3747c7b9171f0bb1545b47265882b333f3649910b7fea701b0
@@ -58,7 +57,6 @@
 162	无限制遗忘河水滴	[unlimited etc]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/cash/bell_letheunlimited2.stk	c9a0f262b5ff457fc7b6712251967019b187e8afb83b96743ebd5d35cc2a4b4e
 187	梦幻战士助威称号（血）	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/booster_dreamfighterblood.stk	5ceaf217db5e5564241c288536432471a1f00354586fe2a120bbc5f66ec00398
 188	梦幻战士助威称号（魂）	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/booster_dreamfightersoul.stk	d80b42089419c441478ca36d7d150eb7af663606781d74dc6e44d95d517e4312
-193	拍卖行优惠券	[etc]	前置功能	拍卖行优惠	上架额度及手续费权益和到期恢复	stackable/cash/ticket_premiumauction2.stk	0bbb3e1359c4e94688be29b56e9a5dc8748aeaa32f8b1e89f4c91045b96bce26
 718	新年祝福盒	[booster]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/cash/box_08sealed.stk	ba9bee97bee66417725c8e314fc03daaa93703a840e661c78c0c18fcd43b6eea
 719	09年DNF福袋	[booster random]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/cash/luckybag_09.stk	4adcd15186b1fbad0a72077fd6925738013febc1a74833ebb508462ee7fac437
 733	冒险家助威者（鬼剑士）	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/booster_adventurersm.stk	fa001b369bdb00dd098846c700d3ac01a0c1a979498a6390284c5b9c486b4b30
@@ -68,7 +66,6 @@
 737	冒险家助威者（圣职者）	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/booster_adventurerpr.stk	deca655a16421b04c43be437a36340e442986f8aa2ef05dc9385fcaa227d854f
 738	冒险家助威者（女枪手）	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/booster_adventureratgn.stk	08fa0f5394e0a3304d7e56decc31a14f75431cfaf056429d8e846834ec546c67
 745	公会名称变更许可证	[waste]	前置功能	公会改名	会长权限、名称唯一性、持久改名及在线成员与频道的名称刷新	stackable/cash/acknowlegment_guildnamechange.stk	20fec07483976c9a3efbe2581d7a653fed0bb92fc87fb66976be02000807e28e
-760	罗莉安精心准备的礼物	[booster]	前置功能	背包开包	账号权益 193 的有效实例或账号权益发放及回滚	stackable/cash/thoughtfulgift_lorian.stk	833288de664c649f8eaec12e4c0fb5d2c63b8b2c93f8b5bd315dd94b51ffa1b3
 792	宠物限定礼包	[booster]	前置功能	背包开包	宠物实例 63006 的有效实例或账号权益发放及回滚	stackable/cash/limit/limitpackage_creature1.stk	9999acab3603f4eae18ae888fa543185e5d2e3024c659af19c3a5e9f2f9aaa6b
 1093	召唤足球	[waste]	活动依赖	召唤足球	洛兰活动的足球对象、命中计数及排行榜服务	stackable/event/worldcup/summon_soccerball.stk	7cd5e4c96c96014847849dc1d28939c5281b503ccf49f0b0ce0047b65e8558f0
 1120	服务器喇叭 (GM)	[unlimited waste]	前置功能	GM 喇叭	原服 GM 授权及类型 15 广播，不能按普通账号的 13 或 14 放行	stackable/megaphone_heartbeatgm.stk	a69e13a646cc1515ba587717ac2ad99b20a3fb73ccf29d421ee597d584c8e8c6
@@ -234,10 +231,8 @@
 7513	牛皮钢笔	[etc]	活动依赖	新年信息	活动入口及消息发送	stackable/event/newyear/fountainpen_tauskin.stk	8e12f05f69d038239ffb52d720646df1ad5af99a2786fb65d7a7254a756b1285
 7519	罗莉安特制巧克力	[waste]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/event/valentine/choco_lorianspecial.stk	10bf93077f12df1bd3ba48adfea1acd4f8e7cf7748dea64612ea8f23563e7daa
 7521	收音机两周年盒	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/dnfradio/box_radio2ndaniiversary.stk	4374244a9909b57a9afebcb8c30a71876e949f80a9be43d31739a8460bd3341e
-7523	回头客礼盒	[booster]	前置功能	背包开包	宠物实例 63006 的有效实例或账号权益发放及回滚	stackable/event/comeback/box_returneepresent.stk	f73ac5372d6c79c68cfc7c43d363482e66d004e3ff6bec9d6ad8de95326b6c8e
 7526	指南盒	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/comeback/box_guide.stk	00fe65532b2e2dc76147f06ce59fb19c6ff512040e84fe3f4abd3be422425dc3
 7527	重要的指南盒	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/comeback/box_substantial.stk	e34452ac68bea21646f66d14da462162ab13777d7f0b1a15602f6942d89ab338
-7528	TCG随机魔盒	[booster random]	前置功能	背包开包	宠物实例 63006 的有效实例或账号权益发放及回滚	stackable/event/tcg/box_randomtcg.stk	00106a9ed2cd89ef1953aad32f986463feacb6600e755d91dea17efdd30719fd
 7529	新手启程礼包 ：鬼剑士	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_unlimitedstartsm.stk	73c911530a52fd55cdbd6d75f9c2346ebdbd1470de4fa9825905569849a7cee4
 7530	新手启程礼包 ：格斗家	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_unlimitedstartft.stk	0b8fe0d4caf5041bbc5d7c6fa966ae18c890817e300c983528fdf626dce3c6cc
 7531	新手启程礼包 ：魔法师	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_unlimitedstartmg.stk	9c6dd5cf384084e21a7881b92867472f58e73d9be271539ec14a828bffbba767

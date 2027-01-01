@@ -11,5 +11,5 @@ pub(super) fn contacts(
     now: i32,
     effects: &mut Vec<dnf_game::combat::hit_effect::HitEffect>,
 ) -> Result<Vec<HitPacket>> {
-    team_contacts([0,1],score,source,target,rules,last,stuck,direct,received,now,effects)
+    team_contacts([0,1],score,source,target,rules,last,stuck,direct,received,None,None,now,effects)
 }

@@ -140,6 +140,7 @@ fn apc_archive_playback() -> Result<()> {
     let list = "aicharacter/aicharacter.lst";
     let table = dnf_pvf::appearance::numbered_paths(&pvf.read(list)?)?;
     let map = CNRDMap {
+        original_gate_cells: Default::default(),
         tiles: vec![],
         extended_tiles: vec![],
         virtual_movable_area: vec![],
@@ -348,6 +349,7 @@ fn apc_followup_keys() -> Result<()> {
     let list = "aicharacter/aicharacter.lst";
     let paths = dnf_pvf::appearance::numbered_paths(&pvf.read(list)?)?;
     let map = CNRDMap {
+        original_gate_cells: Default::default(),
         tiles: vec![],
         extended_tiles: vec![],
         virtual_movable_area: vec![],

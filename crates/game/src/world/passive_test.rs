@@ -35,6 +35,7 @@ fn object_pass_list_identity() {
 fn active_passage() -> Result<()> {
     let pvf = crate::test_archive()?;
     let map = CNRDMap {
+        original_gate_cells: Default::default(),
         tiles: vec![vec![[0; 14]; 10]],
         extended_tiles: vec![],
         virtual_movable_area: vec![],

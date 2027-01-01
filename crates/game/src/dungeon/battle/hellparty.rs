@@ -75,6 +75,14 @@ fn apc_packet(source: &PassiveObject, a: &Apc, position: [i16; 3]) -> MapApcPack
 }
 
 impl Battle {
+    /// CombatHandler 只检查带波次前缀的地图行。尚未生成的下一波也必须清空，普通召唤不影响深渊限制。
+    pub fn hell_cleared(&self) -> bool {
+        self.hell_waves.started
+            && self.hell_waves.waiting.is_empty()
+            && self.monsters.iter().all(|m| m.info.prefix == 0 || m.acknowledged)
+            && self.apcs.iter().all(|a| a.info.prefix == 0 || a.acknowledged)
+    }
+
     /// 6C4810 分别遍历 +91C 与 +92C。抽点只发生在控制端，本地与接收方共用安装入口。
     pub(super) fn release_hell_wave(
         &mut self,

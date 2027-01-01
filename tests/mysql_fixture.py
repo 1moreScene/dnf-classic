@@ -22,7 +22,7 @@ def isolated(server=chars.SERVER, *, console=False):
     t.temp = tempfile.TemporaryDirectory(dir=ADMIN.parent)
     t.root = Path(t.temp.name)
     try:
-        t.config, t.database = mysql_database.setup(t, tutorial_completed=True)
+        t.config, t.database = mysql_database.setup(t, tutorial_completed=True, daily_items_claimed=True)
         t.process = subprocess.Popen([str(server), "--listen", "127.0.0.1:0",
                                       "--database", str(t.config), *(["--console"] if console else [])],
                                      cwd=chars.ROOT, stdin=subprocess.PIPE if console else None,

@@ -1,7 +1,7 @@
 //! 62D060、61E3A0、6D31D0 的地图派生对象。附件、创建和状态仍使用公共实例及原网络消息。
 use crate::global::animation::{IsEnd, ProcAnimation, Rewind};
 use crate::global::attack::SetCurrentAttackPower;
-use crate::global::object::{GetXPos, GetZPos};
+use crate::global::object::GetXPos;
 use super::*;
 
 /// 610710 的明确派生分派，不以 OBJ 文件名或 HP 标签推断动态资格。
@@ -12,7 +12,6 @@ pub fn native_map_object(index: u32) -> bool {
 pub(super) struct Definition {
     motions: Vec<AttachedClip>,
     marker: Option<EffectClip>,
-    falling: Option<Arc<ParticleDocument>>,
     fume: Option<Arc<crate::particle_scene::GraphicSource>>,
 }
 
@@ -42,7 +41,7 @@ impl Definition {
         if !native_map_object(index) {
             return Ok(None);
         }
-        let mut motions = doc
+        let motions = doc
             .motions
             .iter()
             .map(|name| AttachedClip::load(pvf, owner, name, 0, 0))
@@ -51,21 +50,6 @@ impl Definition {
             Some(EffectClip::load(
                 pvf,
                 "monster/skeleton/animation_stoneskeleton/effect_damagerfloor.ani",
-            )?)
-        } else {
-            None
-        };
-        let falling = if index == 344 {
-            motions.push(AttachedClip::load(
-                pvf,
-                owner,
-                "Animation/FallingStoneGlow.ani",
-                0,
-                100,
-            )?);
-            Some(load_motion(
-                pvf,
-                &relative(owner, "Particle/FallingStone.ptl")?,
             )?)
         } else {
             None
@@ -82,7 +66,6 @@ impl Definition {
         Ok(Some(Box::new(Self {
             motions,
             marker,
-            falling,
             fume,
         })))
     }
@@ -192,11 +175,6 @@ impl PassiveObject {
             }
             1032 if !self.definition.map_fallback => self.team = Some(100),
             1063 => self.team = Some(200),
-            344 => {
-                self.particle = def.falling.clone();
-                self.attached.push(def.motions[0].start(now, 0.)?);
-                self.bounded = false;
-            }
             _ => {}
         }
         Ok(())
@@ -253,23 +231,6 @@ impl PassiveObject {
                 self.stage.native.since = now;
                 self.history.reset_for_attack();
             }
-        }
-        if self.definition.index == 344 {
-            // 6CE3F0 在下降到 31 之前创建火花；不等 Z=0 的 PTL 消失分支。
-            if !self.remote && GetZPos(self) < 31 && !self.stage.native.opened {
-                self.stage.native.opened = true;
-                let [x, y, _] = self.position();
-                self.map_child(30389, 0, [x, y, 0], String::new(), self.motion.right.into());
-                self.class_sound("BRICK_BREAK");
-                self.outputs.push((
-                    self.id,
-                    self.position(),
-                    self.motion.right,
-                    Command::Shake([4, 500]),
-                ));
-                self.destroy()?;
-            }
-            return Ok(());
         }
         if !matches!(self.definition.index, 866 | 881..=883) {
             return Ok(());
@@ -480,40 +441,6 @@ impl PassiveObject {
         Ok(true)
     }
 
-    /// 6CE441 的火花跟随原落石坐标；副本只接受实际在场且尚未交付子物件的落石。
-    pub(super) fn expect_falling_child(
-        &mut self,
-        p: &dnf_protocol::peer::StationaryObjectPacket<0>,
-    ) -> bool {
-        if self.definition.index != 344
-            || !self.remote
-            || p.owner != self.peer_id
-            || p.index != 30389
-            || p.parameter != 0
-            || !p.direction.horizontal()
-            || p.position[2] != 0
-            || [i32::from(p.position[0]), i32::from(p.position[1])] != self.position()[..2]
-            || self.stage.native.opened
-        {
-            return false;
-        }
-        self.stage.native.opened = true;
-        self.class_sound("BRICK_BREAK");
-        self.outputs.push((
-            self.id,
-            self.position(),
-            self.motion.right,
-            Command::Shake([4, 500]),
-        ));
-        self.map_child(
-            30389,
-            0,
-            p.position.map(i32::from),
-            String::new(),
-            p.direction,
-        );
-        true
-    }
 }
 
 impl ObjectWorld {

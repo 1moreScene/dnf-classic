@@ -1,4 +1,5 @@
 //! 仅上传变化块用到的指令和新增源纹理。每个块内部严格保持提交顺序。
+use super::super::sampling::Sample;
 use super::{
     Sprite,
     retained::{Command, Frame, Operation, TILE},
@@ -12,12 +13,17 @@ use std::{
 // 与合成着色器的 Command 一一对应，每项为一个 16 字节向量。
 type Encoded = [[u32; 4]; 6];
 
-/// 逆变换由比例、锚点偏移和展开长度决定。非展开轴的取样值与源图尺寸无关。
+// style.w 的低八位为 ALPHAREF，8、9 位为展开轴，10 位记录 BCBBE0 的缩放顺序。
+const SCREEN_SCALE: u32 = 1 << 10;
+
+/// 普通缩放需将邻域限制在本帧，沿另一轴展开时也不能沿用普通缩放的权重。
 #[derive(Eq, PartialEq, Hash)]
 struct Axis {
     scale: u32,
     offset: i32,
-    expanded_size: Option<u32>,
+    size: u32,
+    expanded: bool,
+    filtered: bool,
 }
 
 struct Samples {
@@ -60,7 +66,7 @@ fn edges([x, y, w, h]: [i32; 4]) -> [u32; 4] {
 /// f32 先抹掉接近纹素边界的小量。每条旋转指令只需八个字，不上传展开后的全图。
 fn rotated_samples(c: &mut Encoded, indices: &mut Vec<u32>, sin: f64, cos: f64) -> bool {
     // BBC68F 的双向展开另有非线性投影，保留原分支。
-    if (c[4][3] >> 8) & 255 != 0 {
+    if (c[4][3] >> 8) & 3 != 0 {
         return false;
     }
     let margin = i64::from(c[4][3] >> 16);
@@ -77,7 +83,13 @@ fn rotated_samples(c: &mut Encoded, indices: &mut Vec<u32>, sin: f64, cos: f64) 
     let [x, y] = [0, 1].map(|axis| 2. * f64::from(f32::from_bits(c[3][axis])));
     let mut hi = [0i64; 4];
     let mut packed = [0u32; 4];
-    for (i, value) in [cos / x, sin / x, -sin / y, cos / y].into_iter().enumerate() {
+    // 屏幕轴缩放在逆旋转之前撤销，按列除以倍率。ANI 沿局部轴缩放，按行除以倍率。
+    let inverse = if c[4][3] & SCREEN_SCALE != 0 {
+        [cos / x, sin / y, -sin / x, cos / y]
+    } else {
+        [cos / x, sin / x, -sin / y, cos / y]
+    };
+    for (i, value) in inverse.into_iter().enumerate() {
         if !value.is_finite() || value.abs() * (1 << 14) as f64 >= f64::from(i32::MAX) {
             return false;
         }
@@ -129,7 +141,7 @@ impl Batch {
                 }
                 continue;
             }
-            let flip = (c[4][3] >> 8) & 255;
+            let flip = (c[4][3] >> 8) & 3;
             // 描边采样会越过当前输出范围。与 WGSL 的查表起点保持相同的留边。
             let margin = (c[4][3] >> 16) as i32;
             if flip == 0 && c[3][..2].iter().all(|&s| f32::from_bits(s).abs() == 1.) {
@@ -148,10 +160,13 @@ impl Batch {
                 let origin = i64::from(c[2][axis] as i32);
                 let first = i64::from(start) - origin;
                 let last = i64::from(end) - origin;
+                let expanded = flip & (1 << axis) != 0;
                 let key = Axis {
                     scale: c[3][axis],
                     offset: c[2][axis + 2] as i32,
-                    expanded_size: (flip & (1 << axis) != 0).then_some(c[1][axis + 2]),
+                    size: c[1][axis + 2],
+                    expanded,
+                    filtered: flip == 0,
                 };
                 if let Some(previous) = self.axes.get(&key)
                     && first >= previous.first
@@ -171,14 +186,20 @@ impl Batch {
                 );
                 for pixel in start..end {
                     let x = (f64::from(pixel) + 0.5 - position) / scale;
-                    let value = if flip & (1 << axis) == 0 {
+                    let value = if !expanded {
                         x - offset
                     } else if radius == 0. {
                         -1.
                     } else {
                         (radius - x.abs()) * (size / radius)
                     };
-                    self.indices.push(value.floor() as i32 as u32);
+                    // 锚点展开仍取原来的单点。两种方式都只占每行或每列一个字。
+                    let sample = if flip == 0 {
+                        Sample::at(value, size as usize)
+                    } else {
+                        Sample::at(value.floor() + 0.5, size as usize)
+                    };
+                    self.indices.push(sample.map_or(u32::MAX, |v| v.0));
                 }
             }
             c[1][0] += 2;
@@ -251,7 +272,8 @@ impl Batch {
                     u32::from_le_bytes(style.rgba),
                     tint.map_or(0, |[r, g, b]| crate::global::draw::RGB(r.into(), g.into(), b.into())),
                     if *outline != 0 { 2 } else { style.effect as u32 },
-                    (u32::from(*outline) << 16) | (flip << 8) | u32::from(style.alpha_ref),
+                    (u32::from(*outline) << 16) | (flip << 8) | u32::from(style.alpha_ref)
+                        | if style.screen_scale { SCREEN_SCALE } else { 0 },
                 ];
                 data[5] = cmd.clip.map_or(
                     [

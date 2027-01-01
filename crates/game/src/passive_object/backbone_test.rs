@@ -10,6 +10,7 @@ fn archive() -> Result<Archive> {
 /// 每块 TIL 14 列，以 1120 宽的房间核对两端的边界。
 fn room() -> CNRDMap {
     CNRDMap {
+        original_gate_cells: Default::default(),
         tiles: vec![vec![[0; 14]; 40]; 5],
         extended_tiles: vec![],
         virtual_movable_area: vec![],

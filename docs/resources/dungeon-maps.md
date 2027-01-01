@@ -40,7 +40,7 @@
 
 三份 DGN 的 `[necessary party]` 都是 4。参考服 `Citris60-Server-src-20261206.zip` 中 `DungeonAdmissionAndMonsters.cs` 296…331 读取人数和次数，`DungeonEntryHandler.cs` 195…204 仅在配置要求时校验人数，255…260 检查次数。随附 `dungeon_tickets.ini` 第 6 行为 `RequirePartySize=0`。任务 5155 原文件为 `quest/blackhall/blackhall5.qst`，前置 5154，目标 64。
 
-`dungeon_maps_probe --world 13 5155` 按选图、通知 28 和 29、命令 40、通知 30 和回溯复用流程检查三条路线。`tests/test_dungeon_maps.py` 的 `test_dimension_gate` 检查 27 房的逐格宽屏绘制、出生区、首领坐标、场景音轨与混音解码。该探针用空怪物行隔离场景装载。另用 `dungeon_catalog <PVF> --battle --all-quests` 加载 1001 张候选 MAP 的战斗模板，包含异界 27 房。两项都不等同于实际联机通关。
+`dungeon_maps_probe --world 13 5155` 按选图、通知 28 和 29、命令 40、通知 30 和回溯复用流程检查三条路线。`tests/test_dungeon_maps.py` 的 `test_dimension_gate` 检查 27 房的逐格宽屏绘制、出生区、首领坐标、场景音轨与混音解码。该探针用空怪物行隔离场景装载。另用 `dungeon_catalog <PVF> --battle --all-quests` 加载 1004 张候选 MAP 的战斗模板，包含异界 27 房和[迷乱之村](../pvf-script/hameln.md)的三张假领主候选图。两项都不等同于实际联机通关。
 
 ### 16303 的怪物预警
 

@@ -108,7 +108,7 @@ fn bloodhell_guard() -> Result<()> {
                 (0, 0, true),
             ] {
                 b.monsters[0].position = [(x + dx) as f32, y as f32, z as f32];
-                b.refresh_nen_guards();
+                b.refresh_player_guards(&mut a, &[&other])?;
                 assert_eq!(b.monsters[0].damage_protected(), yes);
             }
         }
@@ -129,7 +129,7 @@ fn bloodhell_guard() -> Result<()> {
             for now in hit..=hit + 3 {
                 m.objects.advance_on_map(now, point, true, Some(map))?;
             }
-            b.refresh_nen_guards();
+            b.refresh_player_guards(&mut a, &[&other])?;
             assert!(!b.monsters[0].damage_protected());
             let world = &mut b.monsters[0].objects;
             world.advance_on_map(hit + 399, point, true, Some(map))?;

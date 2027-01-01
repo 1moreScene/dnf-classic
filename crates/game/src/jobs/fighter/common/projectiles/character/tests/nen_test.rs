@@ -30,6 +30,7 @@ fn archive() -> Result<Archive> {
 /// 定点物件的 05、17 不检查人物移动，仍经正式玩家入口验证席位、双标识及控制权。
 fn receive_object(p: &mut PlayerCharacter, msg: ObjectMessage, seat: u8) -> Result<bool> {
     let map = crate::world::CNRDMap {
+        original_gate_cells: Default::default(),
         tiles: vec![],
         extended_tiles: vec![],
         virtual_movable_area: vec![],

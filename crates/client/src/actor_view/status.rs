@@ -6,19 +6,24 @@ use dnf_game::{
     numeric::truncate_i32,
 };
 
-/// 523DDB → 4BB3E0 → AD8030(0) 只读第一受击动作首帧。体型已经作用于两轴 ANI 比例。
-pub(crate) fn install_freeze_frame(
+/// 冰冻从 +398 取受击动作，灼伤从 +394 取待机动作。AD8030(0) 均只量主体首帧。
+pub(crate) fn install_status_frame(
     assets: &mut Assets,
     states: &mut ActiveStatuses,
     path: &str,
     scale: f32,
+    install: fn(&mut ActiveStatuses, [u16; 2], [f32; 2]),
 ) -> Result<()> {
+    if path.is_empty() {
+        return Ok(());
+    }
     let clip = assets.animation(path)?;
     if let Some(frame) = clip.frames.first()
         && let Some((path, number)) = &frame.image
     {
         let sprite = assets.sprite(path, *number)?;
-        states.set_freeze_frame(
+        install(
+            states,
             [sprite.width.try_into()?, sprite.height.try_into()?],
             frame.scale.map(|axis| axis * scale),
         );

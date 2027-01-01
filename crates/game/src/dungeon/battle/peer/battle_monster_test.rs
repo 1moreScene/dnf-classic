@@ -365,10 +365,14 @@ fn mob_ai_control() -> Result<()> {
         Some(0)
     );
     m.switch(State::Attack(0), now + 500)?;
+    // 隔离调用思考入口时显式推进公共更新。500 毫秒后的下一次思考才能使用已恢复的槽。
+    m.switch(State::Waiting, now + 501)?;
+    m.advance_script_cooltimes(now + 2500);
     assert_eq!(
         m.decide_attack(target, 0, now + 2500, || 0, |_, _| panic!()),
         None
     );
+    m.advance_script_cooltimes(now + 2501);
     assert_eq!(
         m.decide_attack(target, 0, now + 3000, || 0, |_, _| panic!()),
         Some(0)
@@ -453,6 +457,52 @@ fn mob_attack_probability() -> Result<()> {
     assert!(draws.next().is_none());
     assert!(!m.attack_kind(skill, kind, std::iter::empty(), || 100));
     assert!(m.attack_kind(skill, kind, std::iter::empty(), || 99));
+    Ok(())
+}
+
+/// 54786C 在错行时仍保持自身 Y。固定护卫的退避模式，仅改变目标 X 及地图左右通行边界。
+#[test]
+fn mob_destination_evade() -> Result<()> {
+    let (_, _, mut battle, _) = map_fixture(11100, 55)?;
+    let m = &mut battle.monsters[0];
+    assert_eq!(m.info.monster_index, 61300);
+    m.position = [500., 240., 0.];
+    m.destination_mode = Some(2);
+    let mut map = crate::world::CNRDMap {
+        original_gate_cells: Default::default(),
+        tiles: vec![vec![[0; 14]; 40]; 5],
+        extended_tiles: vec![],
+        virtual_movable_area: vec![],
+        passive_objects: vec![],
+    };
+    // 与 test_ai_act.py 的连续输入一致，退避方向应跨越超出 400 的等待和下一次计算。
+    for (dx, left, right, expected) in [
+        (401, 0, 1120, 500),
+        (-401, 0, 1120, 500),
+        (400, 0, 1120, 100),
+        (-400, 0, 1120, 900),
+        (0, 0, 1120, 900),
+        (200, 481, 1120, 500),
+        (199, 481, 1120, 900),
+        (401, 0, 1120, 500),
+        (200, 101, 1120, 900),
+        (200, 100, 1120, 900),
+        (200, 0, 1120, 100),
+        (-200, 0, 520, 500),
+        (-199, 0, 520, 100),
+        (-200, 0, 900, 100),
+        (-200, 0, 901, 100),
+        (-200, 0, 1120, 900),
+        (199, 481, 520, 900),
+    ] {
+        map.virtual_movable_area = vec![[left, 0, right - left, 480]];
+        let target = Some(([500 + dx, 315, 0], 45, false));
+        let point = m.destination(target, &map, m.next_destination, || 0);
+        assert!(m.route.has_destination());
+        assert_eq!(point, [expected, 240, 0], "dx={dx}, [{left}, {right})");
+    }
+    m.destination(None, &map, m.next_destination, || 0);
+    assert!(!m.route.has_destination());
     Ok(())
 }
 

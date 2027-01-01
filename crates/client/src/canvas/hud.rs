@@ -257,11 +257,7 @@ mod desktop {
                     let b = texel(i * width + r);
                     let c = texel(j * width + l);
                     let d = texel(j * width + r);
-                    for k in 0..4 {
-                        let a0 = u32::from(color[k]) * (256 - dx) + u32::from(b[k]) * dx;
-                        let a1 = u32::from(c[k]) * (256 - dx) + u32::from(d[k]) * dx;
-                        color[k] = ((a0 * (256 - dy) + a1 * dy + 32768) >> 16) as u8;
-                    }
+                    color = crate::canvas::sampling::bilinear([color, b, c, d], dx, dy);
                 }
                 let a = u32::from(color[3]);
                 if a > 0 && a < 255 {

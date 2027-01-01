@@ -120,54 +120,9 @@ impl HudScale {
             [x + value_x, y, value_width, THUMB_HEIGHT],
             [255, 204, 0, 255],
         )?;
-        let top = y + 6;
-        // 原背景位于 (-1,19)，取轨道及上下各一像素描边，避开左侧原音效字形。
-        let sx = assets.option_sd.int("volume l edge")? + 1;
-        let sy = assets.option_sd.int("sound volume y")? - 19;
-        let rail = layout::image(
-            scene,
-            assets,
-            "option:hud-scale-rail",
-            IMAGE,
-            36,
-            [x + left - sx, top - sy],
-        )?;
-        scene.set_image_clip(rail, Some([sx, sy, width + THUMB_WIDTH, 5]))?;
-        let fill = layout::image(
-            scene,
-            assets,
-            "option:hud-scale-bar",
-            IMAGE,
-            10,
-            [x + left, top],
-        )?;
-        scene.set_image_clip(fill, Some([0, 0, offset, 3]))?;
-        layout::image(
-            scene,
-            assets,
-            "option:hud-scale-thumb",
-            IMAGE,
-            11,
-            [x + left + offset, y],
-        )?;
-        let slider = scene.add_control(
-            Control::new(
-                SLIDER,
-                [x + left, y],
-                P::Button(Button {
-                    path: IMAGE.into(),
-                    frames: [-1; 4],
-                }),
-            )?,
-            assets,
-        )?;
-        scene.set_size(slider, [width + THUMB_WIDTH, THUMB_HEIGHT])
+        draw_slider(scene, assets, SLIDER, [x + left, y], width, offset)
     }
 }
-
-// newoptionwindow.img 的 11 号帧画布与实际像素均为 10×15。
-pub(super) const THUMB_WIDTH: i32 = 10;
-pub(super) const THUMB_HEIGHT: i32 = 15;
 
 #[cfg(test)]
 #[path = "hud_scale_test.rs"]

@@ -23,6 +23,10 @@ def prepare():
     ui = {'sprite/interface/' + name + '.img' for name in
           ('pvp/newpvproomlist', 'pvp/pvproominfowindow', 'pvp_result', 'pvp', 'pvp/pvproomlist')}
     build(load_sources()['client'], root, ui, 'pvp-ui-resources.json', prefix='pvp_ui')
+    # A9A089、A9A09F 练习房只读取这两份图集，保留来源包原索引顺序。
+    build(load_sources()['client'], root, {
+        'sprite/interface/pvp/newpvp_practice.img', 'sprite/interface/pvp/pvp_practice_apc.img',
+    }, 'pvp-practice-resources.json', prefix='pvp_practice')
     # A4C94E、A4BE0D 及 A47843…A478C0。增量包与原房间素材独立维护。
     build(load_sources()['client'], root, {
         'sprite/common/etc/pvpstartcount.img', 'sprite/interface/pvp_deathmatch.img',

@@ -116,16 +116,19 @@ fn breakable_observer() -> Result<()> {
 #[test]
 fn breakable_pressure() -> Result<()> {
     let pvf = crate::test_archive()?;
-    let mut world = device_fixture(&pvf, 340)?;
-    let o = &mut world.instances[0];
-    assert!(o.device_attack() && !o.attack_boxes().is_empty());
-    o.complete_hit(false, true)?;
-    assert!(!o.dead && !o.device_attack() && o.attached.len() == 1);
-    o.advance_contact_device(0)?;
-    assert!(!o.stage.mechanism.started);
-    o.attached[0].clock.advance(1000)?;
-    o.advance_contact_device(1000)?;
-    assert!(o.dead && o.stage.mechanism.started);
+    for stuck in [false, true] {
+        let mut world = device_fixture(&pvf, 340)?;
+        let o = &mut world.instances[0];
+        assert!(o.device_attack() && !o.attack_boxes().is_empty());
+        o.complete_hit(stuck, true)?;
+        assert!(!o.dead && !o.device_attack() && o.attached.len() == 1);
+        let mut children = Vec::new();
+        o.advance_pressure_mine(&mut children)?;
+        assert!(!o.stage.mechanism.started && children.is_empty());
+        o.attached[0].clock.advance(1000)?;
+        o.advance_pressure_mine(&mut children)?;
+        assert!(o.dead && o.stage.mechanism.started && children.len() == 1);
+    }
     let mut other = device_fixture(&pvf, 340)?;
     let o = &mut other.instances[0];
     assert!(o.trigger_contact(true, false, false, 1)?);
@@ -210,8 +213,8 @@ fn palace_object_flame() -> Result<()> {
             assert_eq!(
                 o.outputs
                     .iter()
-                    .filter(|(_, _, _, cmd)| matches!(cmd,
-                Command::Particle(path, [0,0,120]) if path.ends_with("flamedragonheaddestroy.ptl")))
+                    .filter(|(_, pos, _, cmd)| *pos == [300, 180, 120] && matches!(cmd,
+                Command::ParticleAt(path) if path.ends_with("flamedragonheaddestroy.ptl")))
                     .count(),
                 1
             );

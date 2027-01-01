@@ -40,6 +40,8 @@ pub enum Command {
     Accept(u16),
     InvitePvp(u16),
     AcceptPvp(u16),
+    InviteWar(u16),
+    AcceptWar(u16),
     SetInfo(u8, Vec<u8>, u8),
     Leave,
     Kick(u8),
@@ -50,12 +52,17 @@ impl Command {
     pub fn frame(self) -> Frame {
         let mut body = Vec::new();
         let opcode = match self {
-            Self::Invite(id, _) | Self::Accept(id) | Self::InvitePvp(id) | Self::AcceptPvp(id) => {
+            Self::Invite(id, _) | Self::Accept(id) | Self::InvitePvp(id) | Self::AcceptPvp(id)
+            | Self::InviteWar(id) | Self::AcceptWar(id) => {
                 body.extend(id.to_le_bytes());
-                body.push(if matches!(self, Self::InvitePvp(_) | Self::AcceptPvp(_)) { 2 } else { 0 });
+                body.push(match self {
+                    Self::InvitePvp(_) | Self::AcceptPvp(_) => 2,
+                    Self::InviteWar(_) | Self::AcceptWar(_) => 3,
+                    _ => 0,
+                });
                 let argument = if let Self::Invite(_, coins) = self { coins } else { 0 };
                 body.extend(argument.to_le_bytes());
-                if matches!(self, Self::Invite(..) | Self::InvitePvp(_)) { REQ_PEER } else { RES_PEER }
+                if matches!(self, Self::Invite(..) | Self::InvitePvp(_) | Self::InviteWar(_)) { REQ_PEER } else { RES_PEER }
             }
             Self::SetInfo(title, name, capacity) => {
                 body.push(title);
@@ -93,6 +100,8 @@ impl Command {
                     (RES_PEER, 0, 0) => Self::Accept(actor),
                     (REQ_PEER, 2, 0) => Self::InvitePvp(actor),
                     (RES_PEER, 2, 0) => Self::AcceptPvp(actor),
+                    (REQ_PEER, 3, 0) => Self::InviteWar(actor),
+                    (RES_PEER, 3, 0) => Self::AcceptWar(actor),
                     _ => anyhow::bail!("invalid peer request"),
                 }
             }
@@ -122,6 +131,7 @@ impl Command {
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct Invitation {
     pub pvp: bool,
+    pub war: bool,
     pub source: u16,
     pub coins: u32,
     pub fatigue: u16,
@@ -134,10 +144,11 @@ impl Invitation {
         let source = r.u16()?;
         let kind = r.u8()?;
         let coins = r.u32()?;
-        ensure!(kind == 0 || (kind == 2 && coins == 0), "unexpected peer request type");
+        ensure!(kind == 0 || (matches!(kind, 2 | 3) && coins == 0), "unexpected peer request type");
         let result = Self {
             source,
             pvp: kind == 2,
+            war: kind == 3,
             coins,
             fatigue: if kind == 0 { r.u16()? } else { 0 },
             stamina: if kind == 0 { r.u16()? } else { 0 },
@@ -148,9 +159,9 @@ impl Invitation {
     /// 参考 PartyRegistry.Invite 只向实际应答人投递通知 7。
     pub fn body(self) -> Vec<u8> {
         let mut body = self.source.to_le_bytes().to_vec();
-        body.push(if self.pvp { 2 } else { 0 });
+        body.push(if self.war { 3 } else if self.pvp { 2 } else { 0 });
         body.extend(self.coins.to_le_bytes());
-        if !self.pvp {
+        if !self.pvp && !self.war {
             body.extend(self.fatigue.to_le_bytes());
             body.extend(self.stamina.to_le_bytes());
         }
@@ -167,6 +178,12 @@ pub struct Party {
     pub leader: u8,
 }
 impl Party {
+    /// 426336..426361 的模式 5 只刷新队伍强化标志，不携带标题或席位。
+    pub fn power_up_body(&self, enabled: bool) -> Vec<u8> {
+        let mut body = self.body(5);
+        body.push(u8::from(enabled));
+        body
+    }
     /// 成员离开后保留空席，不能以迭代时的紧凑序号代替网络槽。
     pub fn seat(&self, actor: u16) -> Option<u8> {
         self.members

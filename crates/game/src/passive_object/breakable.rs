@@ -700,6 +700,7 @@ impl PassiveObject {
 
     /// 629930 以副本等级在两个端点之间插值，耐久写回和收包校验共用上限。
     pub(super) fn max_durability(&self) -> Option<i32> {
+        if let Some(hp) = self.additional.registered_max_hp { return Some(hp); }
         if let Some(hp)=self.priest_hp() {return Some(hp);}
         if self.definition.index == super::mechanic_gseries::DRONE{return self.g_max_hp();}
         if let Some(max) = self.factory_hp() { return Some(max); }

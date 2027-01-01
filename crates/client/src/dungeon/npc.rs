@@ -5,6 +5,7 @@ use dnf_game::global::object::GetDirection;
 use super::*;
 use dnf_game::{
     animation::{AnimationClip, CNRDAnimation},
+    dungeon::{is_dungeon_npc, npc_waits_for_result},
     world::{CNRDMap, CollisionFootprint},
 };
 use dnf_protocol::peer::{NPC_NETWORK, SummonNpcPacket};
@@ -26,6 +27,28 @@ pub(super) struct FieldNpc {
     npc: Npc,
     clock: CNRDAnimation,
     alpha: u8,
+}
+
+/// 52006E..520142 按本房间 MAP 的 [NPC] 顺序分配编号，保留原朝向和三轴坐标。
+pub(super) fn map_npcs(pvf: &Archive, world: &MapScene, now: i32) -> Result<Vec<FieldNpc>> {
+    world
+        .map
+        .npcs
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| !npc_waits_for_result(&world.map, row.id))
+        .map(|(uid, row)| {
+            FieldNpc::new(
+                pvf,
+                row.id.try_into()?,
+                uid.try_into()?,
+                row.position,
+                row.direction == "[right]",
+                now,
+                None,
+            )
+        })
+        .collect()
 }
 
 /// 4F86D2、4F86D7 取角色前方 100，Z 为零，51E7F0 分配房间内独立编号。
@@ -148,8 +171,7 @@ impl DungeonScene {
             [x, y + 10, 0]
         };
         for (uid, row) in self.world.map.npcs.iter().enumerate() {
-            // 5200E1 只把这一组地下城实例暂存于场地上方。
-            if (1000..2000).contains(&row.id) {
+            if npc_waits_for_result(&self.world.map, row.id) {
                 self.npcs.push(FieldNpc::new(
                     pvf,
                     row.id.try_into()?,
@@ -190,13 +212,16 @@ impl FieldNpc {
             from_map: duration.is_none(),
             end: now.wrapping_add(duration.unwrap_or_default()),
             clock: CreateAnimation(clip.into(), now)?,
-            alpha: 0,
+            // 4A4E41 默认不淡入，94557F 只为物品召唤调用 4A2600。
+            alpha: if duration.is_none() { 255 } else { 0 },
         })
     }
     /// 4A2600、4A39BA 用独立的一秒透明度计时，不延后生存时钟。
     pub(super) fn advance(&mut self, now: i32) -> Result<()> {
-        self.alpha =
-            dnf_game::random::interpolate_range(0., 255., now.wrapping_sub(self.start), 1000) as u8;
+        if !self.from_map {
+            self.alpha =
+                dnf_game::random::interpolate_range(0., 255., now.wrapping_sub(self.start), 1000) as u8;
+        }
         ProcAnimation(&mut self.clock, now)?;
         Ok(())
     }
@@ -206,6 +231,7 @@ impl FieldNpc {
         scene: &mut Scene,
         assets: &mut Assets,
         world: &MapScene,
+        entry: &DungeonEntry,
         font: &mut crate::font::Font,
     ) -> Result<()> {
         let pos = world.screen_position(self.position, Layer::Normal);
@@ -226,6 +252,14 @@ impl FieldNpc {
         )?;
         scene.sync_game_animation(id, &self.clock, !self.right, 1.)?;
         scene.set_alpha(id, self.alpha)?;
+        if entry.is_arena() || !is_dungeon_npc(self.index) {
+            scene.draw_npc_name(assets, font, id, &self.npc, &name)?;
+            return Ok(());
+        }
         scene.register_npc(assets, font, id, self.index, &self.npc, &name)
     }
 }
+
+#[cfg(test)]
+#[path = "npc_test.rs"]
+mod tests;

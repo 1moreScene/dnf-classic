@@ -127,7 +127,7 @@ impl Settings {
     }
 
     /// 左手以左边缘为锚，右手以右边缘为锚。独立技能与技能指令共用参考直径。
-    fn positions(&self, left: i32, right: i32) -> Geometry {
+    pub(super) fn positions(&self, left: i32, right: i32) -> Geometry {
         self.place(left, right, TOP, None)
     }
 
@@ -218,6 +218,19 @@ impl Geometry {
     /// 从当前按键附近选最近的完整空位，避开物品栏、其他键以及决斗场计时区域。
     fn free_center(&self, i: usize) -> Option<[i32; 2]> {
         self.nearest(self.circles[i], |circle| !self.overlaps(circle, Some(i)))
+    }
+
+    /// 宠物键沿摇杆右上方就近放置，尺寸跟随指令键。避开已保存的布局及当帧临时按键。
+    pub(super) fn creature_circle(&self, free: impl Fn([i32; 3]) -> bool) -> Option<[i32; 3]> {
+        let [sx, sy, size] = self.circles[0];
+        let diameter = self.size(3).min(self.size(2)) * 4 / 5;
+        for d in [diameter, diameter * 70 / 100] {
+            let origin = [sx + size / 2, sy - size / 2, d];
+            if let Some([x, y]) = self.nearest(origin, |c| !self.overlaps(c, None) && free(c)) {
+                return Some([x, y, d]);
+            }
+        }
+        None
     }
 
     /// 变身时从技能指令键的左上侧找一对空位。优先并排，空间狭窄时沿纵向排列。

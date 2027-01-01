@@ -4,38 +4,12 @@ use anyhow::{Context, Result, ensure};
 use dnf_protocol::{Frame, item_attr::*};
 use crate::db::{Connection, OptionalExtension, params};
 
-/// 参考 CharacterStore.Core.cs。复合外键在负槽中转、穿脱与清理时也保持对应关系。
-pub(super) fn schema(db: &Connection) -> Result<()> {
-    db.execute_batch("CREATE TABLE IF NOT EXISTS character_item_locks(
-        character_id INTEGER NOT NULL,item_space INTEGER NOT NULL,slot_index INTEGER NOT NULL,
-        unlock_at INTEGER NOT NULL CHECK(unlock_at>=0), PRIMARY KEY(character_id,item_space,slot_index),
-        FOREIGN KEY(character_id,item_space,slot_index) REFERENCES character_items(character_id,space,slot)
-        ON UPDATE CASCADE ON DELETE CASCADE);
-        CREATE TRIGGER IF NOT EXISTS protect_locked_item_delete BEFORE DELETE ON character_items
-        WHEN (OLD.expires_at=0 OR OLD.expires_at>unixepoch())
-        AND EXISTS(SELECT 1 FROM characters WHERE character_id=OLD.character_id)
-        AND EXISTS(SELECT 1 FROM character_item_locks WHERE character_id=OLD.character_id
-            AND item_space=OLD.space AND slot_index=OLD.slot AND (unlock_at=0 OR unlock_at>unixepoch()))
-        BEGIN SELECT RAISE(ABORT,'item is locked'); END;
-        CREATE TRIGGER IF NOT EXISTS protect_locked_item_update BEFORE UPDATE ON character_items
-        WHEN (NEW.character_id<>OLD.character_id OR NEW.item_id<>OLD.item_id OR NEW.additional<>OLD.additional
-            OR NEW.enhance_type<>OLD.enhance_type OR NEW.enhance_value<>OLD.enhance_value
-            OR NEW.attribute<>OLD.attribute OR NEW.enchant<>OLD.enchant OR NEW.avatar_sockets<>OLD.avatar_sockets
-            OR (NEW.sealed<>OLD.sealed AND NOT(OLD.sealed=1 AND NEW.sealed=0 AND NEW.space=3))
-            OR (NEW.space<>OLD.space AND NOT ((OLD.space=0 AND NEW.space=2) OR (OLD.space=2 AND NEW.space=0)
-                OR (OLD.space IN (0,1,7) AND NEW.space=3) OR (OLD.space=3 AND NEW.space IN (0,1,7)))))
-        AND EXISTS(SELECT 1 FROM character_item_locks WHERE character_id=OLD.character_id
-            AND item_space=OLD.space AND slot_index=OLD.slot AND (unlock_at=0 OR unlock_at>unixepoch()))
-        BEGIN SELECT RAISE(ABORT,'item is locked'); END;")?;
-    Ok(())
-}
-
 /// 在写入事务内复查，解锁倒计时即使没有客户端在线也按绝对时间结束。
 pub(super) fn locked(db: &Connection, id: i64, space: u8, slot: u16) -> Result<bool> {
     Ok(db
         .prepare(
             "SELECT 1 FROM character_item_locks WHERE character_id=?1 AND item_space=?2
-        AND slot_index=?3 AND (unlock_at=0 OR unlock_at>unixepoch())",
+        AND slot_index=?3 AND (unlock_at=0 OR unlock_at>UNIX_TIMESTAMP())",
         )?
         .exists(params![id, space, slot])?)
 }
@@ -50,7 +24,7 @@ pub(super) fn remove_equipment(
     Ok(db.execute(
         "DELETE FROM character_items WHERE character_id=?1 AND space=?2 AND slot=?3
          AND item_id=?4 AND additional=?5 AND durability=?6 AND attribute=?7 AND enhance_type=?8
-         AND enhance_value=?9 AND sealed=?10 AND enchant=?11 AND (expires_at=0 OR expires_at>unixepoch())",
+         AND enhance_value=?9 AND sealed=?10 AND enchant=?11 AND (expires_at=0 OR expires_at>UNIX_TIMESTAMP())",
         params![id, space, item.slot, item.id, item.additional, item.durability, item.attribute,
             item.enhance_type, item.enhance_value, item.sealed, item.enchant],
     )? == 1)
@@ -148,6 +122,7 @@ impl Session {
             && self.dungeon.is_none()
             && self.selecting_dungeon.is_none()
             && store.parties.run(self.actor_id).is_none()
+            && store.parties.war_room(self.actor_id).is_none()
             && store.leases.contains(&id))
         .then_some(id)
     }
@@ -207,7 +182,7 @@ impl Session {
             _ => return Ok(denied),
         };
         tx.execute("INSERT INTO character_item_locks(character_id,item_space,slot_index,unlock_at) VALUES(?1,?2,?3,?4)
-          ON CONFLICT(character_id,item_space,slot_index) DO UPDATE SET unlock_at=excluded.unlock_at",
+          ON DUPLICATE KEY UPDATE unlock_at=VALUES(unlock_at)",
           params![id,space,slot,next])?;
         tx.commit()?;
         self.sync_item_locks(store, updates, true)?;

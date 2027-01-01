@@ -2,12 +2,9 @@
 use dnf_client::audio::{AudioProcessor, Group, RATE};
 use std::{io, path::Path};
 
-// 直接引用游戏的私有气泡实现，沿用原有接口可见性和公共绘制方法。
+// 使用客户端已编译的气泡和表情依赖，避免在示例中单独编译私有模块。
 #[cfg(not(test))]
-use dnf_client::{assets, font, layout, scene};
-#[cfg(not(test))]
-#[path = "../src/game_ui/balloon.rs"]
-mod balloon;
+use dnf_client::game_ui::MessageBalloon;
 
 /// 检查两类气泡的词条、首帧绘制、三秒回收。每句在独立场景中显示。
 #[cfg(not(test))]
@@ -50,7 +47,7 @@ fn balloons() -> anyhow::Result<()> {
         }
         // 局部重绘依赖画布已有的绘制记录，每个首帧都用新画布和同一空场景对比。
         let mut frame = Canvas::desktop()?;
-        let mut bubble = balloon::MessageBalloon::default();
+        let mut bubble = MessageBalloon::default();
         bubble.show(&text);
         anyhow::ensure!(bubble.update(0));
         let head = [frame.width as i32 / 2, frame.height as i32 / 2];

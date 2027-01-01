@@ -7,6 +7,25 @@ use dnf_pvf::{
     passive_object::declarations,
 };
 
+/// A87950 判断商城金库工具。礼包中的绝对扩容奖励 68、110、415 不走逐档购买。
+pub fn is_cargo_upgrade(g: &CashGoods) -> bool {
+    g.category == Category::Item && matches!(g.item, 4..=7 | 50 | 57..=62)
+}
+
+/// A87A30 按当前档位选货号，A879D0 选下一档物品。满档或容量未知时没有可售项。
+pub fn cargo_offer(capacity: Option<u16>) -> Option<(u32, u32)> {
+    const OFFERS: [(u32, u32); 7] = [
+        (100063, 50),
+        (100064, 57),
+        (100065, 58),
+        (100066, 59),
+        (100067, 60),
+        (100068, 61),
+        (100069, 62),
+    ];
+    OFFERS.get(usize::from(super::cargo_tier(capacity?)?)).copied()
+}
+
 #[derive(Clone, Debug)]
 pub struct Quote {
     pub gold: u32,

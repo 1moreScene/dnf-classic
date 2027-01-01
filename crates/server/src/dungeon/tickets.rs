@@ -69,7 +69,7 @@ impl Store {
         let mut stacks = tx.prepare_cached(
             "SELECT slot, additional FROM character_items
              WHERE character_id=?1 AND space=0 AND slot>=3 AND item_id=?2
-             AND (expires_at=0 OR expires_at>unixepoch()) ORDER BY slot",
+             AND (expires_at=0 OR expires_at>UNIX_TIMESTAMP()) ORDER BY slot",
         )?;
         for (seat, actor) in seats.into_iter().enumerate() {
             let Some(actor) = actor else { continue };

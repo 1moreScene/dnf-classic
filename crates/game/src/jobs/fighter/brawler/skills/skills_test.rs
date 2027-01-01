@@ -469,6 +469,7 @@ fn fighter_brawler_requip_claw_and_enchant() -> Result<()> {
                     1,
                     p.runtime.level.try_into()?,
                     p.runtime.movement.pause_kind,
+                    p.skill_environment.tower_consumables_only,
                     false,
                     |skill| p.runtime.skills.skills.get(&skill).map(|s| s.level)
                 )?,

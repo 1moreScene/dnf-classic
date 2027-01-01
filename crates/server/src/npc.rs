@@ -15,15 +15,6 @@ use rand::Rng;
 use crate::db::{Connection, OptionalExtension, params};
 use std::collections::BTreeMap;
 
-/// 心情属于 NPC，次数、好感值及版本属于角色。
-pub(super) fn schema(db: &Connection) -> Result<()> {
-    db.execute_batch("CREATE TABLE IF NOT EXISTS character_npc_favor(
-    character_id INTEGER NOT NULL REFERENCES characters(character_id) ON DELETE CASCADE,
-    npc_id INTEGER NOT NULL,favor INTEGER NOT NULL,gift_day INTEGER NOT NULL DEFAULT -1,
-    gift_count INTEGER NOT NULL DEFAULT 0,version INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(character_id,npc_id));
-    CREATE TABLE IF NOT EXISTS npc_mood(npc_id INTEGER PRIMARY KEY,cycle_index INTEGER NOT NULL,deadline INTEGER NOT NULL);")?;
-    Ok(())
-}
 /// 按原截止时刻推进，停服跨度超过一轮时直接跳过完整周期。
 fn current_mood(
     db: &Connection,
@@ -57,7 +48,7 @@ fn current_mood(
         return Ok(cycle[index].0);
     }
     db.execute(
-        "INSERT OR REPLACE INTO npc_mood VALUES(?1,?2,?3)",
+        "REPLACE INTO npc_mood VALUES(?1,?2,?3)",
         params![npc, index, deadline],
     )?;
     Ok(cycle[index].0)
@@ -230,7 +221,7 @@ impl Session {
             }
         }
         tx.execute("INSERT INTO character_npc_favor(character_id,npc_id,favor,gift_day,gift_count,version)
-        VALUES(?1,?2,?3,?4,?5,1) ON CONFLICT(character_id,npc_id) DO UPDATE SET favor=excluded.favor,gift_day=excluded.gift_day,gift_count=excluded.gift_count,version=version+1",params![id,g.npc,favor,day,count+1])?;
+        VALUES(?1,?2,?3,?4,?5,1) ON DUPLICATE KEY UPDATE favor=VALUES(favor),gift_day=VALUES(gift_day),gift_count=VALUES(gift_count),version=version+1",params![id,g.npc,favor,day,count+1])?;
         let f = changed(0, changes.into_values().collect())?;
         let mut preview = data.clone();
         preview.receive(f.opcode, &f.body)?;
@@ -298,7 +289,7 @@ impl Session {
                 return Ok(denied);
             };
             let sql = if key == 1 {
-                "UPDATE character_progress SET revival_coins=?1 WHERE character_id=?2 AND revival_coins=?3"
+                "UPDATE character_progress SET revival_coins=?1 WHERE character_id=?2 AND revival_coins=?3 AND ?1<=2147483647"
             } else {
                 "UPDATE character_progress SET gold=?1 WHERE character_id=?2 AND gold=?3"
             };

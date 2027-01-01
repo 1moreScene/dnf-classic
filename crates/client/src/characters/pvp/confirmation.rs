@@ -28,7 +28,7 @@ impl Lobby {
     /// A2F0FC…A2F133 每帧检查比赛状态和空位，满员时仍允许查看名单。
     fn joinable(room: &PvpRoomInfo) -> bool {
         room.state.state == 1
-            && room.state.mode != 5
+            && !room.practice()
             && room
                 .seats
                 .changes

@@ -263,7 +263,7 @@ fn temple_catapult_removed() -> Result<()> {
     m.switch(State::Attack(0), 0)?;
     m.die()?;
     assert!(m.attached.is_empty());
-    assert_eq!(m.native.sounds.last(), Some(&"DRGCANNON_BREAK"));
+    assert_eq!(m.object_audio().last(), Some((-1, Some("DRGCANNON_BREAK"))));
     battle.update(&mut a, map, 500, &[])?;
     battle.resolve_monster_summons(&pvf, map, &mut a, &mut scene, 500)?;
     scene.advance_instances(&mut a.objects, 500)?;

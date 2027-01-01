@@ -43,7 +43,7 @@ class Experience(unittest.TestCase):
 
     def wait_screen(self, path, task):
         """仅在离屏回放实际到达检查点后提交下一轮命令。"""
-        deadline = time.monotonic() + 25
+        deadline = time.monotonic() + float(os.environ.get('DNF_TEST_UI_TIMEOUT', '25'))
         while not path.exists() and not task.done() and time.monotonic() < deadline:
             time.sleep(.02)
         if task.done():
@@ -229,7 +229,7 @@ class Experience(unittest.TestCase):
         self.assertEqual(ui['data']['details'][0]['experience'], 2700)
         self.assertEqual(ui['hud']['experience'], dict(current=47, maximum=2890))
         # 从原 CHR 和原指令独立取期望值，避免 HUD 和属性所有者同时过期却相互吻合。
-        tool = os.environ.get('PVF_TOOL', ROOT/'target/debug/pvf-tool.exe')
+        tool = os.environ.get('PVF_TOOL', ROOT/'target/debug'/('pvf-tool.exe' if os.name == 'nt' else 'pvf-tool'))
         doc = json.loads(subprocess.check_output([tool, 'chr', 'dnf-client/Script.pvf',
                                                   'character/swordman/swordman.chr'], cwd=ROOT))
         original = OriginalAttributeGrowth()

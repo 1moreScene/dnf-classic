@@ -4,6 +4,47 @@ use crate::global::object::{GetXPos, IsMyControlObject};
 use super::*;
 use crate::action::{Candidate, Command, Identity, Key, PositionBinding};
 
+/// 13h 不携带帧号。以本动作最近开放的攻击框核对接触，不让受体后续的移动改变结果。
+#[derive(Default)]
+pub(super) struct Contacts {
+    frame: Option<(usize, [i32; 3], bool)>,
+    history: crate::combat::hit_history::HitHistory,
+    reset_pending: bool,
+}
+
+impl Contacts {
+    /// 无攻击框的过渡帧仍可收到上一帧的报文，直到下一次开放判交才使用新一轮历史。
+    pub(super) fn reset(&mut self) {
+        self.reset_pending = true;
+    }
+
+    /// 记录当前的实际判交帧和朝向。原地停帧不能清空已收到的对象。
+    pub(super) fn observe(&mut self, frame: usize, position: [i32; 3], right: bool) {
+        if std::mem::take(&mut self.reset_pending) {
+            self.history.reset_for_attack();
+        }
+        self.frame = Some((frame, position, right));
+    }
+
+    /// 仅认可落在攻击框内的交集，保留 AD6440 的零厚度边界。按受体双标识去重。
+    pub(super) fn accept(&mut self, clip: &AnimationClip, packet: &HitPacket) -> Option<usize> {
+        let (frame, position, right) = self.frame?;
+        let contact = crate::combat::hit_receive::hit_contact(packet);
+        let valid = clip.frames.get(frame)?.attack_boxes.iter().any(|&bounds| {
+            let area = CollisionBox::from_bounds(bounds).in_world(position, right);
+            (0..3).all(|i| {
+                contact.size[i] >= 0.
+                    && contact.origin[i] >= area.origin[i]
+                    && contact.origin[i] + contact.size[i] <= area.origin[i] + area.size[i]
+            })
+        });
+        (valid && crate::global::attack::AddHitObject(
+            &mut self.history,
+            crate::global::network::GetObjectId(packet.target),
+        )).then_some(frame)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Targets {
     holds: BTreeMap<Identity, Target>,

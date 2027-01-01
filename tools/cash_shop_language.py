@@ -47,7 +47,14 @@ def language(client):
             raise ValueError(f"bad Citris language row at {pos}")
         table = prefixes if units & 0x8000 else exact
         table.setdefault(key.decode("cp949"), raw[start:end].decode("utf-16le"))
-    return dict(exact=exact, prefixes=prefixes, suffixes=suffixes), identity
+    # 6710118F..671011C7 以物品编号二分查找 127 号窗的补充帧，帧号占两个字节。
+    previews = {}
+    for i in range(368):
+        item, frame = struct.unpack_from("<IH2x", data, offset(0x671452A8 + 8 * i))
+        previews[str(item)] = frame
+    if sorted(previews.values()) != list(range(368)):
+        raise ValueError("invalid Citris package preview table")
+    return dict(exact=exact, prefixes=prefixes, suffixes=suffixes, previews=previews), identity
 
 
 def produce(client, output):

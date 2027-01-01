@@ -11,11 +11,11 @@ from audio_resources import ROOT, Archive, load_sources, registered_tags, native
 from audit_death_actions import registry, relative, placements
 from npk_img_probe import filename_key, read_index
 from reference_ani import parse
+from monster_apc_resources import mounted_names
 from test_pvf import TOKEN_RE
 
 CLIENT = ROOT / 'dnf-client'
 OUT = ROOT / 'artifacts/monster-audio'
-DB = ROOT / 'crates/client/src/audio/database.rs'
 MOB_SOUND = {'[ambient sound]', '[appear sound]', '[attack sound]', '[damage sound]', '[die sound]'}
 ACT_SOUND = {'[SOUND]': 2, '[SOUND PROBABILITY]': 3, '[sound]': 2}
 FRAME_SPEECH = '[SPEECH]'
@@ -69,10 +69,7 @@ class Sounds:
             raise ValueError('原版和安装目录 audio.xml 不一致')
         self.db = registered_tags(xml)
         self.selected, self.absent, self.overrides = set(), set(), {}
-        code = DB.read_text().split('pub(super) fn load(')[1].split('] {')[0]
-        manifests = re.findall(r'"([\w-]*audio[\w-]*\.json)"', code)
-        if not manifests or manifests[0] != 'audio-resources.json':
-            raise ValueError('请复核 database.rs 的清单加载方法')
+        manifests = mounted_names()
         packs = {}
         for name in manifests:
             if not (CLIENT / name).exists():
@@ -343,6 +340,88 @@ def summarize(db, tags):
                                 if '项目' in state and path not in db.local}))
 
 
+def speech_requests():
+    """用编号、原调用点和台词下标关联逐项复核记录。旧表的判断仅描述排查起点。"""
+    evidence = ROOT / 'docs/pvf-script/evidence/monster-speech-repairs.tsv'
+    def key(row):
+        """保留负下标及同一回调内的不同候选。"""
+        return row['ID'], row['地址'], row['下标']
+
+    review = {}
+    for row in records(evidence):
+        if key(row) in review or row['处理'] not in ('已接入', '待核实', '待接入'):
+            raise ValueError(f'重复或未知的发言核对结果 {key(row)}')
+        review[key(row)] = row
+    rows = records('speech/missing.tsv') + records('speech/extra.tsv')
+    for row in rows:
+        result = review.pop(key(row), None)
+        if result is None:
+            row.update(处理='待核实', 代码='', 验证='未找到对应核对记录')
+            continue
+        if result['台词组'] != row['台词组']:
+            raise ValueError(f'原台词组变动，请复核 {key(row)}')
+        row.update({name: result[name] for name in ('处理', '代码', '验证', '声音标签')})
+    if review:
+        raise ValueError(f'核对记录缺原调用点 {list(review)[:5]}')
+    header = 'ID 事件 地址 台词组 声音标签 处理 代码 验证 名称 RTTI 回调 下标 词条 正文'
+    table('speech/status.tsv', header, ([r[k] for k in header.split()] for r in rows))
+    return rows
+
+
+def animation_requests():
+    """分开记录怪物本体及末动作对象的 ANI 消费入口。静态接入不代表实际选招或没有跳帧。"""
+    src = ROOT / 'crates/game/src'
+    battle = (src / 'dungeon/battle.rs').read_text()
+    passive = (src / 'passive_object.rs').read_text()
+    body = battle.partition('fn play_frame_sounds(')[2].partition('\n    }')[0]
+    actor = ('m.play_frame_sounds(player)' in battle and 'self.animation' in body
+             and 'self.attached' in body and 'animation.take_frame_sound()' in body
+             and 'self.ai_sound.play(tag)' in body)
+    graphic = (actor and 'self.objects.effects' in body and 'effect.animation' in body
+               and 'effect.attached' in body and 'Command::MotionSound(-1' in body)
+    last = 'object.animation_sounds()' in passive and 'animation.take_frame_sound()' in passive
+    consumers = {'last action': ('末动作对象', last), 'native graphic': ('独立图形', graphic),
+                 'native attachment': ('原生附层', actor)}
+    rows = records('soundflow/ani.tsv')
+    for row in rows:
+        row['入口'], found = consumers.get(row['field'], ('怪物', actor))
+        row['处理'] = '已接入' if found else '待核实'
+    header = 'id mob field act layer ani frame tag 入口 处理'
+    table('soundflow/ani-status.tsv', header, ([r[k] for k in header.split()] for r in rows))
+    return rows
+
+
+def constructor_requests():
+    """依据构造链末次有效写入重算槽表，校验生成的 Rust 正文。前序被覆盖项只作溯源。"""
+    from monster_audio import OUTPUT, generate, read_slots
+    slots = read_slots()
+    if generate(slots) != OUTPUT.read_text(encoding='utf-8'):
+        raise ValueError('原生怪物声音表不一致，请核对 tools/monster_audio.py --check')
+    rows = [(i, slot, addr, tag, '构造表') for i, data in sorted(slots.items())
+            for slot, (tag, addr) in data.items()]
+    for r in records('soundflow/native.tsv'):
+        if r['slot'] == '4498C0' and r['status'] == 'direct':
+            rows.append((int(r['id']), r['slot'], r['site'], r['tag'], '房间循环声'))
+    table('soundflow/constructor-status.tsv', 'id slot site tag 入口', rows)
+    return rows
+
+
+def runtime_tags(db):
+    """补查地下城代码引用的 XML 标签和已知原档缺项。只记录代码位置，不由文件名反推怪物编号。"""
+    candidates = {tag for tag, node in db.db.items()
+                  if node.tag in ('RANDOM', 'GROUP', 'EFFECT', 'AMBIENT')} | db.absent
+    sites = defaultdict(set)
+    for path in sorted((ROOT / 'crates/game/src/dungeon').rglob('*.rs')):
+        if 'tests' in path.parts or path.name.endswith('test.rs') or path.name == 'constructor.rs':
+            continue
+        for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+            for tag in re.findall(r'"([^"]+)"', line.partition('//')[0]):
+                if tag in candidates:
+                    sites[tag].add(f'{path.relative_to(ROOT).as_posix()}:{number}')
+    table('runtime-sounds.tsv', '声音标签 代码位置', ((tag, join(paths)) for tag, paths in sorted(sites.items())))
+    return sites
+
+
 def write_audit(s, db):
     """分开汇总脚本声明、原生构造、虚表候选和已核实的发言调用。"""
     per_id = defaultdict(lambda: defaultdict(set))
@@ -378,26 +457,35 @@ def write_audit(s, db):
         {p for p in s.pvf.by_path if p.endswith('.mob')} - set(s.monsters.values()))))
     for tag in native_monster_tags():
         tag_sources[tag].add('原生资源清单')
+    constructors = constructor_requests()
+    for i, _, _, tag, _ in constructors:
+        tag_sources[tag].add('构造')
+        per_id[i]['构造'].add(tag)
     for row in records('soundflow/native.tsv'):
-        group = '构造' if row['status'] in ('single', 'direct') else '构造待定'
-        i, tag = int(row['id']), row['tag']
-        tag_sources[tag].add(group)
-        per_id[i][group].add(tag)
-        if group == '构造' and row['rust_literal'] == '0':
-            per_id[i]['无字面量'].add(tag)
+        if row['status'] == 'other':
+            tag_sources[row['tag']].add('构造待定')
+            per_id[int(row['id'])]['构造待定'].add(row['tag'])
     for row in records('callbacks.tsv'):
         tag = row['声音标签']
         tag_sources[tag].add('虚表候选')
         for i in map(int, row['登记ID'].split(',')):
             per_id[i]['虚表候选'].add(tag)
-    for row in records('soundflow/ani.tsv'):
-        if row['field'] != 'last action':
-            per_id[int(row['id'])]['动画帧音'].add(row['tag'])
-    missing = records('speech/missing.tsv')
-    extra = records('speech/extra.tsv')
-    for row in missing + extra:
+    animations = animation_requests()
+    for row in animations:
+        tag_sources[row['tag']].add('动画帧音')
+        d = per_id[int(row['id'])]
+        d['动画帧音'].add(row['tag'])
+        if row['处理'] != '已接入':
+            d['帧声待核'].add(row['tag'])
+    requests = speech_requests()
+    pending = [r for r in requests if r['处理'] == '待接入']
+    missing = [r for r in pending if r['台词组'].startswith('24 ')]
+    extra = [r for r in pending if not r['台词组'].startswith('24 ')]
+    for row in requests:
         i = int(row['ID'])
-        if row['台词组'].startswith('24 '):
+        if row['处理'] != '待接入':
+            per_id[i]['发言' + row['处理']].add(row['地址'])
+        elif row['台词组'].startswith('24 '):
             per_id[i]['漏气泡'].add(int(row['下标']))
         else:
             per_id[i]['额外发言'].add(row['台词组'])
@@ -407,12 +495,14 @@ def write_audit(s, db):
                 tag_sources[tag].add('原生发言同分支')
     for row in records('apc/sounds.tsv'):
         tag_sources[row['tag']].add('APC')
+    for tag in runtime_tags(db):
+        tag_sources[tag].add('地下城代码')
     table('audio-branches.tsv', '根标签 来源 路径 分支状态 声音文件 原包 挂载包 未挂载标签', (
         (root, join(sources), ' → '.join(chain), status, path,
          join(db.original.get(path, {})), join(db.local.get(path, {})),
          join(t for t in chain if t not in db.selected))
         for root, sources in sorted(tag_sources.items()) for chain, path, status in db.branches(root)))
-    groups = ['脚本', '构造', '虚表候选', '原生发言同分支', '原生资源清单', '构造待定', 'APC']
+    groups = ['脚本', '构造', '虚表候选', '原生发言同分支', '原生资源清单', '构造待定', '动画帧音', 'APC', '地下城代码']
     summary = {group: summarize(db, {tag for tag, uses in tag_sources.items() if group in uses})
                for group in groups}
     summary['声音'] = db.stats
@@ -431,25 +521,32 @@ def write_audit(s, db):
                        same_frame_project=sum(any('项目' in db.status(t) for t in r[7].split(','))
                                               for r in lines if r[7]),
                        missing_requests=len(missing), sites=len({r['地址'] for r in missing}),
-                       extra_requests=len(extra), affected=len({r['ID'] for r in missing + extra}))
+                       extra_requests=len(extra), affected=len({r['ID'] for r in pending}),
+                       speech_status=Counter(r['处理'] for r in requests),
+                       speech_ids={status: len({r['ID'] for r in requests if r['处理'] == status})
+                                   for status in ('已接入', '待核实', '待接入')},
+                       ani_status=Counter(r['入口'] + r['处理'] for r in animations),
+                       constructor_status=Counter(r[-1] for r in constructors))
     details, counts = [], Counter()
     for i, path in sorted(s.monsters.items()):
         d = per_id[i]
-        for group in ('脚本', '构造', '虚表候选', '并发'):
+        for group in ('脚本', '构造', '虚表候选', '并发', '动画帧音'):
             for category in ('项目', '原'):
                 d[category+group] = {tag for tag in d[group] if category in db.status(tag)}
         counts.update(k for k, v in d.items() if v)
         details.append((i, s.names.get(path, ''), path, join(s.maps[i]), len(d['脚本']), len(d['台词']),
                         join(d['项目脚本']), join(d['原脚本']), join(d['缺词']), join(d['漏气泡']),
-                        join(d['并发']), join(d['项目并发']), join(d['动画帧音']),
+                        join(d['并发']), join(d['项目并发']), join(d['帧声待核']),
                         join(d['项目构造']), join(d['原构造']), join(d['项目虚表候选']),
-                        join(d['无字面量'] - d['脚本']), join(d['额外发言'])))
+                        join(d['构造']), join(d['额外发言']), join(d['动画帧音']), join(d['项目动画帧音']),
+                        join(d['发言已接入']), join(d['发言待核实'])))
     table('monsters.tsv', 'ID 名称 MOB MAP 脚本声音数 台词文件与键组合数 项目缺声音声明 原档声音缺项 缺词 缺气泡第24组下标 '
-          '同分支声音 项目缺同分支声音 ANI帧音待核 项目缺构造声音 原档构造缺项 项目缺回调声音候选 构造未见同名脚本及代码 缺额外发言组', details)
+          '同分支声音 项目缺同分支声音 ANI帧音待核 项目缺构造声音 原档构造缺项 项目缺回调声音候选 构造声音 缺额外发言组 '
+          'ANI帧音 项目缺ANI声音 发言已接入地址 发言待核实地址', details)
     summary['涉及ID'] = counts
     summary['交集'] = dict(script_or_ctor=sum(bool(r[6] or r[13]) for r in details),
                           script_or_ctor_or_callback=sum(bool(r[6] or r[13] or r[15]) for r in details),
-                          ctor_not_in_script_or_code=sum(bool(r[16]) for r in details))
+                          script_or_ctor_or_ani=sum(bool(r[6] or r[13] or r[19]) for r in details))
     (OUT / 'summary.json').write_text(json.dumps(summary, ensure_ascii=False, indent=2)+'\n')
     for k, v in summary.items():
         print(k, {a:b for a,b in v.items() if a not in ('project', 'original', 'samples')})

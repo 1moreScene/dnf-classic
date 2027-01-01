@@ -66,7 +66,22 @@ fn passive_attack_position(
     Ok(packets.len())
 }
 
+/// 04 保留控制席的剩余加速时长，换主时不从当前位置重新计算初速。
+pub(super) fn hover_motion(p: &MotionPacket) -> Option<crate::physics::MotionAxis> {
+    (p.acceleration[2] != 0 && p.remaining[2] > 0).then_some(crate::physics::MotionAxis {
+        position: p.position[2],
+        velocity: p.velocity[2],
+        acceleration: p.acceleration[2],
+        acceleration_remaining_ms: p.remaining[2],
+    })
+}
+
 impl Replica {
+    /// 04 已给出收包时的轴和位置，当前帧只积分校正之后的时间，命中停顿仍由调用者扣除。
+    pub(super) fn motion_elapsed(&self, now: i32, dt: i32) -> i32 {
+        self.motion.map_or(dt, |(_, at)| now.wrapping_sub(at).clamp(0, dt))
+    }
+
     /// 交接时清除运动与生命发送基准，保留尚未收到 38 的致死状态。
     pub(super) fn reset(&mut self) {
         self.motion = None;
@@ -117,6 +132,7 @@ impl Monster {
         // 首帧可以连续创建，必须先让接收席切到对应的攻击 ACT 再核对 33h 和 15h。
         // 7CF2EA、7D0DD6、7D1193 的枪口取本帧机体坐标。首次 04 仍须等 16h 登记来源。
         self.air_machine.is_some() && self.sync.motion.is_some()
+            || self.zepplin.as_ref().is_some_and(|s| s.pending_unload || matches!(self.state,State::Attack(_))) && self.hp > 0
             || self.nugol.is_some() && self.hp>0 || (self.is_map_monster() && self.hp > 0 && matches!(self.state, State::Attack(_))
             && !self.attack_body().creations.is_empty())
             || (self.is_map_monster() && self.hp > 0 && self.data.native.as_ref().is_some_and(|n| !n.lasers.is_empty()))
@@ -129,7 +145,7 @@ impl Monster {
     }
 
     /// 7CD11F 移出场前按 5228A0 的运动基准更新爆炸来源。15h 核对枪口或落点时不能读取上一帧坐标。
-    pub(super) fn publish_robot_impact_motion(&mut self, party: &mut PartyFrame<'_>, now: i32) {
+    pub(super) fn publish_creation_motion(&mut self, party: &mut PartyFrame<'_>, now: i32) {
         if party.others.is_empty() || !party.controller { return; }
         let Some((last, _)) = self.sync.motion else { return; };
         let packet = MotionPacket {
@@ -342,7 +358,10 @@ impl Monster {
             remaining: axes.map_or([0; 3], |a| a.map(|v| v.acceleration_remaining_ms)),
             direction: self.right as u8,
         };
-        if let Some(axis)=self.lord.as_ref().and_then(|s|s.vertical).or_else(|| self.tempester_hover()) {
+        if let Some(axis) = self.lord.as_ref().and_then(|s| s.vertical)
+            .or_else(|| self.tempester_hover())
+            .or_else(|| self.zepplin.as_ref().and_then(|s| s.vertical))
+        {
             motion.velocity[2]=axis.velocity;
             motion.acceleration[2]=axis.acceleration;
             motion.remaining[2]=axis.acceleration_remaining_ms;
@@ -352,6 +371,8 @@ impl Monster {
         let send_state = !self.eye_dying() && self.state != State::ComeIn && !self.soldier_sleeping() && (self.state_changed || last.is_none());
         let state_first = self.chandelier_falling()
             || last.is_some() && self.tempester_hover().is_some()
+            // 下压和回升共用 04，先用 05 切换 +1F0 与有效的加速度。
+            || self.zepplin.is_some()
             || self.countdown_height(self.position[2])
             // 8795F4 的消失层先读原点，之后再交付跨越目标的坐标。
             || self.hakudo.is_some() && matches!(self.state, State::Attack(i) if self.data.skills[i].index == 3)
@@ -385,7 +406,13 @@ impl Monster {
             out.push(ObjectMessage::State(SetStatePacket{network_id,object_id,state:self.object_goal_state().context("missing object goal state")?,arguments:goal.to_vec()}).message()?);
         }
         if send_state && state_first {
-            out.push(ObjectMessage::State(self.state_packet()).message()?);
+            let mut packet = self.state_packet();
+            // 8372F7 的 19 在本机立即回到状态零，仍须让接收端处理一次原请求。
+            if self.zepplin.as_mut().is_some_and(|s| std::mem::take(&mut s.pending_return))
+                && packet.state == 0 && last.is_some() {
+                packet.state = 19;
+            }
+            out.push(ObjectMessage::State(packet).message()?);
         }
         motion.collect(&mut self.sync.motion, now, out);
         if send_state && !state_first && self.lord.as_ref().is_some_and(|s|s.returning) && last.is_some() {
@@ -402,6 +429,10 @@ impl Monster {
             out.push(ObjectMessage::State(packet).message()?);
         }
         self.state_changed = false;
+        if self.zepplin.as_mut().is_some_and(|s| std::mem::take(&mut s.pending_unload)) {
+            let [network_id, object_id] = self.identity();
+            out.push(ObjectMessage::State(SetStatePacket { network_id, object_id, state: 20, arguments: vec![] }).message()?);
+        }
         if !self.native.fire_notify.is_empty() {
             let [network_id,object_id]=self.identity();
             for target in self.native.fire_notify.drain(..) {
@@ -468,6 +499,11 @@ impl Monster {
 
     /// 切换远端动画不推进决策，生命达到零时等待频道确认后开门。
     pub(super) fn receive(&mut self, map: &CNRDMap, message: ObjectMessage) -> Result<bool> {
+        self.receive_at(map, message, None)
+    }
+
+    /// 942DBE → +238 在收到 05h 时安装新动作。若本帧已采样时钟，不能让攻击从上一帧开始。
+    fn receive_at(&mut self, map: &CNRDMap, message: ObjectMessage, received_at: Option<i32>) -> Result<bool> {
         // 首次过帧前 ANI 的 frame_start_ms 仍为零，05 启动的恢复必须从实例创建时间算起。
         let now = self.last.unwrap_or(self.created);
         match message {
@@ -480,16 +516,19 @@ impl Monster {
                 // 致死回执会先清除受击轴。淡出期间仍可用 04 校正最后的浮空位置。
                 let dying = !self.death_ready();
                 let [x, y, z] = p.position;
+                let tower_height = self.piper.is_some() && self.piper_tower_height(z);
+                let zepplin_height = self.zepplin_motion_height(&p);
                 ensure!(
                     // 固定型怪物可按 MAP 声明锚在房间外。只接受与本地原始锚点一致的坐标。
                     (if self.fixed_position(){[x,y]==[self.position[0],self.position[1]]}else{
                         (0.0..(map.columns() * 16) as f32).contains(&x)
                         && (0.0..(map.rows() * 12) as f32).contains(&y)})
-                        && (z == self.position[2]
+                        && (z == self.position[2] || tower_height || zepplin_height
                             || self.air_motion_height(z) || self.countdown_height(z) || self.huntress_height(z)
                             || self.grab_frame().is_some_and(|frame| frame.accepts_ground_contact(z))
                             || ((dying || matches!(self.state, State::Damage | State::Held)
                                 || self.act_vertical.is_some()
+                                    && self.piper.as_ref().is_none_or(|s| !s.tower_height || z <= self.position[2])
                                 || self.attack_can_fly()?
                                 || self.summon.as_ref().is_some_and(|s| s.launch.is_some()))
                                 && z >= 0.)),
@@ -523,12 +562,19 @@ impl Monster {
                 }
                 self.receive_flight(&p)?;
                 self.receive_tempester_hover(&p);
+                if zepplin_height {
+                    self.receive_zepplin_hover(&p);
+                }
                 if let Some(s)=&mut self.lord && matches!(self.state,State::Custom(0)|State::Waiting|State::Moving) {
                     s.vertical=(p.acceleration[2]!=0).then_some(crate::physics::MotionAxis{
                         position:z,velocity:p.velocity[2],acceleration:p.acceleration[2],acceleration_remaining_ms:p.remaining[2],
                     });
                 }
-                if self.act_vertical.is_some() || self.act_movement.as_ref().is_some_and(|act| act.can_change_height) {
+                // 522090 只由控制席写入塔顶，副本记录 04 的离地速度，换主后可接续重力。
+                if let Some(s) = &mut self.piper {
+                    s.tower_height = tower_height || (s.tower_height && z > 0.);
+                }
+                if tower_height || self.act_vertical.is_some() || self.act_movement.as_ref().is_some_and(|act| act.can_change_height) {
                     self.act_vertical=(z>0. || p.velocity[2]>0.).then_some(p.velocity[2]);
                 }
                 self.warp_motion();
@@ -538,13 +584,18 @@ impl Monster {
                     exec.velocity = p.velocity;
                 }
                 self.walking_velocity.copy_from_slice(&p.velocity[..2]);
-                self.sync.motion = Some((p, now));
+                let corrected_at = received_at.filter(|_| zepplin_height || self.zepplin_firing()).unwrap_or(now);
+                self.sync.motion = Some((p, corrected_at));
                 if !self.soldier_sleeping() && !self.knight_defending()
                     && matches!(self.state, State::Waiting | State::Moving) {
                     self.switch(self.walk_state(), now)?;
                 }
             }
             ObjectMessage::State(p) => {
+                if self.zepplin.is_some() && p.state >= FIRST_CUSTOM_STATE {
+                    let at = received_at.filter(|&at| at.wrapping_sub(now) >= 0).unwrap_or(now);
+                    return self.receive_zepplin_state(&p, at);
+                }
                 if self.huntress.is_some() && p.state >= FIRST_CUSTOM_STATE {
                     return match (p.state,p.arguments.as_slice()) {
                         (17,[0x111,id,job]) if u16::try_from(*id).is_ok() =>
@@ -753,7 +804,9 @@ impl Monster {
                         }
                         return Ok(true);
                     } else if !resuming || next != self.state {
-                        self.switch_from(next, now, None, true)?;
+                        let start = received_at.filter(|&at| matches!(next, State::Attack(_))
+                            && at.wrapping_sub(now) >= 0).unwrap_or(now);
+                        self.switch_from(next, start, None, true)?;
                         if matches!(next, State::Attack(_)) { self.accept_rune_arguments(&p.arguments); }
                         if self.data.attack_motion.kinol.is_some() && matches!(next, State::Attack(_)) {
                             self.attack_motion.line = p.arguments.get(1).copied();
@@ -789,6 +842,7 @@ impl Monster {
                     }
                 }
                 self.hp = p.requested;
+                self.hela_hp_speech(p.requested);
             }
             ObjectMessage::Destroy(_) if !self.is_map_monster() => {
                 // 17 可以直接注销活体，也可能紧跟 05 和 0C 到达。后一种情况保留死亡特效时钟。
@@ -959,6 +1013,12 @@ impl Battle {
                 // 末动作在各端依 05 独立建立。已分配席位号的子物件才需要回放 33。
                 let behavior = BehaviorPacket::decode_body(&p.body)?;
                 if behavior.source[0] != MAP_OBJECT_NETWORK {
+                    // 944736 触发本席 ACT 时，先交付碰撞源的 13h，再交付成功事件的 33h 和预警 15h。
+                    for hit in self.hits.extract_if(.., |hit| hit.attacker == behavior.source
+                        && m.objects.instances.iter().any(|o| o.peer_id == Some(hit.attacker) && o.target_reports_contact()))
+                    {
+                        out.push(ObjectMessage::Hit(hit).message()?);
+                    }
                     out.push(p);
                     let first = out.len() - 1;
                     let mut position = first;
@@ -1287,11 +1347,21 @@ impl Battle {
         if let ObjectMessage::Destroy(id) = message
             && sender != self.roster.local
             && let Some(seat) = self.roster.members.iter().position(|a| *a == Some(sender))
-            && id[0] == passive_network(seat as u8)
+            && self.monster_projectile_sender(sender, id).unwrap_or(id[0] == passive_network(seat as u8))
         {
             for m in &mut self.monsters {
                 if m.objects.receive_registered_removal(id)? {
                     self.summons.last_sources.remove(&id);
+                    // 523287 发出 17h 后，4A8B4D 仍能在同一轮执行越地召唤。已完成或
+                    // 部分交付的动作不能重新登记，合法的单次声明仍由 16h 按来源消费。
+                    if self.summons.active_deliveries.remove(&id).is_none()
+                        && id[0] == passive_network(seat as u8)
+                        && !self.summons.delivered_actions.contains(&id)
+                        && let Some(source) = last_action::Source::landing(
+                            sender, id, &mut m.objects, received_at.unwrap_or(m.last.unwrap_or(m.created)))?
+                    {
+                        self.summons.last_sources.insert(id, source);
+                    }
                     return Ok(true);
                 }
             }
@@ -1418,7 +1488,7 @@ impl Battle {
         }
         let division=m.info.monster_index==71 && matches!(&message,ObjectMessage::State(p) if p.state==18);
         let spirit_removed = m.fighting_spirit.is_some() && matches!(&message, ObjectMessage::Destroy(_));
-        let accepted = m.receive(map, message)?;
+        let accepted = m.receive_at(map, message, received_at)?;
         if accepted && let Some((id, start)) = m.native.repair.take() {
             let team = m.team();
             self.start_repair(team, id, start);
@@ -1430,10 +1500,10 @@ impl Battle {
 
     /// 944433 按来源身份恢复本体或已同步的独立对象。伤害属性取自对应技能，不能从队友接收扣血值。
     pub fn receive_hit(&mut self, player: &mut PlayerCharacter, packet: HitPacket) -> Result<bool> {
-        if let Some([0x111,sender])=player.runtime.network_identity {
-            if let Some(accepted)=self.receive_oil_hit(sender,&packet,player){
-                if self.has_object(packet.attacker) ||self.monsters.iter().any(|m|m.identity()==packet.attacker) ||player.objects.instances.iter().any(|o|o.peer_id==Some(packet.attacker)&&o.device_attack()){return Ok(accepted);}
-            }
+        if let Some([0x111, sender]) = player.runtime.network_identity
+            && let Some(accepted) = self.receive_oil_hit(sender, &packet, player, None)
+        {
+            return Ok(accepted);
         }
         if let Some(a)=self.apcs.iter_mut().find(|a|a.owns(packet.attacker)){
             let Some([0x111,sender])=player.runtime.network_identity else{return Ok(false)};

@@ -185,23 +185,23 @@ impl PartyRegistry {
                 ..Default::default()
             });
             let identity = if record.grade != m.record.grade {
-                let mut expert = (0, 0);
+                let mut profile = dnf_protocol::player::PublicProfile::default();
                 let (mut user, stamina) =
-                    CurrentCharacterInfo::read_users(&m.identity.body, |_, p| {
-                        expert = (p.expert_job, p.expert_experience)
+                    CurrentCharacterInfo::read_users(&m.identity.body, |actor, p| {
+                        if actor == id { profile = p; }
                     })?
                     .remove(&id)
                     .context("missing PVP identity")?;
                 user.pvp_grade = record.grade;
                 Some(notification(
                     USERINFO,
-                    CurrentCharacterInfo::body_with_expert(
+                    CurrentCharacterInfo::body_with_profile(
                         id,
                         &user,
                         &user.appearance,
                         stamina,
                         crate::SERVER_GROUP,
-                        expert,
+                        profile,
                     )?,
                 ))
             } else {
@@ -214,7 +214,7 @@ impl PartyRegistry {
             )? == 1, "stale PVP progress");
             tx.execute(
                 "INSERT INTO pvp_record(character_id,wins,losses) VALUES(?1,?2,?3)
-                ON CONFLICT(character_id) DO UPDATE SET wins=excluded.wins,losses=excluded.losses",
+                ON DUPLICATE KEY UPDATE wins=VALUES(wins),losses=VALUES(losses)",
                 params![m.row.id, record.wins, record.losses],
             )?;
             updates.push((id, record, identity));

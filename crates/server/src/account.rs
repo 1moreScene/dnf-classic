@@ -22,22 +22,14 @@ fn hash(password: &str) -> Result<String> {
 impl Shared {
     /// 注册、登录从连接池独立借用连接，口令派生和账号 SQL 都不占用游戏状态锁。
     fn account_db<T>(&self, run: impl FnOnce(&crate::db::Connection) -> Result<T>) -> Result<T> {
-        if let Some(pool) = &self.pool {
-            return run(&crate::db::Connection::from_pool(pool.clone()));
-        }
-        let store = self
-            .lane(crate::channel::OPEN[0])
-            .store
-            .lock()
-            .map_err(|_| anyhow::anyhow!("store poisoned"))?;
-        run(&store.database)
+        run(&crate::db::Connection::from_pool(self.pool.clone()))
     }
 
     /// 唯一约束原子裁决并发注册；重复账号不覆盖原口令，也不分配角色或授权。
     fn register(&self, name: &str, password: &str) -> Result<Vec<u8>> {
         let encoded = hash(password)?;
-        self.account_db(|db|db.execute(
-                "INSERT INTO accounts(account_name,password) VALUES(?1,?2) ON CONFLICT(account_name) DO NOTHING",
+        self.account_db(|db|db.insert_if_absent(
+                "INSERT INTO accounts(account_name,password) VALUES(?1,?2)",
                 (name, encoded),
             ))?;
         // 新建和重名均完成同一派生与 INSERT，响应只表示请求已处理。

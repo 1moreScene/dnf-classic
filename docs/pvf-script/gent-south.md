@@ -62,7 +62,7 @@ Stomping1 第 3 帧除主体的七条 SUB ANI 外，另在前方 90 创建 21031
 
 ## 巨枪多里安的到期帧
 
-Shoot 第 2 帧以 Bullet.ptl 创建 8332，等级 40，命中时由 ExsViperBullet.act 创建 22239，等级 60。Shoot1 第 2 帧以 Bullet1.ptl 创建 8848，等级 60。Biggunready.act 第一次进入保存两份时钟，每隔 1000 毫秒筛选 800 内的角色施加 `[PULL APPENDAGE] 4 2 5000`，独立的 5000 毫秒条件在当前位置创建 8849 并销毁 8848。BiggunEx.act 在 Z=65 播放 Exp1 和层级 -15 的 Exp2，ATK 为光属性魔法伤害。
+Shoot 第 2 帧以 Bullet.ptl 创建 8332，等级 40，命中时由 ExsViperBullet.act 创建 22239，等级 60。[主弹和爆炸的独立命中](monster-object-followups.md)覆盖单人和双席。Shoot1 第 2 帧以 Bullet1.ptl 创建 8848，等级 60。Biggunready.act 第一次进入保存两份时钟，每隔 1000 毫秒筛选 800 内的角色施加 `[PULL APPENDAGE] 4 2 5000`，独立的 5000 毫秒条件在当前位置创建 8849 并销毁 8848。BiggunEx.act 在 Z=65 播放 Exp1 和层级 -15 的 Exp2，ATK 为光属性魔法伤害。
 
 旧实现先从 PTL 到期返回，因而同在 5000 毫秒的行为被丢弃。93D27D 到 93D2B0 在达到寿命时清除 +B0，仍会经 93D2C0 到 93D48D 求本次位置。4AC149 为普通被动对象设置类型 21h，4A8A3D 的 +2C(2) 不成立。4A8B07 先更新动画，4A8B4D 调用 AE7840 推进当前 ACT。4A8B75 才调用 +194，通用对象为 4AAE90。4AAEDA 通过 4A8E70 检查控制权，再以运动 +34 的 4A23F0 读取存活位并在 4AAEFF 调用 +170(0)。实现保留末帧坐标和行为的顺序，已联网的观察端等待 17h。普通地形阻挡仍走原物件的移动碰撞入口。
 

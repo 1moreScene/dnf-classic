@@ -10,6 +10,7 @@ fn cash_shop_catalog() -> Result<()> {
     assert_eq!(rules.goods.len(), 20725);
     assert_eq!(rules.goods[&120000].period, Some(1));
     assert_eq!(rules.goods[&100001].price, Some([0, 0, 1400]));
+    assert_eq!(rules.countdown_coin(), Some((100004, 150)));
     assert_eq!(rules.goods[&80001031].extra, [-1, -1]);
     assert_eq!(rules.recommended.values().map(Vec::len).sum::<usize>(), 343);
     assert_eq!((rules.bonus.len(), rules.max_gift_count), (4, 10));

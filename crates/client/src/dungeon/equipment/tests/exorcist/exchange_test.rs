@@ -207,7 +207,7 @@ fn exercise(cases: impl IntoIterator<Item = Exchange>) -> Result<()> {
             }
             let mut out = vec![];
             p.update(now, &held, None)?;
-            p.apply_before_collisions(Some(&mut out))?;
+            p.apply_notifications(Some(&mut out))?;
             p.objects.advance(now, p.runtime.position(), true)?;
             p.objects.publish_creations(0, &mut out)?;
             let q = &mut peer.others[0].active.player;

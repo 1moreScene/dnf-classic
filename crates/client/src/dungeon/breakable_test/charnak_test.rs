@@ -2,6 +2,9 @@
 use super::*;
 use dnf_protocol::{dungeon::MapCreateInfo, peer::MAP_OBJECT_NETWORK};
 
+#[path = "charnak_totem_test.rs"]
+mod totem;
+
 /// 核对普通、任务和封印房，特殊行要从通道后起算，场景绘制表与动态对象不能同时持有同一行。
 #[test]
 fn charnak_map_rows() -> Result<()> {
@@ -87,7 +90,7 @@ fn charnak_totem_room() -> Result<()> {
     let mut assets = Assets::open(&root)?;
     let maps = MapCatalog::load(&assets.pvf)?;
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::mobile()?;
+    let mut canvas = Canvas::desktop()?;
     for (map, id) in [(16013, 8440), (16010, 8442)] {
         let (mut scene, mut active) =
             benchmark_room::setup_level(&mut assets, 0, 0, (6, 141), 27675, 60)?;

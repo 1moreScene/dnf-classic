@@ -180,13 +180,12 @@ impl Target {
         self.adjust_damage_with(value, reductions, |_, v| v)
     }
     /// 4C5DB0 保持每项附加的先后顺序，插入其他 +30 消费者时也只遍历一次。
-    pub(crate) fn adjust_damage_with(
+    pub(crate) fn adjust_damage_with<R: Into<crate::jobs::common::DamageReduction>>(
         &self,
         mut value: i32,
-        reductions: impl Iterator<Item = (u64, i32)>,
+        reductions: impl Iterator<Item = (u64, R)>,
         mut before: impl FnMut(u64, i32) -> i32,
     ) -> i32 {
-        use crate::jobs::common::reduce_damage;
         let mut reductions = reductions.peekable();
         // 4C1C82 → 4C5DB0 循序传递同一伤害指针，各阶段单独截断。
         for web in &self.web {
@@ -195,14 +194,14 @@ impl Target {
                 while let Some((order, percent)) =
                     reductions.next_if(|&(order, _)| order < web.order)
                 {
-                    value = reduce_damage(before(order, value), percent);
+                    value = percent.into().apply(before(order, value));
                 }
                 value = before(web.order, value);
                 value = value.wrapping_add(value.wrapping_mul(clock.percent) / 100);
             }
         }
         for (order, percent) in reductions {
-            value = reduce_damage(before(order, value), percent);
+            value = percent.into().apply(before(order, value));
         }
         before(u64::MAX, value)
     }

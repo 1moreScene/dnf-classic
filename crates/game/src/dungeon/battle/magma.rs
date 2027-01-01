@@ -18,6 +18,8 @@ pub(super) struct Parameters {
 pub(super) struct Instance {
     summoned: u8,
     accelerated: bool,
+    armor_announced: bool,
+    dispel_announced: bool,
     charge: u8,
     impact: bool,
     web: bool,
@@ -98,6 +100,7 @@ impl Monster {
             self.magma.charge = 0;
             self.magma.impact = false;
             self.magma.web = false;
+            self.magma.dispel_announced = false;
         }
     }
     /// 7DDAF0 两个一次性阈值分别召唤亚德炎和吞灵者；4FAB70 统一处理对象身份和 16h。
@@ -151,7 +154,17 @@ impl Monster {
                         )?;
                     }
                     self.queue_native_summon(50069, p.ints[2] as u8, false, [x, y, z])?;
+                    // 7DDD69、7DDEF9 各段创建吞灵者后均请求相同下标。
+                    self.request_speech(24, Some(2), false);
                     self.magma.summoned |= 1 << stage;
+                }
+            }
+            id if native_rtti::titan(id) && !self.magma.armor_announced => {
+                let rate = p.ints[0] as f32 * 0.01_f32;
+                if f64::from(self.hp as f32) <= f64::from(self.max_hp() as f32) * f64::from(rate) {
+                    // 7DE4C3 只在首次创建霸体附加时发言，恢复后重挂走 7DE4C9。
+                    self.magma.armor_announced = true;
+                    self.request_speech(24, Some(4), false);
                 }
             }
             id if native_rtti::hela(id) => {
@@ -192,6 +205,11 @@ impl Monster {
             return Ok(());
         };
         let slot = self.data.skills[i].index;
+        // 7DE6B8 只跳过控制端建物，7DE6EB 两端均在第十一帧发言一次。
+        if native_rtti::titan(self.info.monster_index) && slot == 2 && frame == 11 && !self.magma.dispel_announced {
+            self.magma.dispel_announced = true;
+            self.request_speech(24, Some(5), false);
+        }
         let charge = if native_rtti::atlas(self.info.monster_index) {
             slot == 2
         } else {
@@ -483,20 +501,63 @@ impl Monster {
             })
     }
 }
+impl FireContact {
+    /// 角色与 APC 的本体读取当前攻击信息。投射物另查自身 ATK，不能套用投手的武器属性。
+    fn character(player: &PlayerCharacter) -> Option<Self> {
+        let r = &player.runtime;
+        let attacker = r.network_identity?;
+        let attack = &r.resources.motions.attack;
+        (r.attack_enabled && !r.hp.dead && attack.elemental_properties.contains(&0)).then(|| Self {
+            attacker,
+            root: attacker,
+            team: r.combat_team().into(),
+            confused: IsValidActiveStatus(r, ActiveStatus::Confuse),
+            permissions: attack.into(),
+        })
+    }
+
+    /// 944433 按发起席的本体或已创建物件复查属性。对端不拿到包时刻的动画重新判交。
+    fn from_actor(player: &PlayerCharacter, attacker: [u16; 2], network: u16) -> Option<Self> {
+        if player.runtime.network_identity == Some(attacker) {
+            return Self::character(player);
+        }
+        let o = player
+            .objects
+            .instances
+            .iter()
+            .find(|o| o.peer_id == Some(attacker))?;
+        Self::object(o, network, None)
+    }
+}
+
 impl Battle {
-    /// 4FA010 / 944433 的物件目标没有 STUCK 属性分支，沿用 object_hit 的 false 与原 13 六分量。
+    /// 4FA010 按首个有效火属性攻击判交。未铺油时不分配攻击框，也不复制房间对象。
     pub(super) fn attack_explosive_oils(
         &mut self,
         player: &mut PlayerCharacter,
-        _now: i32,
+        others: &[&PlayerCharacter],
         online: bool,
     ) -> Result<()> {
-        if !self.monsters.iter().any(|m| {
-            m.objects
-                .instances
-                .iter()
-                .any(|o| !o.dead && o.is_explosive_oil() && !o.oil_ignited())
-        }) {
+        use std::borrow::Cow;
+        let oils = |o: &PassiveObject| {
+            !o.dead && o.is_explosive_oil() && !o.oil_ignited() && o.damage_box_enabled
+        };
+        let actors = std::iter::once(&*player)
+            .chain(self.apcs.iter().map(|a| &a.player))
+            .chain(others.iter().copied());
+        let mut targets = self
+            .monsters
+            .iter()
+            .flat_map(|m| &m.objects.instances)
+            .map(|o| (o, true))
+            .chain(
+                actors
+                    .flat_map(|a| &a.objects.instances)
+                    .map(|o| (o, false)),
+            )
+            .filter(|(o, _)| oils(o))
+            .peekable();
+        if targets.peek().is_none() {
             return Ok(());
         }
         let local = self.local_actor();
@@ -506,67 +567,96 @@ impl Battle {
         let network = dnf_protocol::peer::passive_network(seat as u8);
         let mut sources = vec![];
         for m in &self.monsters {
-            if let Some(source) = m.fire_body(local) {
+            if let Some(source) = m.fire_body(local)
+                && let Some(frame) = m.animation.current_frame()
+            {
                 sources.push((
                     source,
-                    m.animation
-                        .current_frame()
-                        .map(|f| f.attack_boxes.as_slice())
-                        .unwrap_or_default(),
+                    Cow::Borrowed(frame.attack_boxes.as_slice()),
                     m.position(),
                     m.right,
+                    false,
                 ));
             }
             for o in &m.objects.instances {
                 if let Some(source) = FireContact::object(o, network, Some(m)) {
-                    sources.push((source, o.attack_box_slice(), o.position(), o.motion.right));
+                    sources.push((
+                        source,
+                        Cow::Borrowed(o.attack_box_slice()),
+                        o.position(),
+                        o.motion.right,
+                        false,
+                    ));
                 }
             }
         }
-        for o in &player.objects.instances {
-            if o.device_attack()
-                && let Some(source) = FireContact::object(o, network, None)
-            {
-                sources.push((source, o.attack_box_slice(), o.position(), o.motion.right));
+        // 本机角色对怪物对象的普通命中已经由 attack_grabbing_legs 交给完整的六次回调。
+        let apcs = self
+            .apcs
+            .iter()
+            .filter(|a| a.master == Some(local) && !a.acknowledged && !a.unsummoning())
+            .map(|a| (&a.player, false));
+        for (actor, hero) in std::iter::once((&*player, true)).chain(apcs) {
+            if let Some(source) = FireContact::character(actor) {
+                let r = &actor.runtime;
+                sources.push((
+                    source,
+                    Cow::Owned(r.resources.motions.current_attack_boxes()),
+                    r.position(),
+                    GetDirection(&r.resources) == MovementDirection::Right,
+                    hero,
+                ));
+            }
+            for o in &actor.objects.instances {
+                if let Some(source) = FireContact::object(o, network, None) {
+                    sources.push((
+                        source,
+                        Cow::Borrowed(o.attack_box_slice()),
+                        o.position(),
+                        o.motion.right,
+                        hero && !o.device_attack(),
+                    ));
+                }
             }
         }
-        if sources.is_empty() {
-            return Ok(());
-        }
-        // 同一帧只借用一次攻击框。逐个油迹确定首个有效接触后再写入，避免复制全部 ANI 攻击框。
         let mut pending = vec![];
-        for (m, monster) in self.monsters.iter().enumerate() {
-            for (index, oil) in monster.objects.instances.iter().enumerate() {
-                if oil.dead || !oil.is_explosive_oil() || oil.oil_ignited() {
+        for (oil, monster) in targets {
+            for (source, boxes, position, right, ordinary) in &sources {
+                if monster && *ordinary || boxes.is_empty() || !source.permits(oil) {
                     continue;
                 }
-                for (source, boxes, position, right) in &sources {
-                    if !source.permits(oil) {
-                        continue;
-                    }
-                    let Some(bounds) = crate::collision::intersect_animation_boxes(
-                        boxes,
-                        *position,
-                        *right,
-                        oil.damage_boxes(),
-                        oil.position(),
-                        oil.motion.right,
-                    ) else {
-                        continue;
-                    };
-                    pending.push((m, index, source.attacker, bounds));
+                if let Some(bounds) = crate::collision::intersect_animation_boxes(
+                    boxes,
+                    *position,
+                    *right,
+                    oil.damage_boxes(),
+                    oil.position(),
+                    oil.motion.right,
+                ) {
+                    pending.push((source.attacker, oil.local_identity(), bounds));
                     break;
                 }
             }
         }
-        for (m, index, attacker, bounds) in pending {
-            let oil = &mut self.monsters[m].objects.instances[index];
-            oil.explosive_oil_contact(true);
+        for (attacker, target, bounds) in pending {
+            if let Some(oil) = self
+                .monsters
+                .iter_mut()
+                .flat_map(|m| &mut m.objects.instances)
+                .chain(
+                    self.apcs
+                        .iter_mut()
+                        .flat_map(|a| &mut a.player.objects.instances),
+                )
+                .chain(&mut player.objects.instances)
+                .find(|o| o.local_identity() == target && o.is_explosive_oil())
+            {
+                oil.explosive_oil_contact(true);
+            } else if !self.record_remote_oil(player, attacker, target) {
+                continue;
+            }
             let packet = crate::global::network::SendHitObjectPacketWithNoStuck(
-                player,
-                attacker,
-                oil.local_identity(),
-                bounds,
+                player, attacker, target, bounds,
             );
             if online {
                 self.hits.push(packet);
@@ -574,56 +664,122 @@ impl Battle {
         }
         Ok(())
     }
-    /// 怪物本体或已创建物件的火属性 13 只更新油迹，后续创建仍由油迹原控制端执行。
-    pub(super) fn receive_oil_hit(
+
+    /// 其他队员的油迹只由其控制席结算。在 17h 到达前，同一攻击的历史阻止逐帧重发 13h。
+    fn record_remote_oil(
+        &mut self,
+        player: &mut PlayerCharacter,
+        attacker: [u16; 2],
+        target: [u16; 2],
+    ) -> bool {
+        let key = crate::global::network::GetObjectId(target);
+        for p in std::iter::once(player).chain(self.apcs.iter_mut().map(|a| &mut a.player)) {
+            if p.runtime.network_identity == Some(attacker) {
+                return AddHitObject(&mut p.runtime.resources.motions.hit_history, key);
+            }
+            if let Some(o) = p
+                .objects
+                .instances
+                .iter_mut()
+                .find(|o| o.peer_id == Some(attacker))
+            {
+                return o.with_collision_history_mut(|h| AddHitObject(h, key));
+            }
+        }
+        for m in &mut self.monsters {
+            if m.identity() == attacker {
+                return AddHitObject(&mut m.grass_history, key);
+            }
+            if let Some(o) = m
+                .objects
+                .instances
+                .iter_mut()
+                .find(|o| o.peer_id == Some(attacker))
+            {
+                return o.with_collision_history_mut(|h| AddHitObject(h, key));
+            }
+        }
+        false
+    }
+
+    /// 944433 的非活动受体没有 STUCK。13h 只登记点燃，油迹的控制席随后单独发 15h 和 17h。
+    pub fn receive_oil_hit(
         &mut self,
         sender: u16,
         p: &dnf_protocol::peer::HitPacket,
-        player: &PlayerCharacter,
+        player: &mut PlayerCharacter,
+        other: Option<&mut PlayerCharacter>,
     ) -> Option<bool> {
-        let at = self.monsters.iter().position(|m| {
-            m.objects
-                .instances
+        let lookup =
+            |o: &&PassiveObject| o.peer_id == Some(p.target) && o.is_explosive_oil() && !o.dead;
+        let monster = self
+            .monsters
+            .iter()
+            .flat_map(|m| &m.objects.instances)
+            .find(lookup);
+        let target = monster.or_else(|| {
+            self.apcs
                 .iter()
-                .any(|o| o.peer_id == Some(p.target) && o.is_explosive_oil() && !o.dead)
+                .map(|a| &a.player)
+                .chain(std::iter::once(&*player))
+                .chain(other.as_deref())
+                .flat_map(|a| &a.objects.instances)
+                .find(lookup)
         })?;
         let Some(seat) = self.roster.members.iter().position(|a| *a == Some(sender)) else {
             return Some(false);
         };
-        let network = dnf_protocol::peer::passive_network(seat as u8);
-        let target = self.monsters[at]
-            .objects
-            .instances
-            .iter()
-            .find(|o| o.peer_id == Some(p.target))?;
-        let fire = self.monsters.iter().any(|m| {
-            m.identity() == p.attacker && m.fire_body(sender).is_some_and(|v| v.permits(target))
-                || m.objects.instances.iter().any(|o| {
-                    o.peer_id == Some(p.attacker)
-                        && FireContact::object(o, network, Some(m))
-                            .is_some_and(|v| v.permits(target))
-                })
-        }) || player.objects.instances.iter().any(|o| {
-            o.peer_id == Some(p.attacker)
-                && o.device_attack()
-                && FireContact::object(o, network, None).is_some_and(|v| v.permits(target))
-        });
-        if !fire
-            || sender == self.roster.local
+        if sender == self.roster.local
+            || player.runtime.network_identity != Some([0x111, sender])
             || p.stuck
             || !f32::from_bits(p.contact_x_bits).is_finite()
+            || p.contact_remaining[2..].iter().any(|&v| v < 0)
         {
             return Some(false);
         }
-        let oil = self.monsters[at]
-            .objects
-            .instances
-            .iter_mut()
-            .find(|o| o.peer_id == Some(p.target))
-            .unwrap();
-        if oil.oil_ignited() {
+        let network = dnf_protocol::peer::passive_network(seat as u8);
+        let from_player = FireContact::from_actor(player, p.attacker, network);
+        if monster.is_some()
+            && from_player.is_some()
+            && !player
+                .objects
+                .instances
+                .iter()
+                .any(|o| o.peer_id == Some(p.attacker) && o.device_attack())
+        {
+            return None;
+        }
+        let fire = from_player.is_some_and(|v| v.permits(target))
+            || self.apcs.iter().any(|a| {
+                a.master == Some(sender)
+                    && !a.acknowledged
+                    && !a.unsummoning()
+                    && FireContact::from_actor(&a.player, p.attacker, network)
+                        .is_some_and(|v| v.permits(target))
+            })
+            || self.monsters.iter().any(|m| {
+                m.identity() == p.attacker && m.fire_body(sender).is_some_and(|v| v.permits(target))
+                    || m.objects.instances.iter().any(|o| {
+                        o.peer_id == Some(p.attacker)
+                            && FireContact::object(o, network, Some(m))
+                                .is_some_and(|v| v.permits(target))
+                    })
+            });
+        if !fire || target.oil_ignited() || !target.damage_box_enabled {
             return Some(false);
         }
+        let oil = self
+            .monsters
+            .iter_mut()
+            .flat_map(|m| &mut m.objects.instances)
+            .chain(
+                self.apcs
+                    .iter_mut()
+                    .flat_map(|a| &mut a.player.objects.instances),
+            )
+            .chain(&mut player.objects.instances)
+            .chain(other.into_iter().flat_map(|a| &mut a.objects.instances))
+            .find(|o| o.peer_id == Some(p.target) && o.is_explosive_oil())?;
         oil.explosive_oil_contact(true);
         Some(true)
     }

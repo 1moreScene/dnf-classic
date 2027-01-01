@@ -6,7 +6,7 @@ use crate::db::Connection;
 
 /// ReadEventRuntimeCore 使用原表和条件。没有启用活动 36 时不因 DGN 声明自动刷怪。
 pub(in crate::dungeon) fn enabled(db: &Connection) -> Result<bool> {
-    Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM dnf_event_log WHERE event_type=36 AND start_time<=unixepoch() AND end_time=0)",
+    Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM dnf_event_log WHERE event_type=36 AND start_time<=UNIX_TIMESTAMP() AND end_time=0)",
         [], |r| r.get(0))?)
 }
 

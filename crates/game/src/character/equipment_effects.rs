@@ -184,6 +184,8 @@ impl EquipmentEvent {
 
 #[derive(Default, Debug, Clone)]
 pub struct EventContext {
+    /// 装备事件入口遍历的槽数。42B850 复活只遍历前十九槽，普通帧保留完整穿戴表。
+    pub slot_count: Option<u8>,
     pub status_probability: [i32; ActiveStatus::ALL.len()],
     pub mode: i32,
     pub target: Option<[u16; 2]>,
@@ -859,6 +861,9 @@ impl EquipmentEffects {
         let mut results = vec![];
         for state in &mut self.sources {
             let source = &state.source;
+            if ctx.slot_count.is_some_and(|end| source.slot >= end) {
+                continue;
+            }
             for (index, condition) in source.conditions.iter().enumerate() {
                 let jar=source.item==26033 && source.enchant.is_none() && source.set.is_none();
                 if jar && index!=0 {continue;}

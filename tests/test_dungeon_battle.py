@@ -35,16 +35,17 @@ def walk(dx, dy):
     return keys
 
 
-def route(grid, start, goal):
+def route(grid, start, goal, *, margin=True):
     """由地图只读通行样本找通向目标的最近可站立点。"""
     def point(x, y):
         """半格中心对应的世界坐标。"""
         return x * 8, y * 6
 
     # 避开图块边缘，避免加速度和采样误差让脚底在拐角处碰撞。
-    grid = [''.join('1' if min(x, y) and x+1 < len(row) and y+1 < len(grid)
-                    and all(grid[j][x-1:x+2] == '111' for j in (y-1, y, y+1)) else '0'
-                    for x in range(len(row))) for y, row in enumerate(grid)]
+    if margin:
+        grid = [''.join('1' if min(x, y) and x+1 < len(row) and y+1 < len(grid)
+                        and all(grid[j][x-1:x+2] == '111' for j in (y-1, y, y+1)) else '0'
+                        for x in range(len(row))) for y, row in enumerate(grid)]
     origin = min(((x, y) for y, row in enumerate(grid) for x, v in enumerate(row) if v == '1'),
                  key=lambda p: math.dist(point(*p), start))
     queue = deque([origin])
@@ -158,18 +159,45 @@ class DungeonBattle(unittest.TestCase):
         """装备装扮时独立核对通知 35 偏移 13、当次经验增量和持久化结果。"""
         self.settlement(None, 10, avatar=True)
 
+    def test_stacked_clear_bonuses(self):
+        """同一局穿装扮、带出战宠物并使用秘药，SSS 评分和各项加成独立取整。"""
+        self.settlement(None, 10, avatar=True, creature=True, potion=True, top_rank=True)
+
+    def test_inactive_avatar_settlement(self):
+        """进图穿戴的装扮结算时已到期，另有一件永久装扮仅放在背包，均不能加经验。"""
+        self.settlement(None, 10, expired_avatar=True)
+
     def test_idle_cards(self):
         """结算后不提交选牌，频道只下发免费牌并在一分钟后自动返回城镇。"""
         self.settlement(None, 10, idle=True)
 
-    def settlement(self, channel, percent, boss_first=False, avatar=False, return_after_clear=False, idle=False, potion=False, guild=False):
+    def settlement(self, channel, percent, boss_first=False, avatar=False, return_after_clear=False,
+                   idle=False, potion=False, guild=False, *, creature=False, expired_avatar=False, top_rank=False):
         """通过同一实际通关路径核对通知 35 的频道经验与奖励席位。"""
-        p, values = self.loading_peer(channel=channel, avatar=avatar, materials=[(3,7559,1)] if potion else (),
+        p, values = self.loading_peer(channel=channel, avatar=avatar or expired_avatar, creature=creature,
+                                      materials=[(3,7559,1)] if potion else (),
                                       level=18 if return_after_clear else None, last_point=return_after_clear)
 
+        growth_frames = []
+
         def receive():
-            """十八级击杀低级怪物时经验可能为零，仅在该用例接收可选的进度帧。"""
+            """区分清房后宠物升级的详情和任务通知，以及十八级击杀低级怪时可选的进度帧。"""
             frame = p.receive()
+            while creature and frame[:2] in ((0, 102), (0, 103)):
+                if frame[1] == 102:
+                    level, exp = struct.unpack("<BI", frame[2])
+                    self.assertEqual(exp, len(growth_frames) + 1)
+                    self.assertGreaterEqual(level, growth_frames[-1] if growth_frames else 1)
+                    growth_frames.append(level)
+                else:
+                    instance, stomach = struct.unpack("<II", frame[2])
+                    self.assertGreater(instance, 0)
+                    self.assertLess(stomach, 100)
+                frame = p.receive()
+            if creature and frame[:2] == (0, 2):
+                self.assertEqual(frame[2][0], 1)
+                self.assertEqual(p.receive()[:2], (0, 21))
+                frame = p.receive()
             if return_after_clear and frame[:2] == (0, 37):
                 self.assertEqual(frame[2][0], 18)
                 frame = p.receive()
@@ -207,7 +235,7 @@ class DungeonBattle(unittest.TestCase):
                 compare = guild and not checked and normal_kills.get(key, 0) >= 5
                 if compare:
                     with closing(mysql_database.Session(db_path)) as db, db:
-                        db.execute("INSERT INTO guilds VALUES(1,'Citris','citris')")
+                        db.execute("INSERT INTO guilds(guild_id,name) VALUES(1,'Citris')")
                         db.execute("INSERT INTO guild_state(guild_id,master) SELECT 1,character_id FROM characters")
                         db.execute("INSERT INTO guild_members SELECT character_id,1,1 FROM characters")
                         db.execute("INSERT INTO guild_skills VALUES(1,201,20)")
@@ -297,16 +325,33 @@ class DungeonBattle(unittest.TestCase):
         p.send(127, check)
         with closing(mysql_database.Session(db_path)) as db:
             previous = db.execute('SELECT experience FROM character_progress').fetchone()[0]
+            if creature:
+                uid, growth = db.execute(
+                    'SELECT i.creature_uid,c.experience FROM character_items i JOIN character_creatures c '
+                    'USING(character_id,creature_uid) WHERE i.space=3 AND i.slot=19 AND i.item_id=63003'
+                ).fetchone()
+                self.assertGreater(uid, 0)
+                self.assertEqual(growth, rooms)
+                self.assertEqual(len(growth_frames), rooms)
+        if expired_avatar:
+            # 保留到期的穿戴行，核对命令 49 会重新核验期限，不依赖下次选角或在线清理。
+            with closing(mysql_database.Session(db_path)) as db, db:
+                self.assertEqual(db.execute(
+                    'UPDATE character_items SET expires_at=UNIX_TIMESTAMP() '
+                    'WHERE space=3 AND slot=0 AND item_id=39000'
+                ).rowcount, 1)
+                db.execute('INSERT INTO character_items(character_id,space,slot,item_id) '
+                           'SELECT character_id,1,0,39000 FROM characters WHERE name=?', ('加载校验',))
         if guild:
             self.assertTrue(checked)
             with closing(mysql_database.Session(db_path)) as db, db:
-                db.execute("INSERT INTO guilds VALUES(1,'Citris','citris')")
+                db.execute("INSERT INTO guilds(guild_id,name) VALUES(1,'Citris')")
                 db.execute("INSERT INTO guild_state(guild_id,master) SELECT 1,character_id FROM characters")
                 db.execute("INSERT INTO guild_members SELECT character_id,1,1 FROM characters")
                 db.execute("INSERT INTO guild_skills VALUES(1,201,10)")
-        p.send(49, bytes(28))
+        p.send(49, struct.pack('<16xHH8x', 70, 70) if top_rank else bytes(28))
         result, progress, permission = (p.receive() for _ in range(3))
-        if (potion or guild) and progress[2][0]>1:
+        if progress[2][0] > 1:
             # 地下城过滤街道身份帧，升级时单独发送详细属性。
             self.assertEqual((permission[:2],permission[2][0]),((0,2),1))
             permission=p.receive()
@@ -315,13 +360,19 @@ class DungeonBattle(unittest.TestCase):
         self.assertEqual((kind, opcode), (0, 35))
         base = struct.unpack_from('<I', reward, 1)[0]
         self.assertGreater(base, 0)
+        if top_rank:
+            self.assertEqual((result[2][0], result[2][6]), (99, 100))
+        rank_gain = base * 30 // 100 if top_rank else 0
         channel_gain = max(1, base * percent // 100) if percent else 0
         avatar_gain = max(1, base * 2 // 100) if avatar else 0
-        self.assertEqual(struct.unpack_from('<I', reward, 34)[0], channel_gain)
-        self.assertEqual(struct.unpack_from('<I', reward, 13)[0], avatar_gain)
+        pet_gain = max(1, base * 5 // 100) if creature else 0
         item_gain = base if potion else 0
-        self.assertEqual(struct.unpack_from('<I', reward, 22)[0], item_gain)
-        total = previous + base + channel_gain + avatar_gain + item_gain + (base*10//100 if guild else 0)
+        # 35 的 46 字节固定头，装扮在偏移 13，秘药在 22，频道在 34，出战宠物在 42。
+        self.assertEqual(struct.unpack_from('<4IB7I', reward, 1),
+                         (base, rank_gain, 0, avatar_gain, 0, 0, item_gain, 0, 0, channel_gain, 0, pet_gain))
+        total = previous + base + rank_gain + channel_gain + avatar_gain + pet_gain + item_gain
+        if guild:
+            total += base * 10 // 100
         self.assertEqual(struct.unpack_from('<I', progress[2], 1)[0], total)
         with closing(mysql_database.Session(db_path)) as db:
             self.assertEqual(db.execute('SELECT experience FROM character_progress').fetchone()[0], total)
@@ -361,6 +412,8 @@ class DungeonBattle(unittest.TestCase):
         p.send(46, bytes(16))
         self.assertEqual(p.receive(), (1, 46, b'\0\x15'))
         with closing(mysql_database.Session(db_path)) as db:
+            # 重复报告分数和翻牌后，通关经验仍只入账一次。
+            self.assertEqual(db.execute('SELECT experience FROM character_progress').fetchone()[0], total)
             self.assertEqual(db.execute('SELECT gold FROM character_progress').fetchone()[0],
                              original_gold + items.pop(0, 0) + gold)
             self.assertEqual(dict(db.execute('SELECT item_id,sum(additional) FROM character_items WHERE space=0 GROUP BY item_id')), items)
@@ -661,8 +714,9 @@ class DungeonBattle(unittest.TestCase):
                 if 0 < timing < 3200:
                     sample = next((f'finale-{t}' for t in (32, 1600, 2380, 2800)
                                    if timing >= t and f'finale-{t}' not in samples_taken), None)
-                if (stage == 'score' and b['result_ms'] >= 6600 or stage == 'rank' and b['result_ms'] >= 8200
-                        or stage == 'experience' and b['result_ms'] >= 10600 or stage in ('deal','cards')):
+                if (stage == 'score' and b['result_ms'] >= 6600 * 4 // 5
+                        or stage == 'rank' and b['result_ms'] >= 8200 * 4 // 5
+                        or stage == 'experience' and b['result_ms'] >= 10600 * 4 // 5 or stage in ('deal','cards')):
                     sample = stage
                 if sample and sample not in samples_taken:
                     samples_taken.add(sample)
@@ -839,6 +893,9 @@ class DungeonBattle(unittest.TestCase):
                     if goal is None or math.dist(goal, (tx, ty)) > 64:
                         goal = tx, ty
                         path = route(grid, (x, y), goal)
+                        # 狭窄拐角加一圈余量后可能无法接近目标。原始样本本身已检查角色脚底尺寸。
+                        if abs(path[0][0] - tx) > 84 or abs(path[0][1] - ty) > 32:
+                            path = route(grid, (x, y), goal, margin=False)
                     while path and math.dist(path[-1], (x, y)) <= 10:
                         path.pop()
                     if path:
@@ -866,8 +923,10 @@ class DungeonBattle(unittest.TestCase):
                                           math.dist(g['destination'], r['boss']), -g['destination'][1]))
                 tx, ty = gate['position']
                 if b["locked"]:
-                    # 回到已清空的旧房时需要先离开入口矩形，再按方向键过门。
-                    held = [{'Left':'ArrowRight','Right':'ArrowLeft','Down':'ArrowUp','Up':'ArrowDown'}[gate['direction']]]
+                    # 清场时可能还站在上一道门里。先离开脚下的门，再朝通往领主的出口寻路。
+                    entrance = min((g for g in r['gates'] if g['destination'] is not None),
+                                   key=lambda g: math.dist(g['position'], (x, y)))
+                    held = [{'Left':'ArrowRight','Right':'ArrowLeft','Down':'ArrowUp','Up':'ArrowDown'}[entrance['direction']]]
                     goal = None
                     continue
                 tx += {'Left': 50, 'Right': -50}.get(gate['direction'], 0)

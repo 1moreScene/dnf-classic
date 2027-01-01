@@ -43,6 +43,13 @@ impl super::TownScene {
     pub(crate) fn take_class_change(&mut self, now: u64) -> Option<(u8, u8)> {
         self.effects.take_change(now)
     }
+
+    /// 4B9D20 和 4B9740 使用同种父对象，按指定顺序向本机城镇角色挂接。
+    pub(crate) fn attach_local_animations(
+        &mut self, assets: &mut Assets, now: u64, layers: &[(&'static str, bool)],
+    ) -> Result<()> {
+        self.effects.attach(assets, now, layers)
+    }
 }
 
 impl AttachedAnimations {
@@ -130,11 +137,17 @@ impl AttachedAnimations {
         }
         assets.mount("town-level-up-resources.json")?;
         // 51F1C5 在父对象前插入 Blast1，后插入的 Blast2 位于父对象与 LevelUp 之间。
-        for (path, behind) in [
+        self.attach(assets, now_ms, &[
             ("Common/CommonEffect/Animation/Blast1.ani", true),
             ("Common/CommonEffect/Animation/Blast2.ani", false),
             ("Common/CommonEffect/Animation/LevelUp.ani", false),
-        ] {
+        ])?;
+        Ok(true)
+    }
+
+    /// 51F090、521B70 在角色脚下按绘制顺序挂接，每个 ANI 保有自己的寿命。
+    fn attach(&mut self, assets: &mut Assets, now_ms: u64, layers: &[(&'static str, bool)]) -> Result<()> {
+        for &(path, behind) in layers {
             let mut clock = CreateAnimation(assets.game_animation(path)?, now_ms as i32)?;
             ProcAnimation(&mut clock, now_ms as i32)?;
             self.animations.push(AttachedAnimation {
@@ -144,7 +157,7 @@ impl AttachedAnimations {
                 control: Cell::new(None),
             });
         }
-        Ok(true)
+        Ok(())
     }
 
     /// 原对象独立计时。直接同步已有控件的帧内插值，只有对象结束才需要重排场景。

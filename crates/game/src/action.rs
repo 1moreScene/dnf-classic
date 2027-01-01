@@ -1046,9 +1046,9 @@ impl Motion {
         self.sounds.values().flatten().map(|(tag, _)| tag.as_str())
     }
 
-    /// 从演出段移出按帧音效，空表不为动作分配存储。
-    pub(crate) fn into_sounds(self) -> Option<Box<FrameWeights>> {
-        (!self.sounds.is_empty()).then(|| Box::new(FrameWeights(self.sounds)))
+    /// 已进入的 ACT 帧持有原动作的只读音效表，换动作时仍可按原权重抽取。
+    pub(crate) fn into_sounds(self) -> Option<std::sync::Arc<FrameWeights>> {
+        (!self.sounds.is_empty()).then(|| std::sync::Arc::new(FrameWeights(self.sounds)))
     }
 
     /// AF4C3E 按帧号归组发言，每帧保留原顺序和权重。无触发器的 ACT 也可发言。
@@ -1284,6 +1284,22 @@ impl Program {
     pub(crate) fn observes_attack_success(&self) -> bool {
         self.triggers.iter().any(|t| t.event == Some(Event::AttackSuccess))
     }
+    /// AEF7E1 由行为直接发起 4FAF50，即使该动作的 ANI 没有普通攻击框。
+    pub(crate) fn appends_hit(&self) -> bool {
+        self.declarations().any(|c| matches!(c, Command::AppendHit(_)))
+    }
+    /// 只核对 AE5820 的事件九能调用的行为。其他触发器创建的预警不依赖本次 13h。
+    #[cfg(test)]
+    pub(crate) fn creates_warning_on_hit(&self) -> bool {
+        self.triggers.iter().filter(|t| t.event == Some(Event::AttackSuccess)).any(|t| {
+            t.steps.iter().any(|step| {
+                let Step::Behavior(_, choices) = step else { return false };
+                choices.iter().any(|&i| self.behaviors.get(i).is_some_and(|commands| {
+                    commands.iter().any(|c| matches!(c, Command::Create(o) if o.warning_parameters.is_some()))
+                }))
+            })
+        })
+    }
     /// AE5C78 只把不带自身限制的销毁事件分发给旁观者。
     pub(crate) fn observes_removal(&self) -> bool {
         self.triggers
@@ -1385,8 +1401,9 @@ impl Program {
         let mut own = 0;
         for step in &t.steps {
             match step {
-                Step::Which(sel) => checked = matches!(sel,
-                    Selector::Monsters | Selector::Passive | Selector::Team(false) | Selector::Party(..)),
+                // [CHARACTER] 同样逐个选择在场角色。只记一个 thrown 位会丢掉第二席的 15h。
+                Step::Which(sel) => checked = matches!(sel, Selector::Characters
+                    | Selector::Monsters | Selector::Passive | Selector::Team(false) | Selector::Party(..)),
                 Step::Behavior(dst, choices) if choices.contains(&behavior) => match dst {
                     Selector::Checked if checked => targets += 1,
                     Selector::Me if t.frames.is_some() => own += 1,

@@ -43,6 +43,9 @@ class Result(unittest.TestCase):
         db_path = self.root / 'characters.json'
         with closing(mysql_database.Session(db_path)) as db, db:
             db.execute("UPDATE character_progress SET gold=100000")
+            if action == 0:
+                db.execute("INSERT INTO character_items(character_id,space,slot,item_id) "
+                           "SELECT character_id,3,0,39000 FROM characters")
             if action == 2:
                 db.execute("INSERT INTO character_items(character_id,space,slot,item_id,additional,durability) "
                            "SELECT character_id,0,3,27001,911,10 FROM characters")
@@ -106,7 +109,9 @@ class Result(unittest.TestCase):
                 return db.execute('SELECT gold FROM character_progress').fetchone()[0]
 
         with self.assertRaises(Cleared):
-            self.base.fight(self, client, 1, pair=drive)
+            # 五个房间的路线在第 4400 帧仍可能与领主交战。沿用组队回放的上限，
+            # 只给前置战斗留出时间，仍须由真实结算通知结束，翻牌计时单独验证。
+            self.base.fight(self, client, 1, pair=drive, frame_limit=7000)
         if action == 1:
             # 在评分出现前打开系统菜单，黄金牌第二列会盖住菜单的“返回城镇”。
             state = frame(dict(ms=32, click=[356, 457], screenshot=str(folder/'result-menu-open.png')))
@@ -123,8 +128,18 @@ class Result(unittest.TestCase):
             if stage in ('experience', 'deal') and b['result_ms'] == previous:
                 time.sleep(.01)
             previous = b['result_ms']
-            if stage == 'experience' and b['result_ms'] >= 10600 and stage not in stages:
-                frame(dict(ms=0, screenshot=str(folder/'result-experience.png')))
+            # 如果有评级经验，装扮在评级的下一项出现。避开鼠标原来悬停的频道说明。
+            sample = (10600 + 1000 * bool(b['reward'] and b['reward'][1])) * 4 // 5
+            if stage == 'experience' and b['result_ms'] >= sample and stage not in stages:
+                frame(dict(ms=0, click=[60, 90], down=False, screenshot=str(folder/'result-experience.png')))
+                stages.add(stage)
+            if stage == 'deal' and b['result_ms'] >= b['chest']['start'] + 480 and stage not in stages:
+                self.assertTrue(b['chest']['boss'])
+                self.assertEqual(b['chest']['ready'] - b['chest']['start'],
+                                 3440 + 100 * len(b['chest']['champions']))
+                self.assertEqual(b['avatar_exp'], max(1, b['reward'][0] * 2 // 100) if action == 0 else 0)
+                frame(dict(ms=0, screenshot=str(folder/'result-chest.png')))
+                frame(dict(ms=1120, screenshot=str(folder/'result-glitter.png')))
                 stages.add(stage)
             if stage == 'cards':
                 frame(dict(ms=32, screenshot=str(folder/'result-cards.png')))
@@ -132,6 +147,7 @@ class Result(unittest.TestCase):
         else:
             self.fail(b['result_stage'])
         self.assertIn('experience', stages)
+        self.assertIn('deal', stages)
         if action == 1:
             # 先点重叠区，再选免费牌，避免先在菜单外点击将其收起。
             frame(dict(ms=32, click=[290, 390]))
@@ -149,12 +165,16 @@ class Result(unittest.TestCase):
         self.assertEqual(b['owners'], [255, 255, 0, 255])
         self.assertEqual(b['paid_owners'], [255, 0, 255, 255])
         self.assertGreater(b['card_cost'], 0)
-        frame(dict(ms=800, screenshot=str(folder/'result-revealed.png')))
+        # 末次 74 已确认，前 400 毫秒完成两半翻转，500 毫秒即允许 75。
+        at = b['chest']['complete']
+        self.assertIsNotNone(at)
+        self.assertLess(at - b['chest']['ready'], 4000)
+        revealed = frame(dict(ms=at + 400 - b['result_ms'], screenshot=str(folder/'result-revealed.png')))
+        self.assertEqual(revealed['battle']['result_stage'], 'revealed')
         self.assertEqual(gold(), before + b['reward'][2] + b['paid_gold'] - b['card_cost'])
-        for _ in range(100):
-            if frame(dict(ms=160))['battle']['result_stage'] == 'finished':
-                break
-        state = frame(dict(ms=32, screenshot=str(folder/'result-eplp.png')))
+        self.assertEqual(frame(dict(ms=99))['battle']['result_stage'], 'revealed')
+        state = frame(dict(ms=1, screenshot=str(folder/'result-eplp.png')))
+        self.assertEqual(state['battle']['result_stage'], 'finished')
         self.assertEqual(len(state['field_npcs']), 1)
         if action == 1:
             # 全屏结算结束后底栏重新接收点击，收起原来的菜单。
@@ -188,6 +208,8 @@ class Result(unittest.TestCase):
         for path in folder.glob('result-*.png'):
             check_frame(path)
             (target / path.name).write_bytes(path.read_bytes())
+        if action == 0:
+            (target / 'result-avatar.png').write_bytes((folder / 'result-experience.png').read_bytes())
         if action == 1:
             (target / 'result-menu-cards.png').write_bytes((folder / 'result-cards.png').read_bytes())
         if action == 2:
@@ -205,6 +227,55 @@ class Result(unittest.TestCase):
 
 class NativeResult(unittest.TestCase):
     """验证本地 EXE 的卡牌结束条件、EPLP 控件表和发送参数。"""
+
+    def test_experience_fields(self):
+        """执行 35 的头部读取与 AA0A50 的总数计算，外部读包、日志、贴图、计时及音效用桩。"""
+        import struct
+        from reference_game_windows_exe import OriginalGameWindows
+        from unicorn import UC_HOOK_CODE
+        from unicorn.x86_const import UC_X86_REG_EBP, UC_X86_REG_EBX, UC_X86_REG_EIP, UC_X86_REG_ESP
+
+        m = OriginalGameWindows()
+        score = m.manager + 0x2000
+        m.write(0x108C6F0, m.manager)
+        m.write(m.manager + 0x1904, score)
+        m.write(0x107F5AC, m.manager + 0x5000)
+        for addr in (0xBC8210, 0xBC82A0, m.manager + 0x5000, 0x4498C0, 0xBA9E40, 0xBA9EB0):
+            m.cpu.mem_write(addr, b'\xc3')
+        m.cpu.mem_write(0xBC3B90, bytes.fromhex('b8 f4010000 c3'))
+        m.cpu.mem_write(0xBAC6E0, bytes.fromhex('c20400'))
+        m.cpu.mem_write(0xBCBAF0, bytes.fromhex('c20c00'))
+
+        def read(cpu, pc, size, _):
+            """仅替换字节流入口，保留调用顺序与写入地址。"""
+            sp = cpu.reg_read(UC_X86_REG_ESP)
+            n = m.read(sp + 8) if pc == 0xBC8210 else 4
+            cpu.mem_write(m.read(sp + 4), bytes(body[:n]))
+            del body[:n]
+
+        for addr in (0xBC8210, 0xBC82A0):
+            m.cpu.hook_add(UC_HOOK_CODE, read, begin=addr, end=addr)
+        for event, potion, expected_type in [(40, 50, 1), (0, 50, 3), (40, 0, 1)]:
+            m.cpu.mem_write(score, bytes(0x200))
+            body = bytearray(struct.pack('<B4IB7I', 0, 1000, 10, 20, 30, int(bool(event)), event,
+                                         potion, 60, 70, 80, 90, 100))
+            m.cpu.reg_write(UC_X86_REG_EBP, m.stack)
+            m.cpu.reg_write(UC_X86_REG_ESP, m.stack - 0x1000)
+            m.cpu.reg_write(UC_X86_REG_EBX, 0)
+            m.cpu.emu_start(0x42BC8A, 0x42BEAF, count=1000)
+            self.assertEqual(m.cpu.reg_read(UC_X86_REG_EIP), 0x42BEAF)
+            self.assertEqual(len(body), 0)
+            self.assertEqual(m.read(score + 0x124), 980)
+            self.assertEqual(struct.unpack('<8I', m.cpu.mem_read(score + 0xF8, 32)),
+                             (10, 20, 90, 30, 100, event or potion, 130, 80))
+            self.assertEqual(m.read(score + 0x11C), expected_type)
+            self.assertEqual(m.read(score + 0x118), potion if event else 0)
+            self.assertEqual(m.read(0x106A520 + 4 * 12), 188)
+            self.assertEqual(m.read(0x106A520 + 4 * 13), 187)
+            m.write(score + 0x16C, 500)
+            m.call(0xAA0A50, score)
+            self.assertEqual(m.cpu.reg_read(UC_X86_REG_EIP), m.stop)
+            self.assertEqual(m.read(score + 0x128), 1440 + event + potion)
 
     def test_selection_replies(self):
         """在应答分支执行原阶段写入，替换评分窗口关闭和外部计时器。"""

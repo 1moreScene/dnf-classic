@@ -86,7 +86,7 @@ impl Monster {
     }
 
     /// 4C3370 和 4C35D0 的偏移实参均为零。跟随绘制和移除交给原命令动画。
-    fn island_feedback(
+    pub(super) fn island_feedback(
         &mut self,
         feedback: &crate::object_feedback::CommandFeedback,
         received: bool,

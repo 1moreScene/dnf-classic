@@ -1,5 +1,6 @@
 //! A6E81A 进入赛丽亚商城，使用 NewCashShop 的货号顺序及 EQU 价格，不发送本地报价。
 use crate::global::window::SetEnableControl;
+use super::item_info::CashSlot;
 use super::{GameUi, avatar_ability::option_name, item_inventory::item_icon, mail::editor, window};
 use crate::{
     assets::Assets,
@@ -11,7 +12,7 @@ use crate::{
 use anyhow::{Context, Result};
 use dnf_game::inventory::{
     self,
-    cash_shop::{Grant, expand_package, quote},
+    cash_shop::{Grant, cargo_offer, expand_package, is_cargo_upgrade, quote},
 };
 use dnf_protocol::Character;
 use dnf_protocol::cash_shop::{CashSelection, Purchase, PurchaseReply};
@@ -61,7 +62,7 @@ pub(super) struct Shop {
     goods: Vec<u32>,
     periods: BTreeMap<u32, Vec<u32>>,
     packages: BTreeMap<u32, Vec<u32>>,
-    countdown: Option<u32>,
+    cargo_offer: Option<(u32, u32)>,
     scroll: usize,
     tab: usize,
     sub: usize,
@@ -210,35 +211,27 @@ fn quantity(assets: &Assets, n: u32) -> Result<String> {
         ))
 }
 
-impl Shop {
-    /// 同时处理 EQU/STK 词条引用及客户端直接翻译的字面量。
-
-    fn name(&self, assets: &Assets, category: Category, item: u32) -> Result<String> {
-        if category == Category::Coin {
-            return Ok(assets.strings.getStr(23058)?.to_owned());
-        }
-        let catalog = assets.equipped_catalog()?;
-        if let Some(raw) = catalog
-            .0
-            .get(&item)
-            .and_then(|e| e.name.as_ref())
-            .or_else(|| {
-                catalog
-                    .1
-                    .stackables
-                    .get(&item)
-                    .and_then(|e| e.name.as_ref())
-            })
-            && let Some(text) = assets.optional_script_text(raw)?
-        {
-            return Ok(assets
-                .shop_language()?
-                .lookup(&text)
-                .unwrap_or_else(|| text.trim().to_owned()));
-        }
-        Ok(String::new())
+/// 商品卡、结算和 42 号说明共用 EQU/STK 名称及 Citris 商城译文。
+pub(super) fn product_name(assets: &Assets, item: u32) -> Result<String> {
+    if item == 1 {
+        return Ok(assets.strings.getStr(23058)?.to_owned());
     }
+    let catalog = assets.equipped_catalog()?;
+    if let Some(raw) = catalog
+        .0
+        .get(&item)
+        .and_then(|e| e.name.as_ref())
+        .or_else(|| catalog.1.stackables.get(&item).and_then(|e| e.name.as_ref()))
+        && let Some(text) = assets.optional_script_text(raw)?
+    {
+        return Ok(assets
+            .shop_language()?
+            .lookup(&text)
+            .unwrap_or_else(|| text.trim().to_owned()));
+    }
+    Ok(String::new())
 }
+
 /// 特殊权益可能没有 STK 图标，不能以任意物品填补。
 fn icon(scene: &mut Scene, assets: &mut Assets, key: &str, item: u32, pos: [i32; 2]) -> Result<()> {
     if assets.equipped_catalog()?.icon(item).is_ok() {
@@ -248,6 +241,12 @@ fn icon(scene: &mut Scene, assets: &mut Assets, key: &str, item: u32, pos: [i32;
 }
 
 impl Shop {
+    /// A8A850 按角色当前档位筛掉旧档和跨档工具，普通商品不受金库影响。
+    fn available(&self, id: u32) -> bool {
+        let g = &self.rules.goods[&id];
+        !is_cargo_upgrade(g) || (g.count == 1 && self.cargo_offer == Some((id, g.item)))
+    }
+
     /// A90190、A9075F 的分类索引。装扮以物品合并不同期限，价格仍从各自货号读取。
     fn list(&mut self, assets: &Assets) -> Result<()> {
         let catalog = assets.equipped_catalog()?;
@@ -284,7 +283,8 @@ impl Shop {
                         && seen.insert(g.item)
                 }
                 // 本版单枚是倒计时专用行，普通商城仅列套装。
-                (1, 0, Category::Coin) => Some(id) != self.countdown,
+                (1, 0, Category::Coin) => Some(id) != self.rules.countdown,
+                (1, 1, Category::Item) if is_cargo_upgrade(g) => self.available(id),
                 (1, 1, Category::Item) => {
                     g.item != 821
                         && (inventory::cargo_reward_capacity(g.item).is_some()
@@ -316,7 +316,7 @@ impl Shop {
                     for &id in &self.goods {
                         names.insert(
                             id,
-                            self.name(assets, Category::Avatar, self.rules.goods[&id].item)?,
+                            product_name(assets, self.rules.goods[&id].item)?,
                         );
                     }
                     self.goods.sort_by(|a, b| names[a].cmp(&names[b]));
@@ -363,6 +363,29 @@ impl Shop {
 }
 
 impl GameUi {
+    /// A90FA6..A90FE3 从原商品目录移出末件复活币，首次入场和首次开商城共用一次解析。
+    pub(crate) fn load_cash_rules(&mut self, assets: &Assets) -> Result<Arc<CashShopRules>> {
+        if let Some(rules) = &self.cash_rules {
+            return Ok(rules.clone());
+        }
+        let rules = Arc::new(CashShopRules::load(&assets.pvf)?);
+        self.cash_rules = Some(rules.clone());
+        Ok(rules)
+    }
+
+    /// 94E75C、94E787 和 AA02CB 共用主背包槽 1、当前点券和折扣活动未启用时的实际售价。
+    pub(crate) fn countdown_cera(&self) -> Option<(u32, u32)> {
+        let (_, price) = self.cash_rules.as_ref()?.countdown_coin()?;
+        let balance = self.data.cera?;
+        (self.data.inventory.currency(1)? == 0 && balance >= price).then_some((balance, price))
+    }
+
+    /// 确认和提交对照同一笔货号与价格，其他途径先取得复活币后不再发购买请求。
+    pub(crate) fn countdown_offer(&self) -> Option<(u32, u32)> {
+        self.countdown_cera()?;
+        self.cash_rules.as_ref()?.countdown_coin()
+    }
+
     /// 商城接管鼠标和键盘，避免点击穿透至赛丽亚和主界面。
     pub(crate) fn cash_open(&self) -> bool {
         self.npc.cash.is_some()
@@ -370,17 +393,10 @@ impl GameUi {
 
     /// 预先建立期限表和角色可用礼包，不在指针移动时解析整张 PVF。
     pub(super) fn open_cash_shop(&mut self, assets: &Assets, job: u8) -> Result<()> {
-        let rules = Arc::new(CashShopRules::load(&assets.pvf)?);
+        let rules = self.load_cash_rules(assets)?;
         let catalog = assets.equipped_catalog()?;
         let mut periods = BTreeMap::<u32, Vec<u32>>::new();
         let mut packages = BTreeMap::new();
-        // A90FA6..A90FE3 移出复活币目录末行，专供倒计时使用。
-        let countdown = rules
-            .order
-            .iter()
-            .rev()
-            .find(|id| rules.goods[id].category == Category::Coin)
-            .copied();
         assets.shop_language()?;
         for &id in &rules.order {
             let g = &rules.goods[&id];
@@ -435,7 +451,7 @@ impl GameUi {
             rules,
             periods,
             packages,
-            countdown,
+            cargo_offer: cargo_offer(self.data.inventory.cargo_capacity),
             scroll: 0,
             goods: vec![],
             tab: 1,
@@ -456,6 +472,43 @@ impl GameUi {
         };
         w.list(assets)?;
         self.npc.cash = Some(w);
+        Ok(())
+    }
+
+    /// A27B03 → A92830 从金库进入商城，仍须经过道具目录和普通结算确认。
+    pub(super) fn open_cargo_upgrade(&mut self, assets: &Assets, job: u8) -> Result<()> {
+        if cargo_offer(self.data.inventory.cargo_capacity).is_none() {
+            return Ok(());
+        }
+        self.open_cash_shop(assets, job)?;
+        let w = self.npc.cash.as_mut().context("missing cash shop")?;
+        w.sub = 1;
+        w.list(assets)?;
+        if let Some(&id) = w.goods.iter().find(|id| is_cargo_upgrade(&w.rules.goods[id])) {
+            w.begin_order(assets, vec![CashSelection::normal(id)], false, false)?;
+        }
+        Ok(())
+    }
+
+    /// 13 或 66 改变容量时更新可售工具，旧订单不自动换成下一档价格。
+    pub(crate) fn refresh_cash_cargo(&mut self, assets: &Assets) -> Result<()> {
+        let Some(w) = &mut self.npc.cash else {
+            return Ok(());
+        };
+        w.cargo_offer = cargo_offer(self.data.inventory.cargo_capacity);
+        w.basket
+            .retain(|s| !is_cargo_upgrade(&w.rules.goods[&s.goods]));
+        if !w.busy
+            && w.order.as_ref().is_some_and(|order| {
+                order.selections.iter().any(|s| !w.available(s.goods))
+            })
+        {
+            w.order = None;
+            w.confirm_lethe = false;
+        }
+        if (w.tab, w.sub) == (1, 1) {
+            w.list(assets)?;
+        }
         Ok(())
     }
 
@@ -512,20 +565,28 @@ impl GameUi {
         Ok(())
     }
 
+    /// A94370 → 951000 的 BF 分支会关闭 24 号窗，退出时一并清理金库关联的物品栏和输入。
+    fn close_cash_shop(&mut self) -> Result<()> {
+        self.close_storage()?;
+        self.npc.cash = None;
+        Ok(())
+    }
+
     /// 结算发出前可取消，不允许丢弃飞行中的请求。
-    pub(super) fn escape_cash(&mut self) {
+    pub(super) fn escape_cash(&mut self) -> Result<()> {
         if let Some(w) = &mut self.npc.cash
             && w.confirm_lethe
         {
             w.confirm_lethe = false;
-            return;
+            return Ok(());
         }
         if let Some(w) = &mut self.npc.cash
             && !w.busy
             && w.order.take().is_none()
         {
-            self.npc.cash = None;
+            self.close_cash_shop()?;
         }
+        Ok(())
     }
 
     /// 只接受当前控件层的命令，结算层消费完输入后不再处理商城按钮。
@@ -588,7 +649,7 @@ impl GameUi {
             let (op, index) = action.split_once(':').unwrap_or((action, ""));
             let n = index.parse::<usize>().unwrap_or(usize::MAX);
             match op {
-                "exit" => self.npc.cash = None,
+                "exit" => self.close_cash_shop()?,
                 "tab" if n < SUBTABS.len() => {
                     if n == 0 && w.tab != 0 {
                         w.preview.start(now);
@@ -624,7 +685,11 @@ impl GameUi {
                         w.preview.try_on(w.job, slot, g.item);
                         break;
                     }
-                    if !w.supported(assets, g)? || op == "try" || w.hover != Some(n) {
+                    if !w.available(id)
+                        || !w.supported(assets, g)?
+                        || op == "try"
+                        || w.hover != Some(n)
+                    {
                         continue;
                     }
                     let selection = CashSelection::normal(id);
@@ -634,7 +699,15 @@ impl GameUi {
                         && (!w.rules.not_stackable_buy.contains(&id)
                             || !w.basket.iter().any(|s| s.goods == id))
                     {
-                        w.basket.push(selection);
+                        // A944EC → A8D3C0 复用篮中已有的金库工具格。
+                        if is_cargo_upgrade(g)
+                            && let Some(old) = w.basket.iter_mut()
+                                .find(|s| is_cargo_upgrade(&w.rules.goods[&s.goods]))
+                        {
+                            *old = selection;
+                        } else {
+                            w.basket.push(selection);
+                        }
                     }
                 }
                 _ => continue,
@@ -652,6 +725,13 @@ impl GameUi {
         modal: &mut Option<Modal>,
     ) -> Result<()> {
         let Some(w) = &mut self.npc.cash else {
+            // 倒计时购买不创建常驻商城。14、53 已先于应答生效，成功后保留币等本人再次按键。
+            if let [reply] = replies
+                && self.cash_rules.as_ref().and_then(|r| r.countdown) == Some(reply.goods)
+                && let Some(code) = reply.error
+            {
+                self.inventory_notice(assets, if code == 11 { 19093 } else { 1117 })?;
+            }
             return Ok(());
         };
         w.busy = false;
@@ -663,13 +743,16 @@ impl GameUi {
                 .selections
                 .iter()
                 .zip(replies)
-                .filter(|(_, r)| r.error.is_some())
+                .filter(|(sel, r)| r.error.is_some() && w.available(sel.goods))
                 .map(|(sel, _)| sel.clone())
                 .collect();
         }
         w.order = None;
         let id = match replies.iter().find_map(|r| r.error) {
             None => 46044,
+            // A88260 按错误码查原词条。服务端拒绝过期的购买信息时返回 1。
+            Some(1) => 264,
+            Some(20) => 253,
             Some(11) => 19093,
             Some(10) => 1660,
             Some(7) => 5559,
@@ -907,11 +990,11 @@ impl Shop {
         let g = &self.rules.goods[&id];
         let catalog = assets.equipment()?;
         let p = quote(&catalog, g).context("missing cash price")?;
-        layout::image(scene, assets, &format!("cash:card:{i}"), SHOP, 0, [x, y])?;
+        let owner = layout::image(scene, assets, &format!("cash:card:{i}"), SHOP, 0, [x, y])?;
         if self.hover == Some(i) {
             layout::additive_image(scene, assets, &format!("cash:hover:{i}"), SHOP, 1, [x, y])?;
         }
-        let title = self.name(assets, g.category, g.item)?;
+        let title = product_name(assets, g.item)?;
         label(
             scene,
             assets,
@@ -923,6 +1006,7 @@ impl Shop {
         )?;
         let pos = [x + 9, y + 26];
         icon(scene, assets, &format!("cash:icon:{i}"), g.item, pos)?;
+        scene.cash_product_slot(owner, pos, i as u16, g.item, CashSlot::Card);
         count(scene, assets, &format!("cash:stack:{i}"), pos, g.count)?;
         sticker(
             scene,
@@ -1053,7 +1137,7 @@ impl Shop {
             for i in 0..35 {
                 let x = 416 + (i % 7) as i32 * 30;
                 let y = 85 + (i / 7) as i32 * 30;
-                layout::image(
+                let cell = layout::image(
                     scene,
                     assets,
                     &format!("cash:basket:{i}"),
@@ -1070,6 +1154,7 @@ impl Shop {
                         g.item,
                         [x + 2, y + 2],
                     )?;
+                    scene.cash_product_slot(cell, [x, y], i as u16, g.item, CashSlot::Basket);
                     count(
                         scene,
                         assets,

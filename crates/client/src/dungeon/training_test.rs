@@ -84,6 +84,11 @@ fn training_design() -> Result<()> {
             assert!(s.find("dungeon-map-toggle").is_err());
             assert!(s.find("minimap-player").is_err());
         }
+        let mut audio = crate::audio::SceneAudio::default();
+        let id = room.combat.battle.monsters[0].identity();
+        room.clear_training_targets(&mut audio);
+        room.clear_training_targets(&mut audio);
+        assert_eq!(audio.drain(), [crate::audio::Command::StopMonster(id)]);
     }
     Ok(())
 }
@@ -142,7 +147,7 @@ fn training_roster() -> Result<()> {
             eprintln!("FAILED_MOB {id} {name} {e:#}");
             failures.push(id);
         }
-        room.clear_training_targets();
+        room.clear_training_targets(&mut crate::audio::SceneAudio::default());
     }
     // Citris-60 当前 MAP 与 monster.lst 的去重计数。防止漏掉条件怪、精英或绿名。
     assert_eq!(counts, [128, 8, 0, 73]);

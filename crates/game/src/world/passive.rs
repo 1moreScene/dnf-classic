@@ -80,6 +80,15 @@ pub enum PassType {
 }
 
 impl PassType {
+    /// 4AC84F 装入 OBJ 声明后，吊灯的 624174、6244AA、623ED1 都把 +524 清零。
+    /// MAP 预载与实际构造共用这一步，后续动作改写通行类型时直接使用新值。
+    pub(crate) fn initial(index: u32, doc: &PassiveObjectDocument) -> Option<&str> {
+        match index {
+            268 | 891 | 890 | 8566 | 8567 | 8573 => None,
+            _ => doc.pass_type.as_deref(),
+        }
+    }
+
     /// 90DBB5 初值为 0，900813 未匹配的文本不改写默认值。
     pub fn from_script(value: Option<&str>) -> Self {
         match value {
@@ -126,9 +135,9 @@ impl PassiveObjectCollision {
         })
     }
 
-    /// 场景渲染与独立建房使用同一个 OBJ 声明转换，不依赖基本动画是否存在。
-    pub fn from_document(position: [i32; 3], doc: &PassiveObjectDocument) -> Option<Self> {
-        Self::new(position, doc.width, doc.pass_type.as_deref(), doc.team)
+    /// 场景渲染与独立建房使用同一个 OBJ 初始通行类型，不依赖基本动画是否存在。
+    pub fn from_document(index: u32, position: [i32; 3], doc: &PassiveObjectDocument) -> Option<Self> {
+        Self::new(position, doc.width, PassType::initial(index, doc), doc.team)
     }
 
     /// 51FC50…520044 按登记表创建 MAP 中每一行的实例，重复编号只读一次声明，位置分开保存。
@@ -149,7 +158,7 @@ impl PassiveObjectCollision {
                 }
             };
             if crate::passive_object::visibility::ObjectScene::default().admits(doc)
-                && let Some(mut object) = Self::from_document([x, y, z], doc)
+                && let Some(mut object) = Self::from_document(index, [x, y, z], doc)
             {
                 object.passage = ObjectPassList::for_object(index);
                 objects.push(object);
@@ -223,6 +232,18 @@ impl CNRDMap {
         active: &[PassiveObjectCollision],
         passage: &ObjectPassList,
     ) -> bool {
+        self.can_place_with_gate(actor, floating_height, active, passage, false)
+    }
+
+    /// 图外入射仍须检查原门框、地形和场景对象，不能直接跳过门口一列。
+    pub(crate) fn can_place_with_gate(
+        &self,
+        actor: &CollisionFootprint,
+        floating_height: i32,
+        active: &[PassiveObjectCollision],
+        passage: &ObjectPassList,
+        incoming: bool,
+    ) -> bool {
         if self
             .passive_objects
             .iter()
@@ -236,7 +257,7 @@ impl CNRDMap {
             return false;
         }
         // 49086D 的 +214 与 4FBB96 的 +210 对普通角色同为 43E430，均读 +1F0。
-        self.can_place_on_tiles(actor, floating_height)
+        self.can_place_on_tiles(actor, floating_height, incoming)
     }
 }
 

@@ -7,6 +7,7 @@ fn ai_map_path() {
     let up = &[[4, 2], [5, 1], [6, 2], [7, 3], [8, 3]][..];
     let straight = &[[4, 3], [5, 3], [6, 3], [7, 3], [8, 3]][..];
     let mut map = CNRDMap {
+        original_gate_cells: Default::default(),
         tiles: vec![vec![[0; 14]; 8]],
         extended_tiles: vec![],
         virtual_movable_area: vec![],

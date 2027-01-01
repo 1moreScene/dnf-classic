@@ -146,6 +146,20 @@ class PartyTests(unittest.TestCase):
         self.assertNotEqual(after, before)
         self.assertEqual(after, b'\3' + details[1:] + bytes(33))
 
+        # 交换两个快捷槽后无穿戴通知，查看装备也必须立即使用当前槽序。
+        self.command(b, 30, bytes([1, 0]), bytes([1, 0, 1]))
+        a.send(8, struct.pack('<HB', b.actor, 3))
+        moved = self.read(a, 2)
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db:
+            rows = db.execute('SELECT skill_id,s.level FROM character_skills s '
+                              'JOIN character_skill_slots USING(character_id,skill_id) '
+                              'JOIN characters USING(character_id) '
+                              'WHERE name=? AND s.level>0 ORDER BY character_skill_slots.slot_index',
+                              ('变更装备',)).fetchall()
+        skills = bytes([len(rows)]) + b''.join(bytes(row) for row in rows)
+        self.assertNotEqual(moved, after)
+        self.assertEqual(moved, after[:-37-len(skills)] + skills + after[-37:])
+
     def test_members(self):
         """冒领、重复同意、队员邀请、调整人数、转交、踢人、离队及最后一人解散。"""
         users = a, b, c, d = [self.player('组队' + x) for x in '甲乙丙丁']
@@ -267,7 +281,8 @@ class PartyTests(unittest.TestCase):
             result = subprocess.run([str(characters.CLIENT), '--characters', '--account', accounts[index],
                                      '--server', '%s:%d' % self.address, '--events', str(path), '--inspect'],
                                     env=dict(os.environ, DNF_PASSWORD=characters.FIXTURE_PASSWORD),
-                                    cwd=characters.ROOT, capture_output=True, timeout=70)
+                                    cwd=characters.ROOT, capture_output=True,
+                                    timeout=float(os.environ.get('DNF_TEST_UI_TIMEOUT', '70')))
             return result.returncode, result.stderr.decode('utf-8', errors='replace'), result.stdout
 
         with ThreadPoolExecutor(max_workers=len(accounts)) as pool:
@@ -484,7 +499,10 @@ class PartyTests(unittest.TestCase):
                 self.assertIn('another:attribute-value:2', states)
                 self.assertIn('225 / ', states['another:expert']['text'])
                 self.assertEqual(states['personal:expert']['text'], '无')
-                self.assertEqual(states['another:cof']['text'], '0.00%')
+                for panel in ('personal', 'another'):
+                    self.assertNotIn(panel + ':cof', states)
+                    self.assertNotIn(panel + ':cof-label', states)
+                    self.assertIn(panel + ':blacklist', states)
                 for panel, counts, rate in [('personal', '2胜 1败', '(66.67%)'), ('another', '0胜 3败', '(0.00%)')]:
                     self.assertEqual(states[panel+':duel-counts']['text'], counts)
                     self.assertEqual(states[panel+':duel-rate']['text'], rate)

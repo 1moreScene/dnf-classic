@@ -2,6 +2,68 @@
 use crate::{Frame, Reader};
 use anyhow::{Result, bail, ensure};
 
+// CFD468 初始化 116427C，42E535 在查房前减去这个偏移。
+const LEVEL_BASE: u8 = 2;
+pub const OPEN: u8 = 0xff;
+pub const CLOSED: u8 = 0xfe;
+pub const WAIT: u8 = 0;
+pub const READY: u8 = 1;
+pub const READY_LOCK: u8 = 2;
+pub const BATTLE_SPAWN: u8 = 3;
+pub const BATTLE_PAUSE: u8 = 4;
+pub const RESULT: u8 = 5;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Command {
+    Enter(u16),
+    Seat(u8, u8),
+    Die(u8),
+    Quick,
+}
+
+impl Command {
+    /// 9B572C、57AB92、4DEA38、9B61DA。101 的类型零属于决斗场。
+    pub fn parse(f: &Frame) -> Result<Self> {
+        ensure!(f.kind == 1, "not a war command");
+        let mut r = Reader::new(&f.body);
+        let v = match f.opcode {
+            93 => Self::Enter(r.u16()?),
+            94 => {
+                let i = index(&mut r)?;
+                let state = r.u8()?;
+                ensure!(matches!(state, 0..=2 | OPEN), "invalid war seat request");
+                Self::Seat(i, state)
+            }
+            95 => {
+                let attacker = r.u8()?;
+                ensure!(attacker < 8 || attacker == OPEN, "invalid last attacker");
+                Self::Die(attacker)
+            }
+            101 if r.u8()? == 1 => Self::Quick,
+            _ => bail!("unexpected war command"),
+        };
+        r.padding()?;
+        Ok(v)
+    }
+
+    /// 与其他房间命令共用连接的顺序队列，入座结果以通知 89 为准。
+    pub fn frame(&self) -> Result<Frame> {
+        let (opcode, body) = match *self {
+            Self::Enter(id) => (93, id.to_le_bytes().to_vec()),
+            Self::Seat(i, state) => (94, vec![i, state]),
+            Self::Die(i) => (95, vec![i]),
+            Self::Quick => (101, vec![1]),
+        };
+        let f = Frame {
+            kind: 1,
+            opcode,
+            body,
+        };
+        Self::parse(&f)?;
+        Ok(f)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Seat {
     pub state: u8,
@@ -12,11 +74,62 @@ pub struct Seat {
 pub struct WarRoomInfo {
     pub room: u16,
     pub dungeon_kind: u8,
+    /// 房间表中保留从零开始的档号，封包恢复原来的档位偏移。
     pub level_separation: u8,
     pub list_index: u8,
     pub state: u8,
     pub map: u16,
     pub seats: [Seat; 8],
+}
+
+impl WarRoomInfo {
+    /// 57ABD0 保留原来的八个网络席号。空席与锁定席均不参与战斗。
+    pub fn members(&self) -> [Option<u16>; 8] {
+        self.seats
+            .map(|s| (s.state < CLOSED && s.actor != u16::MAX).then_some(s.actor))
+    }
+
+    /// 同一角色在房间内只能有一个席位。
+    pub fn seat(&self, actor: u16) -> Option<u8> {
+        self.members()
+            .iter()
+            .position(|s| *s == Some(actor))
+            .map(|i| i as u8)
+    }
+
+    /// 42EC83 更新整批席位后才决定本机是否已进房，允许单包内换座。
+    pub fn update_seats(&mut self, rows: &[(u8, Seat)]) -> Result<()> {
+        let mut next = self.seats;
+        let mut mask = 0u8;
+        for &(i, seat) in rows {
+            ensure!(i < 8 && mask & (1 << i) == 0, "invalid war seat update");
+            mask |= 1 << i;
+            *next
+                .get_mut(usize::from(i))
+                .ok_or_else(|| anyhow::anyhow!("invalid seat"))? = seat;
+        }
+        let mut actors = std::collections::BTreeSet::new();
+        for s in &next {
+            ensure!(
+                matches!(s.state, 0..=4 | CLOSED | OPEN),
+                "invalid seat state"
+            );
+            if s.state < CLOSED {
+                ensure!(
+                    s.actor != u16::MAX && actors.insert(s.actor),
+                    "invalid war member"
+                );
+            }
+        }
+        self.seats = next;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gain {
+    Gold(u32),
+    Slot(u16),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,7 +161,13 @@ pub enum Notification {
     Start,
     Monsters(u8, Vec<Spawn>),
     Result(WarRoomResult),
+    GetItem {
+        uid: u16,
+        actor: u16,
+        gain: Option<Gain>,
+    },
     Kc(u8, u16),
+    Fp(Vec<(u8, u32)>),
     Death {
         seat: u8,
         live: u8,
@@ -85,13 +204,20 @@ impl Notification {
                 for _ in 0..r.u16()? {
                     let room = r.u16()?;
                     ensure!(keys.insert(room), "duplicate war room");
-                    let (dungeon_kind, level_separation, list_index, state, map) =
-                        (r.u8()?, r.u8()?, r.u8()?, r.u8()?, r.u16()?);
+                    let (dungeon_kind, level_separation, list_index, state, map) = (
+                        r.u8()?,
+                        r.u8()?
+                            .checked_sub(LEVEL_BASE)
+                            .ok_or_else(|| anyhow::anyhow!("invalid war level"))?,
+                        r.u8()?,
+                        r.u8()?,
+                        r.u16()?,
+                    );
                     let mut seats = [Seat { state: 0, actor: 0 }; 8];
                     for s in &mut seats {
                         *s = seat(&mut r)?;
                     }
-                    rooms.push(WarRoomInfo {
+                    let mut info = WarRoomInfo {
                         room,
                         dungeon_kind,
                         level_separation,
@@ -99,7 +225,9 @@ impl Notification {
                         state,
                         map,
                         seats,
-                    });
+                    };
+                    info.update_seats(&[])?;
+                    rooms.push(info);
                 }
                 Self::Rooms(rooms)
             }
@@ -150,14 +278,41 @@ impl Notification {
                 channel: r.u32()?,
                 member: r.u32()?,
             }),
-            94 => Self::Kc(index(&mut r)?, r.u16()?),
-            95 => Self::Death {
-                seat: index(&mut r)?,
-                live: r.u8()?,
-                coin: r.u8()?,
-                kp: r.u16()?,
-                attacker: r.u16()?,
+            // 42DBA1..42DCE9 仅拾取者收到金币或物品栏槽号。
+            93 => Self::GetItem {
+                uid: r.u16()?,
+                actor: r.u16()?,
+                gain: match f.body.len() {
+                    4 => None,
+                    6 => Some(Gain::Slot(r.u16()?)),
+                    8 => Some(Gain::Gold(r.u32()?)),
+                    _ => bail!("invalid war pickup"),
+                },
             },
+            94 => Self::Kc(index(&mut r)?, r.u16()?),
+            95 => {
+                let (seat, live, coin) = (index(&mut r)?, r.u8()?, r.u8()?);
+                ensure!(live <= 1 && coin <= 1, "invalid war life");
+                Self::Death {
+                    seat,
+                    live,
+                    coin,
+                    kp: r.u16()?,
+                    attacker: r.u16()?,
+                }
+            }
+            // 434A40..434AC3 按服务器原顺序交给结果窗口，不在客户端按积分二次排序。
+            96 => {
+                let mut rows = Vec::new();
+                let mut mask = 0u8;
+                for _ in 0..r.u8()? {
+                    let i = index(&mut r)?;
+                    ensure!(mask & (1 << i) == 0, "duplicate ranking seat");
+                    mask |= 1 << i;
+                    rows.push((i, r.u32()?));
+                }
+                Self::Fp(rows)
+            }
             _ => bail!("unexpected war notification"),
         };
         r.finish()?;
@@ -172,7 +327,14 @@ impl Notification {
                 body.extend(u16::try_from(rows.len())?.to_le_bytes());
                 for m in rows {
                     body.extend(m.room.to_le_bytes());
-                    body.extend([m.dungeon_kind, m.level_separation, m.list_index, m.state]);
+                    body.extend([
+                        m.dungeon_kind,
+                        m.level_separation
+                            .checked_add(LEVEL_BASE)
+                            .ok_or_else(|| anyhow::anyhow!("invalid war level"))?,
+                        m.list_index,
+                        m.state,
+                    ]);
                     body.extend(m.map.to_le_bytes());
                     for s in m.seats {
                         body.push(s.state);
@@ -216,6 +378,24 @@ impl Notification {
                 }
                 92
             }
+            Self::GetItem { uid, actor, gain } => {
+                body.extend(uid.to_le_bytes());
+                body.extend(actor.to_le_bytes());
+                match gain {
+                    Some(Gain::Gold(v)) => body.extend(v.to_le_bytes()),
+                    Some(Gain::Slot(v)) => body.extend(v.to_le_bytes()),
+                    None => {}
+                }
+                93
+            }
+            Self::Fp(rows) => {
+                body.push(rows.len().try_into()?);
+                for (seat, score) in rows {
+                    body.push(*seat);
+                    body.extend(score.to_le_bytes());
+                }
+                96
+            }
             Self::Kc(i, n) => {
                 body.push(*i);
                 body.extend(n.to_le_bytes());
@@ -243,3 +423,63 @@ impl Notification {
         Ok(f)
     }
 }
+
+/// 87 全量与 89 增量由传输层和场景共享，禁止一次变更将一个角色放入多个房间。
+#[derive(Default)]
+pub struct Directory {
+    pub rooms: Vec<WarRoomInfo>,
+}
+
+impl Directory {
+    /// 57B750 按角色反查所属房间，邀请者和本机共用。
+    pub fn find(&self, actor: u16) -> Option<&WarRoomInfo> {
+        self.rooms.iter().find(|m| m.seat(actor).is_some())
+    }
+
+    /// 先在临时记录上检查房号、成员及阶段，再替换当前目录。
+    pub fn apply(&mut self, update: Notification) -> Result<()> {
+        let mut next = match update {
+            Notification::Rooms(rows) => rows,
+            Notification::Seats(room, rows) => {
+                let mut next = self.rooms.clone();
+                let found = next
+                    .iter_mut()
+                    .find(|r| r.room == room)
+                    .ok_or_else(|| anyhow::anyhow!("unknown war room"))?;
+                found.update_seats(&rows)?;
+                next
+            }
+            Notification::States(rows) => {
+                let mut next = self.rooms.clone();
+                let mut seen = std::collections::BTreeSet::new();
+                for (room, state) in rows {
+                    ensure!(seen.insert(room), "duplicate war room state");
+                    next.iter_mut()
+                        .find(|r| r.room == room)
+                        .ok_or_else(|| anyhow::anyhow!("unknown war room"))?
+                        .state = state;
+                }
+                next
+            }
+            _ => bail!("not a directory update"),
+        };
+        let mut members = std::collections::BTreeSet::new();
+        let mut rooms = std::collections::BTreeSet::new();
+        for m in &mut next {
+            ensure!(
+                rooms.insert(m.room) && matches!(m.state, WAIT..=RESULT | OPEN),
+                "invalid war room"
+            );
+            m.update_seats(&[])?;
+            ensure!(
+                m.members().into_iter().flatten().all(|a| members.insert(a)),
+                "duplicate war actor"
+            );
+        }
+        self.rooms = next;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;

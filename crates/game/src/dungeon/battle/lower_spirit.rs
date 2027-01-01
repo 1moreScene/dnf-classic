@@ -69,11 +69,12 @@ pub(super) struct Parameters {
 
 pub(super) struct Death {
     body: EffectClip,
-    glow: Option<EffectClip>,
+    layers: Vec<(i32, EffectClip)>,
 }
 
 impl Death {
-    /// 82B270 和 82BAD0 均清空主体并独立登记死亡图形。后者另对动画按 D0 调用 ADDAC0。
+    /// 82B270、82BAD0 和 82BD60 清空主体并独立登记死亡图形。
+    /// 82BD99 的跳表只接收 60020…60023，不能按相同的派生类给 604…607 补上一份。
     pub(super) fn load(pvf: &Archive, id: u16) -> Result<Option<Box<Self>>> {
         let path = match id {
             60006 => "monster/spirit/magewateranimation/die.ani",
@@ -82,14 +83,28 @@ impl Death {
             603 => "monster/spirit/lightanimation/die.ani",
             60008 => "monster/spirit/magedarkanimation/die.ani",
             60009 => "monster/spirit/magelightanimation/die.ani",
+            60020 => "monster/spirit/magewaterhigheranimation/die.ani",
+            60021 => "monster/spirit/magedarkhigheranimation/die.ani",
+            60022 => "monster/spirit/magelighthigheranimation/die.ani",
+            60023 => "monster/spirit/magefirehigheranimation/die.ani",
             _ if native_rtti::soul_eter(id) => "monster/spirit/souleteranimation/die.ani",
             _ => return Ok(None),
         };
+        // 82BE1F、82BEC3、82BF01 按登记顺序入表，82BF8B…82BFAC 以 1 为第一层。
+        let layers: &[(i32, &str)] = match id {
+            603 => &[(100, "monster/spirit/lightanimation/dieglow.ani")],
+            60020 => &[(1, "equipment/monster/spirit/magewaterhigheranimation/die.ani")],
+            60022 => &[
+                (1, "equipment/monster/spirit/magelighthigherupanimation/die.ani"),
+                (2, "equipment/monster/spirit/magelighthigherdownanimation/die.ani"),
+            ],
+            _ => &[],
+        };
         Ok(Some(Box::new(Self {
             body: EffectClip::load(pvf, path)?,
-            glow: (id == 603)
-                .then(|| EffectClip::load(pvf, "monster/spirit/lightanimation/dieglow.ani"))
-                .transpose()?,
+            layers: layers.iter().map(|&(index, name)| {
+                Ok((index, EffectClip::load(pvf, name)?))
+            }).collect::<Result<_>>()?,
         })))
     }
 }
@@ -167,6 +182,15 @@ impl Parameters {
 
 /// 51F297、51DAA0 把本次出入场的对象通知已登记对象。824790、8248C0 只比较对方模板。
 pub(super) fn notify(registered: &mut [Monster], index: u16, entered: bool) {
+    // 83F7BB、83F81E 的 FE8F34 为 CNTauArmy。11、16 共用 E07D34，登记和注销各发一次。
+    if matches!(index, 11 | 16) {
+        for m in registered {
+            if m.info.monster_index == 50071 && !m.acknowledged {
+                m.request_speech(24, Some(usize::from(!entered)), false);
+            }
+        }
+        return;
+    }
     let class = match index {
         602 => Class::Stalker,
         603 => Class::Wisp,
@@ -218,56 +242,58 @@ impl Monster {
         }
     }
 
+    /// CNGlaia 的 +6F0 仍是 82ACD0，82C0DF 与 828509 分别进入精灵的换态和帧更新。
+    /// 这里只复用声音表，不能据此给派生对象装上普通精灵的装备和属性。
+    fn lower_spirit_audio_class(&self) -> Option<Class> {
+        match self.info.monster_index {
+            50098 => Some(Class::Stalker),
+            _ => self.data.lower_spirit.as_ref().map(|p| p.class),
+        }
+    }
+
     /// 82B270 统一处理攻击、吞食和死亡。82BCA0 为光精灵的第二槽另挂 ETC3。
     pub(super) fn enter_lower_spirit(&mut self, now: i32) -> Result<()> {
         if self.state == State::Down && let Some(death) = &self.data.spirit_death {
+            use crate::passive_object::{GraphicObject, GraphicReference};
             let mut effect = death.body.CreateDrawOnlyObject(now, self.position(), self.right)?;
-            effect.scale = self.data.motion_scale;
-            if let Some(glow) = &death.glow {
+            // 8251E3、8251F3 的状态 13 和 5 共用 +6FC。82BFCF 在来源之后登记独立图形，
+            // 复制坐标和方向，不继承 82BAD0 对吞灵者主体的尺寸覆盖。
+            if native_rtti::higher_spirit_mode(self.info.monster_index) {
+                crate::global::animation::AddObjectTarget(&mut effect, Some(GraphicReference {
+                    object: GraphicObject::Network(self.identity()),
+                    before: false,
+                }));
+            } else {
+                effect.scale = self.data.motion_scale;
+            }
+            for (layer, glow) in &death.layers {
                 effect.attached.push(AttachedAnimation {
                     offset: [0; 2],
                     scale: 1.,
                     ground: false,
                     path: glow.path.to_owned(),
                     clock: glow.start(now)?,
-                    layer: 100,
+                    layer: *layer,
                 });
             }
             self.objects.effects.push(effect);
         }
-        let Some(p) = self.data.lower_spirit.clone() else {
+        let Some(class) = self.lower_spirit_audio_class() else {
             return Ok(());
         };
         match self.state {
             State::Attack(i) => {
                 let slot = self.data.skills[i].index;
-                if let Some((ready, _, _)) = p.class.attack_audio(slot) {
+                if let Some((ready, _, _)) = class.attack_audio(slot) {
                     self.native.sound_groups.push((-1, Some(ready)));
                 }
                 if slot == 1
-                    && let Some(flash) = &p.flash
+                    && let Some(flash) = self.data.lower_spirit.as_ref().and_then(|p| p.flash.as_ref())
                 {
                     Self::attach_layer(&mut self.attached, flash, 100, [0; 2], now)?;
                 }
             }
-            State::Spirit(18) => {
-                self.enter_ador_decoy();
-                let tag = match p.class {
-                    Class::Naias => "WATERSOUL_CAST",
-                    Class::Stalker => "DARKSOUL_CAST",
-                    Class::Wisp => "LIGHTSOUL_CAST",
-                };
-                self.native.sound_groups.push((-1, Some(tag)));
-            }
-            State::Down => {
-                // 82AFCE 写入 +1FF4 的原字符串就是 LIGHTSOUL_DMG，+1F7C 则是 LIGHTSOUL_DIE。
-                let tag = match p.class {
-                    Class::Naias => "WATERSOUL_DIE",
-                    Class::Stalker => "DARKSOUL_DIE",
-                    Class::Wisp => "LIGHTSOUL_DMG",
-                };
-                self.native.sound_groups.push((-1, Some(tag)));
-            }
+            State::Spirit(18) => self.enter_ador_decoy(),
             _ => {}
         }
         Ok(())
@@ -275,7 +301,12 @@ impl Monster {
 
     /// 8272D0 出生与循环只启一次，攻击音使用当前帧达到阈值的第一次更新。
     pub(super) fn advance_lower_spirit(&mut self) {
-        let Some(class) = self.data.lower_spirit.as_ref().map(|p| p.class) else {
+        // 8289AC→827690→8277EA。吞灵者继承火精灵的入场声，但不运行普通火精灵的狂暴判断。
+        if native_rtti::soul_eter(self.info.monster_index) {
+            self.start_spirit_audio("FIRESOUL_01_LOOP", "FIRESOUL_CREATE");
+            return;
+        }
+        let Some(class) = self.lower_spirit_audio_class() else {
             return;
         };
         match class {

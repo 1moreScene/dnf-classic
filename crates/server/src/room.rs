@@ -14,12 +14,15 @@ impl Store {
             character_documents: self.character_documents.clone(),
             reward_rules: self.reward_rules.clone(),
             creature_growth: self.creature_growth.clone(),
+            creature_names: self.creature_names.clone(),
+            welcome_body: self.welcome_body.clone(),
             quest_letters: self.quest_letters.clone(),
             stackable_text: self.stackable_text.clone(),
             quests: self.quests.clone(),
             tutorial_rewards: self.tutorial_rewards.clone(),
             guild_rates: self.guild_rates.clone(),
             guild_rules: self.guild_rules.clone(),
+            mentor_rules: self.mentor_rules.clone(),
             power_rules: self.power_rules.clone(),
             cash_shop: self.cash_shop.clone(),
             pvp: self.pvp.clone(),
@@ -28,16 +31,20 @@ impl Store {
             npc_recipes: self.npc_recipes.clone(),
             archive: self.archive.clone(),
             entry_consumables: self.entry_consumables.clone(),
+            daily_item_rules: self.daily_item_rules.clone(),
             require_party_size: self.require_party_size,
             equipment: self.equipment.clone(),
             equipment_rules: self.equipment_rules.clone(),
             equipment_types: self.equipment_types.clone(),
+            auction_catalog: self.auction_catalog.clone(),
             stackables: self.stackables.clone(),
             maps: self.maps.clone(),
             names: self.names.clone(),
             dev_seed: self.dev_seed.clone(),
             busy: Default::default(),
             guild_updates: Default::default(),
+            exchanges: Default::default(),
+            private_stores: Default::default(),
             disjoint_shops: Default::default(),
             world: self.world.clone(),
             leases: self.leases.clone(),
@@ -67,7 +74,7 @@ impl Session {
             return Ok((store, answer));
         }
         let held = std::time::Instant::now();
-        let database = store.database.for_room()?;
+        let database = store.database.for_room();
         let seats = party.map_or([Some(actor), None, None, None], |p| p.members);
         for id in seats.into_iter().flatten() {
             let key = store.parties.participant(id)?.0.id;
@@ -79,11 +86,7 @@ impl Session {
         for id in seats.into_iter().flatten() {
             store.busy.insert(id);
         }
-        let concurrently = shared.pool.is_some();
-        let mut locked = Some(store);
-        if concurrently {
-            drop(locked.take());
-        }
+        drop(store);
         crate::metrics::sample("checkout", held);
         let start = std::time::Instant::now();
         let outcome =
@@ -92,20 +95,11 @@ impl Session {
         // 归还连接在名册锁外，禁止持有连接等待其他房间的数据库配额。
         let mail = room.database.take_mail();
         drop(room.database);
-        // 公会广播需要读取其他在线成员的资料，不能在持有频道锁时逐个查询。
-        let guilds = if concurrently && !room.guild_updates.is_empty() {
-            Some(std::mem::take(&mut room.guild_updates))
-        } else {
-            None
-        };
-        let mut store = match locked {
-            Some(s) => s,
-            None => shared
-                .lane(self.channel)
-                .store
-                .lock()
-                .map_err(|_| anyhow!("store poisoned"))?,
-        };
+        let mut store = shared
+            .lane(self.channel)
+            .store
+            .lock()
+            .map_err(|_| anyhow!("store poisoned"))?;
         let start = std::time::Instant::now();
         store.parties.checkin(
             room.parties,
@@ -124,10 +118,11 @@ impl Session {
             store.parties.apply_patches(seat)?;
         }
         crate::metrics::sample("checkin", start);
-        if let Some(guilds) = guilds {
-            let mut worker = store.detached()?;
+        // 公会广播需要读取其他在线成员的资料，不能在持有频道锁时逐个查询。
+        if !room.guild_updates.is_empty() {
+            let mut worker = store.detached();
             drop(store);
-            for member in guilds {
+            for member in room.guild_updates {
                 let guild = crate::guild::membership(&worker.database, member)?;
                 worker.database.release();
                 if let Some((id, _)) = guild {
@@ -143,9 +138,6 @@ impl Session {
             }
             drop(worker);
             store = shared.actor_store(self.channel, actor)?;
-        }
-        for member in room.guild_updates {
-            store.publish_guild(member, Some(member), false)?;
         }
         match outcome {
             Ok(result) => Ok((store, result?)),

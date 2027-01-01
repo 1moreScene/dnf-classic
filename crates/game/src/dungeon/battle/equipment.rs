@@ -127,7 +127,7 @@ impl Battle {
             for &id in &effect.targets {
                 if let Some(m)=self.monsters.iter_mut().find(|m| m.identity()==id && m.active() && !m.acknowledged && m.hp>0) {
                     m.attach_stat_group(vec![effect.penalty.clone()],effect.duration,effect.start,true,Some((Taunt::CATEGORY,1)));
-                    let slot=m.changes.iter().filter_map(|v|v.icon.as_ref()).filter(|i|!i.visuals.is_empty()).count() as i32;
+                    let slot = m.free_icon_slot();
                     let icon=TimedIcon::start(&characters[i].runtime.common_skills,Taunt::ICON,effect.start,m.hit_height(),slot)?;
                     let parent=m.changes.last_mut().context("missing CNProvocationed")?;
                     parent.icon=Some(Box::new(icon));
@@ -217,7 +217,7 @@ impl Battle {
 
     /// 与牵引交付使用同一批在场的角色及 APC。空闲时不建立怪物、脚点和分类快照。
     pub fn needs_pull_targets<'a>(&'a self, players: impl Iterator<Item = &'a PlayerCharacter>) -> bool {
-        players
+        !self.creature_pulls.is_empty() || players
             .chain(self.apcs.iter().filter(|a| !a.acknowledged && !a.unsummoning()).map(|a| &a.player))
             .any(|p| p.runtime.on_field() && p.needs_pull_targets())
     }
@@ -258,6 +258,7 @@ impl Battle {
             })
             .collect();
         let mut pulls = Vec::new();
+        self.creature_pulls.advance(now,&targets,&mut pulls);
         for src in &mut participants { src.collect_pulls(now, &targets, &mut pulls); }
         for (id, shift) in pulls {
             if let Some(&i) = indexes.get(&id) {
@@ -632,6 +633,11 @@ impl Monster {
         // 46D815 的第三个挂接参数为零，装备本身的减防不可驱散。
         self.attach_stat(change, duration, now, false);
     }
+    /// 5790D0 按附加的实际占位寻找最低空位，中间的图标可以先于上层释放。
+    fn free_icon_slot(&self) -> i32 {
+        TimedIcon::free_slot(self.changes.iter().filter_map(|v| v.icon.as_deref()))
+    }
+
     /// 578F40 对应 FD63D8 分类上限为一的附加状态。替换同类，保留其他技能和装备。
     fn apply_area_change(&mut self,source:&CommonSkills,effect:AreaChange)->Result<()> {
         if self.hp<=0 || effect.duration<=0 {return Ok(())}
@@ -641,7 +647,7 @@ impl Monster {
             self.changes.last_mut().context("missing damage appendage")?.reduction=Some(reduction);
             return Ok(());
         }
-        let slot=self.changes.iter().filter_map(|v|v.icon.as_ref()).filter(|i|!i.visuals.is_empty()).count() as i32;
+        let slot = self.free_icon_slot();
         let icon=TimedIcon::new(source,&effect,self.hit_height(),slot)?;
         self.attach_stat(&effect.change,effect.duration,effect.start,true);
         let state=self.changes.last_mut().context("missing area appendage")?;
@@ -861,7 +867,7 @@ impl Monster {
             multiplier: self.native_multipliers.get(&kind).copied().unwrap_or(1.),
         };
         let scaled_hp = kind == stat::HP_MAX
-            && (self.data.apc_hp_rate.is_some() || self.data.tower_hp.is_some());
+            && (self.data.apc_hp_rate.is_some() || self.data.registered_hp.is_some());
         if scaled_hp {
             value.base = self.data.hp_attribute.base;
             value.multiplier *= self.data.hp_attribute.multiplier;
@@ -1000,11 +1006,11 @@ impl Monster {
         self.changes.retain(|row| row.active_at(now));
         if self.changes.iter().any(|c|c.icon.is_some()) {
             let height=self.hit_height();
-            let mut slot=0;
-            for state in &mut self.changes {
-                if let Some(icon)=&mut state.icon {
-                    icon.advance(now,state.end,height,slot)?;
-                    slot+=i32::from(!icon.visuals.is_empty());
+            for i in 0..self.changes.len() {
+                let state = &mut self.changes[i];
+                if let Some(icon) = &mut state.icon && icon.advance(now, state.end)? {
+                    let slot = self.free_icon_slot();
+                    self.changes[i].icon.as_mut().unwrap().begin_fade(now, height, slot)?;
                 }
             }
         }

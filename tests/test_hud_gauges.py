@@ -15,6 +15,9 @@ EVIDENCE = ROOT / 'docs/resources/evidence/hud-gauges.json'
 class NativeGauges(OriginalSkills):
     """仅模拟外部对象、时钟、分配器及绘图设备，保留双链表和两次插值。"""
 
+    # 普通 HP 直接从虚表入口开始，势力战用例可从同一函数的参战判断开始。
+    hp_start = 0xa4efdd
+
     def __init__(self):
         """在同一 HUD 中建立两个空表和角色虚函数，并记录绘制提交。"""
         super().__init__()
@@ -56,7 +59,7 @@ class NativeGauges(OriginalSkills):
         self.write_i(0x20c7020, time)
         for i, value in enumerate((hp, mp, 100, 100, poisoned)):
             self.write_i(self.vector + i*4, value)
-        for kind, start in enumerate((0xa4efdd, 0xa4f024)):
+        for kind, start in enumerate((self.hp_start, 0xa4f024)):
             self.write_i(self.vector + 20, self.allocate(16))
             bp = 0x20ff000
             self.write_i(bp - 0x18, self.hud)

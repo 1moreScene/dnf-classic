@@ -1,86 +1,189 @@
-//! 42A941、42AD85、42AF24 只消费频道发来的成绩与奖品。这里没有普通翻牌的选择请求。
+//! 42A941、42AD85、42AF24 依次接收记录、牌面、再战资格。各窗口的计时由客户端独立推进。
 use super::*;
 use dnf_protocol::dungeon::{TowerRanking, TowerRewards};
+
+mod ranking;
+mod reward;
 
 const RANK_IMG: &str = "interface/deathtower_rank.img";
 const PRIZE_IMG: &str = "interface/deathtower_reward.img";
 
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+enum Stage {
+    Ranking,
+    Title,
+    Seats,
+    Cards,
+    Experience,
+    Fade,
+    Menu,
+}
+
 pub(in crate::dungeon) struct TowerWindow {
     ranking: TowerRanking,
-    cards: Option<TowerRewards>,
-    pub(super) actions: Actions,
-    pub(super) elapsed: i32,
+    rest: std::cell::OnceCell<crate::appearance::AppearanceMotion>,
+    cards: Option<reward::Prizes>,
+    participants: [bool; 4],
+    slots: usize,
+    stage: Stage,
+    elapsed: i32,
+    previous: i32,
     last: Option<i32>,
+    pub(super) actions: Actions,
 }
 impl TowerWindow {
-    /// ACACB0 收到当前成绩、个人成绩和前五名才开启。
-    pub(in crate::dungeon) fn new(ranking: TowerRanking) -> Self {
-        Self {
+    /// ACACB0 收到当前成绩、个人成绩和前五名才开启。ACC840 为每席预留十个槽。
+    pub(in crate::dungeon) fn new(
+        ranking: TowerRanking,
+        script: &dnf_pvf::town::dungeon::DungeonScript,
+    ) -> Result<Self> {
+        let slots = script
+            .tower_max_clear_item_num()
+            .context("missing tower card limit")?
+            .min(10);
+        Ok(Self {
             ranking,
+            rest: Default::default(),
             cards: None,
-            actions: Default::default(),
+            participants: [false; 4],
+            slots,
+            stage: Stage::Ranking,
             elapsed: 0,
+            previous: 0,
             last: None,
+            actions: Default::default(),
+        })
+    }
+
+    /// 42ADF6、42AEF1 以发牌时的队伍保存各席。玩家随后退队也保留姓名栏和已发牌面。
+    pub(in crate::dungeon) fn reward(
+        &mut self,
+        assets: &mut Assets,
+        cards: TowerRewards,
+        participants: [bool; 4],
+    ) -> Result<()> {
+        if self.cards.is_none() {
+            self.cards = Some(reward::Prizes::new(assets, cards, participants)?);
+            self.participants = participants;
         }
+        Ok(())
     }
-    /// ACB580 的经验只属于本机，四席奖励在同一窗口显示。
-    pub(in crate::dungeon) fn reward(&mut self, cards: TowerRewards) {
-        self.cards.get_or_insert(cards);
-    }
-    /// 42AF24 的门票状态只影响再次进入，不阻止回城。
+
+    /// 4230F0 只登记权限，不会关闭排名或翻牌。
     pub(in crate::dungeon) fn rights(&mut self, remain: u8) {
         if self.cards.is_some() {
             self.actions.rights.get_or_insert(remain != 0);
         }
     }
-    /// 用界面时钟限制悬停发送，战斗时钟已在清场时停下。
-    pub(in crate::dungeon) fn update(&mut self, now: i32) {
-        self.elapsed = self.elapsed.saturating_add(
-            now.wrapping_sub(self.last.replace(now).unwrap_or(now))
-                .max(0),
-        );
+
+    /// ACCBD0 进入 7 后才切换模态、绘制按钮和接收 75 的本地输入。
+    pub(super) fn menu(&self) -> bool {
+        self.stage == Stage::Menu
+    }
+
+    /// ACB590 的悬停节流从按钮启用时起算。
+    pub(super) fn menu_actions(&mut self) -> Option<(&mut Actions, i32)> {
+        self.menu().then_some((&mut self.actions, self.elapsed))
+    }
+
+    /// 离屏回放分别等待三条通知，避免用机器运行速度推算频道发包时刻。
+    pub(in crate::dungeon) fn notification(&self) -> u16 {
+        use dnf_protocol::dungeon::{DEATHTOWER_EPLP, DEATHTOWER_RANKING, DEATHTOWER_REWARD};
+        if self.actions.rights.is_some() {
+            DEATHTOWER_EPLP
+        } else if self.cards.is_some() {
+            DEATHTOWER_REWARD
+        } else {
+            DEATHTOWER_RANKING
+        }
+    }
+
+    /// 记录当前窗口和阶段时间，供宽屏回放检查，绘制和输入均不读此快照。
+    pub(in crate::dungeon) fn inspect(&self) -> serde_json::Value {
+        serde_json::json!({"stage":format!("{:?}",self.stage), "ms":self.elapsed,
+            "floor":self.ranking.floor, "slots":self.slots, "notification":self.notification(),
+            "rewards":self.cards.as_ref().map(reward::Prizes::values),
+            "experience":self.cards.as_ref().map(|cards|cards.experience)})
+    }
+
+    /// ACB070、ACCEE0 每次最多换一个阶段。场景重绘、迟到的通知和重复通知均不重启时钟。
+    pub(in crate::dungeon) fn update(
+        &mut self,
+        now: i32,
+        audio: &mut crate::audio::SceneAudio,
+    ) -> bool {
+        let Some(last) = self.last.replace(now) else {
+            audio.play("M_RESULT");
+            return false;
+        };
+        let delta = now.wrapping_sub(last).max(0);
+        let previous = self.elapsed;
+        self.previous = previous;
+        self.elapsed = if self.stage == Stage::Ranking {
+            ranking::advance(previous, delta)
+        } else {
+            previous.saturating_add(delta)
+        };
+        let next = match self.stage {
+            Stage::Ranking => {
+                if previous < ranking::RANK_SOUND && self.elapsed >= ranking::RANK_SOUND {
+                    audio.play("EVILTOWER_UI_NEW");
+                }
+                if self.elapsed < ranking::RANK_END {
+                    return false;
+                }
+                Stage::Title
+            }
+            Stage::Title if self.elapsed >= 800 && self.cards.is_some() => Stage::Seats,
+            Stage::Seats if self.elapsed >= 1000 => Stage::Cards,
+            Stage::Cards => {
+                if !self.open_cards(audio) {
+                    return false;
+                }
+                audio.play("EVILTOWER_UI_FLASH");
+                Stage::Experience
+            }
+            Stage::Experience if self.elapsed >= 2000 => Stage::Fade,
+            Stage::Fade if self.elapsed >= 1200 && self.actions.rights.is_some() => Stage::Menu,
+            _ => return false,
+        };
+        self.stage = next;
+        self.elapsed = 0;
+        self.previous = 0;
+        self.menu() && self.actions.rights == Some(false)
     }
 }
 impl Panel<'_> {
-    /// 名字和物品名使用原文字库，按面板所在列裁剪。
-    fn tower_text(
-        &mut self,
-        font: &mut Font,
-        value: &str,
-        x: i32,
-        y: i32,
-        width: i32,
-    ) -> Result<()> {
-        if !value.is_empty() {
-            crate::layout::text(
+    /// AC9880、ACB440 在本版调用的两帧均为零画布。保留原图集引用和空帧判定。
+    fn tower_background(&mut self, w: &TowerWindow, opacity: u8) -> Result<()> {
+        if self.assets.sprite(REWARD, 33)?.canvas != [0, 0] {
+            let id = crate::layout::page_background(
                 self.scene,
                 self.assets,
-                font,
-                "tower-record",
-                value,
-                [x, y, width, 13],
-                [255, 255, 255, self.opacity],
+                "tower-background",
+                REWARD,
+                33,
+                [0, 0],
             )?;
+            self.scene.set_alpha(id, opacity.min(220))?;
+        }
+        let light = self.assets.sprite(RESULT, 1)?;
+        if light.canvas != [0, 0] {
+            let id = additive_image(self.scene, self.assets, "tower-light", RESULT, 1, [111, 31])?;
+            self.scene.set_image_scale(
+                id,
+                [light.width as i32 / 2, light.height as i32 / 2],
+                [1.; 2],
+            )?;
+            let style = self.scene.sprite_styles.entry(id.index()).or_default();
+            style.effect = 2;
+            style.rotation = w.last.unwrap_or_default() as u32 as f32 / 30000.;
+            style.rgba = [255, 255, 255, opacity.min(120)];
         }
         Ok(())
     }
-    /// 按首帧连续取数字，原图集的每个字宽各自计算。
-    fn tower_digits(
-        &mut self,
-        path: &str,
-        first: i32,
-        value: u32,
-        mut x: i32,
-        y: i32,
-    ) -> Result<()> {
-        for digit in value.to_string().bytes() {
-            let frame = first + i32::from(digit - b'0');
-            self.sprite(path, frame, [x, y])?;
-            x += self.assets.sprite(path, frame)?.canvas[0];
-        }
-        Ok(())
-    }
-    /// AC9970、AC9A90、AC9F00 的成绩条及五行排名，ACD015 四席奖励按人数居中排列。
+
+    /// 窗口只读当前阶段，不能因为 157、158 已入队就跳过排行或领奖。
     pub(super) fn tower(
         &mut self,
         w: &TowerWindow,
@@ -88,101 +191,11 @@ impl Panel<'_> {
         players: [Option<&dnf_protocol::Character>; 4],
         local: u8,
     ) -> Result<()> {
-        if let Some(cards) = &w.cards {
-            self.sprite(PRIZE_IMG, 0, [290, 5])?;
-            let mut x = 326 - 75 * players.iter().flatten().count() as i32;
-            for (seat, player) in players.iter().enumerate() {
-                let Some(who) = player else { continue };
-                self.sprite(PRIZE_IMG, 8, [x - 1, 44 + 35])?;
-                self.sprite(
-                    PRIZE_IMG,
-                    if seat == usize::from(local) { 1 } else { 2 },
-                    [x, 44],
-                )?;
-                self.tower_text(font, &who.name, x + 4, 50, 130)?;
-                for (i, &(id, amount)) in cards.seats[seat].iter().enumerate() {
-                    let y = 44 + 40 + i as i32 * 31;
-                    self.sprite(PRIZE_IMG, if id == u32::MAX { 7 } else { 4 }, [x + 4, y])?;
-                    if id == u32::MAX {
-                        continue;
-                    }
-                    if id == 0 {
-                        let text = self
-                            .assets
-                            .strings
-                            .getStr(476)?
-                            .replace("%d", &amount.to_string());
-                        self.tower_text(font, &text, x + 8, y + 7, 128)?;
-                    } else {
-                        let catalog = self.assets.equipment()?;
-                        let icon = catalog.icon(id)?;
-                        self.sprite(&icon.path, icon.frame, [x + 6, y + 2])?;
-                        let info = catalog.item_info(&self.assets.pvf, id)?;
-                        if let Some(name) = info.field("[name]").and_then(|f| f.text.as_ref()) {
-                            let text = self.assets.script_text(name)?;
-                            self.tower_text(font, &text, x + 34, y + 7, 104)?;
-                        }
-                    }
-                }
-                x += 150;
-            }
-            self.sprite(PRIZE_IMG, 10, [81, 403])?;
-            self.sprite(PRIZE_IMG, 11, [168, 422])?;
-            self.tower_digits(PRIZE_IMG, 12, cards.experience, 230, 420)?;
-            return Ok(());
+        match w.stage {
+            Stage::Ranking => self.tower_ranking(w, font, players, local),
+            Stage::Menu => Ok(()),
+            _ => self.tower_rewards(w, font, players, local),
         }
-        let r = &w.ranking;
-        self.sprite(RANK_IMG, 0, [51, 13])?;
-        for (i, (floor, time, rank)) in std::iter::once((r.floor, r.milliseconds, r.rank))
-            .chain(
-                r.best
-                    .iter()
-                    .map(|b| (b.floor.into(), b.milliseconds, b.rank)),
-            )
-            .enumerate()
-        {
-            let y = 67 + 69 * i as i32;
-            self.sprite(RANK_IMG, 5, [101, y])?;
-            self.sprite(RANK_IMG, 1 + i as i32, [142, y + 25])?;
-            self.tower_digits(RANK_IMG, 29, floor, 222, y + 11)?;
-            self.sprite(RANK_IMG, 39, [383, y + 15])?;
-            self.tower_text(font, &Self::tower_time(time), 426, y + 11, 128)?;
-            self.tower_text(font, &rank.to_string(), 458, y + 39, 82)?;
-        }
-        if r.new_best {
-            self.sprite(RANK_IMG, 3, [143, 117])?;
-        }
-        for i in 0..5 {
-            self.sprite(RANK_IMG, 55, [101, 266 + i * 30])?;
-        }
-        self.sprite(RANK_IMG, 40, [116, 271])?;
-        for (i, b) in r.top.iter().enumerate() {
-            if b.floor == 0 {
-                continue;
-            }
-            let y = 275 + i as i32 * 30;
-            for (j, (name, _, _)) in b.members.iter().enumerate() {
-                self.tower_text(
-                    font,
-                    name,
-                    164 + j as i32 * 44,
-                    y,
-                    if j == 0 && b.members[1].0.is_empty() {
-                        176
-                    } else {
-                        44
-                    },
-                )?;
-            }
-            self.tower_text(font, &b.floor.to_string(), 360, y, 30)?;
-            self.sprite(RANK_IMG, 52, [391, y])?;
-            self.tower_text(font, &Self::tower_time(b.milliseconds), 412, y, 126)?;
-        }
-        Ok(())
-    }
-    /// AC9DD6 按六十秒和一千毫秒展开原计时值。
-    fn tower_time(ms: u32) -> String {
-        format!("{:02}:{:02}:{:03}", ms / 60000, ms / 1000 % 60, ms % 1000)
     }
 }
 

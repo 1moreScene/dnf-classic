@@ -155,13 +155,13 @@ impl Monster {
         Ok(())
     }
     /// 远端扩散必须匹配当前控制对象仍在生效的灼伤参数与范围。
-    pub fn permits_burn(&self, p: &StatusObjectPacket) -> bool {
+    fn permits_burn(&self, p: &StatusObjectPacket, target_team: Option<u16>) -> bool {
         self.identity() != p.target
             && self.hp > 0
             && self.statuses.as_ref().is_some_and(|s| {
                 s.get(ActiveStatus::Burn).instances.iter().any(|v| {
                     v.parameters[1] == p.parameter
-                        && (p.target[0] != 0x111 || self.team() != 0 || v.parameters[2] == 0)
+                        && (target_team != Some(self.team()) || v.parameters[2] == 0)
                 })
             })
             && StatusAttack::in_burn_range(
@@ -229,6 +229,35 @@ impl Battle {
         let controller=m.master()==Some(local);
         Ok(m.receive_device(player,&mut o,&packet,controller,now,&self.rules,&mut self.effects)?.then_some(packet))
     }
+    /// 5274A0 灼伤的第三个参数排除同队。战场按 57B31C 的八席登记取组，其余场景沿用原零组。
+    pub fn burn_player_team(&self, actor: u16) -> Option<u16> {
+        if self.monster_difficulty.war_room {
+            self.roster.group(actor)
+        } else {
+            Some(0)
+        }
+    }
+
+    /// 15h 和 13h 同用控制席的灼伤实例。战场玩家、召唤 APC 和怪物分别按当前身份取组。
+    pub fn permits_monster_burn(&self, sender: u16, p: &StatusObjectPacket) -> bool {
+        let target_team = if self.monster_difficulty.war_room {
+            let team = if p.target[0] == 0x111 {
+                self.roster.group(p.target[1]).or_else(|| {
+                    self.apcs.iter().find(|a| a.identity() == p.target).map(|a| a.team)
+                })
+            } else {
+                self.monsters.iter().find(|m| m.identity() == p.target).map(Monster::team)
+            };
+            if team.is_none() {
+                return false;
+            }
+            team
+        } else {
+            (p.target[0] == 0x111).then_some(0)
+        };
+        self.monsters.iter().any(|m| m.master() == Some(sender) && m.permits_burn(p, target_team))
+    }
+
     /// 5274A0 的即时对象没有父对象；按当前控制席位、灼伤实例、队伍和接触坐标核对。
     pub fn permits_apc_burn(&self, sender: u16, p: &StatusObjectPacket) -> bool {
         if p.index != StatusAttack::BURN
@@ -254,7 +283,8 @@ impl Battle {
         } else if let Some(m) = self.monsters.iter().find(|m| m.identity() == p.target) {
             m.team()
         } else if p.target[0] == 0x111 && self.roster.members.contains(&Some(p.target[1])) {
-            0
+            let Some(team) = self.burn_player_team(p.target[1]) else { return false };
+            team
         } else {
             return false;
         };

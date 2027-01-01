@@ -1,5 +1,5 @@
 //! CNRDUdpModule 发送时保留本机消费，接收端按 51CC50 的完整身份分派。职业只产生动作与对象。
-use crate::global::object::{GetState, IsMyControlObject};
+use crate::global::object::IsMyControlObject;
 use crate::{
     character::{
         StateRequest, movement::MovementDirection, player_skill_environment::PlayerSkillOutput,
@@ -10,6 +10,19 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use dnf_protocol::{nudp::PeerMessage, peer::*};
+
+impl CNRDMap {
+    /// 04h 独立位置与发射起点共用接收端原有的中心边界。抓取和动作插值仍由双方各自推进。
+    pub fn accepts_peer_position(&self, position: [i32; 3]) -> bool {
+        position[2] >= 0 && self.can_place(&CollisionFootprint {
+            position,
+            width: 0,
+            depth: 0,
+            team: 0,
+            bounded_by_map: true,
+        })
+    }
+}
 
 /// A1242 登记一条不带附加参数的待发技能效果变更通知。传入的来源为空时清除待发通知。
 #[allow(non_snake_case)]
@@ -27,30 +40,13 @@ impl PlayerCharacter {
         &mut self,
         mut out: Option<&mut Vec<PeerMessage>>,
     ) -> Result<Option<i32>> {
-        let mp = self.apply_action_notifications(out.as_deref_mut())?;
+        let mp = self.apply_before_collisions(out.as_deref_mut())?;
         self.apply_state_notification(out)?;
         Ok(mp)
     }
 
-    /// 4CC623…4CCC34、4EE2FD 和异常结束只排队。碰撞仍看旧的受击阶段，51E1F9 再提交。
+    /// 51E1CF 先按现有动作判交。所有职业的 05h 都留给 51E1F9，技能消耗和暂停只提交一次。
     pub fn apply_before_collisions(
-        &mut self,
-        out: Option<&mut Vec<PeerMessage>>,
-    ) -> Result<Option<i32>> {
-        let r = &self.runtime;
-        if r.regeneration_scene.pvp_elapsed_ms.is_some()
-            && matches!(
-                GetState(&r.action),
-                CharacterState::Damage | CharacterState::Down | CharacterState::Knockback
-            )
-        {
-            return self.apply_action_notifications(out);
-        }
-        self.apply_notifications(out)
-    }
-
-    /// 技能、消耗与停顿照常提交，不提前执行 05h 的状态入口。
-    fn apply_action_notifications(
         &mut self,
         mut out: Option<&mut Vec<PeerMessage>>,
     ) -> Result<Option<i32>> {
@@ -227,20 +223,10 @@ impl PlayerCharacter {
         if packet.identity() != identity {
             return Ok(false);
         }
-        let inside = |position: [i32; 3]| {
-            position[2] >= 0
-                && map.can_place(&CollisionFootprint {
-                    position,
-                    width: 0,
-                    depth: 0,
-                    team: 0,
-                    bounded_by_map: true,
-                })
-        };
         match packet {
             ObjectMessage::Motion(p) => {
                 ensure!(
-                    p.owner == owner && inside(p.position.map(crate::physics::round_coordinate)),
+                    p.owner == owner && map.accepts_peer_position(p.position.map(crate::physics::round_coordinate)),
                     "invalid character motion"
                 );
                 *motion = Some(p);
@@ -265,7 +251,7 @@ impl PlayerCharacter {
             }, map)?,
             ObjectMessage::Create(p) => {
                 if p.identity[0] != passive_network(seat)
-                    || (!inside(p.motion.position) && !self.permits_area_emission(map, &p)?)
+                    || (!map.accepts_peer_position(p.motion.position) && !self.permits_area_emission(map, &p)?)
                     || self
                         .objects
                         .instances

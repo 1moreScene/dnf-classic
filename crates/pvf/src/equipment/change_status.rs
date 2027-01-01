@@ -73,6 +73,9 @@ pub const LIGHT_RESISTANCE: i32 = 23;
 /// 所有属性抗性
 pub const ALL_ELEMENT_RESISTANCE: i32 = 24;
 
+/// 5B0610 抵消角色的四项元素抗性基值和倍率。
+pub const CANCEL_ELEMENT_RESISTANCE: i32 = 25;
+
 /// 所有异常状态抗性
 pub const ALL_ACTIVE_STATUS_RESISTANCE: i32 = 26;
 

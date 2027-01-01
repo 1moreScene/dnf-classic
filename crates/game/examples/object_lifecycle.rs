@@ -969,7 +969,7 @@ fn rolling(pvf: &Archive) -> Result<Value> {
         for (_, _, _, cmd) in a.outputs.drain(..) {
             match cmd {
                 Command::StopSound => stops += 1,
-                Command::Particle(_, _) => hit_effects += 1,
+                Command::ParticleAt(_) => hit_effects += 1,
                 _ => {}
             }
         }

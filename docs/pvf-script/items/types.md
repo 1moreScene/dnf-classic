@@ -37,13 +37,13 @@
 | STK [stackable legacy] | 7 | 4 | 3 | 3 | 旧样例带数量的随机物品类型，资料宽度不同于 legacy |
 | STK [quest] | 8 | 397 | 395 | 395 | 任务物品，接受/回收/提交机制待证 |
 | STK [creature] | 9 | 2 | 2 | 2 | EQU 为宠物/蛋/胶囊装备；STK 同名类型有独立用途，不能合并 |
-| STK [feed] | 10 | 1 | 1 | 1 | 宠物饲料，喂食/饱食度/协议链待证 |
+| STK [feed] | 10 | 1 | 1 | 1 | 宠物饲料，按 [int data] 恢复饱食度并限时改变技能蓄积时间 |
 | STK [etc] | 11 | 105 | 103 | 103 | 独立 etc 类型，用途按具体资料，不泛化为材料或消耗品 |
 | STK [upgradable legacy] | 12 | 136 | 136 | 136 | 独立随机物品类型，升级规则/结果结算待证 |
 | STK [cera package] | 13 | 589 | 588 | 588 | 商城礼包，发放/期限/价格结算待证 |
 | STK [cera booster] | 14 | 84 | 84 | 84 | 商城 booster，不能与普通 booster 无条件合并 |
 | STK [booster] | 15 | 135 | 135 | 135 | [背包开包](../../resources/booster.md)，按 [booster info] 中每组独立抽取 |
-| STK [booster random] | 16 | 2 | 2 | 2 | 与类型 15 共用客户端开包入口。两份现有脚本均整包禁用，见[清单](boosters.tsv) |
+| STK [booster random] | 16 | 2 | 2 | 2 | 与类型 15 共用客户端开包入口。按每组的全部候选检查能否发放，见[清单](boosters.tsv) |
 | STK [unlimited waste] | 17 | 13 | 12 | 12 | 独立类型，不能仅按名称断言不消耗数量 |
 | STK [quest receive] | 18 | 1 | 1 | 1 | 任务相关可使用物品，任务接取链待证 |
 | STK [avatar jewel] | 19 | 511 | 507 | 507 | 装扮徽章，以 A/B/C/D/S 孔位掩码匹配 |

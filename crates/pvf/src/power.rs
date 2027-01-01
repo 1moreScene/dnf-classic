@@ -3,6 +3,14 @@ use crate::{Archive, passive_object::declarations};
 use anyhow::{Context, Result, ensure};
 use std::collections::BTreeMap;
 
+/// 9147E1..91481C 的原表行。四个数值由 899610 按单精度读取，等级一取首项。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RandomBuffRow {
+    pub kind: u8,
+    pub percent: bool,
+    pub amounts: [f32; 4],
+}
+
 #[derive(Debug)]
 pub struct PowerRules {
     pub cost: u32,
@@ -10,6 +18,11 @@ pub struct PowerRules {
     pub quest: u16,
     pub level: u16,
     pub age: u16,
+    /// B1E7D0 的 +A0、+A4 为城镇号和区域号。
+    pub dungeon_area: [u8; 2],
+    /// B1EB18 将个人战点和规则表 +9C 比较。
+    pub dungeon_points: u16,
+    pub random_buffs: Vec<RandomBuffRow>,
     pub values: BTreeMap<String, Vec<i32>>,
 }
 
@@ -22,6 +35,7 @@ impl PowerRules {
     pub fn parse(raw: &[u8]) -> Result<Self> {
         let mut iter = declarations(raw)?.into_iter();
         let mut values = BTreeMap::new();
+        let mut random_buffs = Vec::new();
         loop {
             let row = iter.next().context("missing power parameter end")?;
             let tag = row.tag.as_str();
@@ -84,6 +98,25 @@ impl PowerRules {
                     "invalid power array {tag}"
                 );
             }
+            if tag == "[random buff info]" {
+                ensure!(random_buffs.is_empty() && row.values.len() == 8 * 6,
+                    "invalid random buff table");
+                for (index, fields) in row.values.chunks_exact(6).enumerate() {
+                    let kind = fields[0].parse::<u8>()?;
+                    ensure!(usize::from(kind) == index, "invalid random buff type");
+                    let mut amounts = [0.; 4];
+                    for (amount, value) in amounts.iter_mut().zip(&fields[2..]) {
+                        *amount = value.parse::<f32>()?;
+                        ensure!(amount.is_finite(), "invalid random buff amount");
+                    }
+                    random_buffs.push(RandomBuffRow {
+                        kind,
+                        percent: fields[1].parse::<i32>()? != 0,
+                        amounts,
+                    });
+                }
+                continue;
+            }
             let v = row
                 .values
                 .iter()
@@ -98,12 +131,17 @@ impl PowerRules {
                 .copied()
                 .with_context(|| format!("missing power field {key}"))
         };
+        let gate = values.get("[power war dungeon info]").context("missing power war dungeon info")?;
+        let [town, area] = gate.as_slice() else {anyhow::bail!("invalid power war dungeon gate")};
         Ok(Self {
+            dungeon_area: [(*town).try_into()?, (*area).try_into()?],
+            dungeon_points: field("[required user powerwar point 4 dungeon]")?.try_into()?,
             cost: field("[power join cost]")?.try_into()?,
             guild_level: field("[power join guild level]")?.try_into()?,
             quest: field("[power join quest]")?.try_into()?,
             level: field("[powerwar enter level limit]")?.try_into()?,
             age: field("[powerwar enter age limit]")?.try_into()?,
+            random_buffs,
             values,
         })
     }

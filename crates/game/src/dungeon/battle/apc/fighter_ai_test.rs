@@ -122,6 +122,7 @@ impl Apc {
         assert_eq!(profile.quick_skills[key], [63, 1]);
         assert!(profile.permits_object(21017));
         let map = CNRDMap {
+            original_gate_cells: Default::default(),
             tiles: vec![],
             extended_tiles: vec![],
             virtual_movable_area: vec![],

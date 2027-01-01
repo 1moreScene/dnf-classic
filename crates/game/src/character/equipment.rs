@@ -153,6 +153,18 @@ impl EquipmentRules {
         job: u8,
         worn: &[EquippedItem],
     ) -> Result<EquipmentBonuses> {
+        self.collect_with_creature(archive, catalog, job, worn, false)
+    }
+
+    /// 46B858..46B8A2 单独要求 19 槽具有存活的宠物对象。20..22 的专用参数由宠物读取。
+    pub fn collect_with_creature(
+        &self,
+        archive: &Archive,
+        catalog: &Catalog,
+        job: u8,
+        worn: &[EquippedItem],
+        creature_alive: bool,
+    ) -> Result<EquipmentBonuses> {
         let mut result = EquipmentBonuses {
             job,
             axis_modifiers: [1.; 2],
@@ -232,7 +244,10 @@ impl EquipmentRules {
             result.modifiers[usize::from(source.slot)].appendage =
                 source.ability(catalog)?.ability.skill_data_up.clone();
         }
-        for slot in 9..=18 {
+        for slot in 9..=19 {
+            if slot == 19 && !creature_alive {
+                continue;
+            }
             let mut items = worn.iter().filter(|v| v.slot == slot);
             let item = items.next();
             ensure!(items.next().is_none(), "duplicate equipment slot {slot}");
@@ -240,6 +255,10 @@ impl EquipmentRules {
                 let equ = catalog.get(item.id)?;
                 ensure!(equ.slot == slot, "equipment slot mismatch");
                 equ.check_job(job)?;
+                if slot == 19 {
+                    ensure!(equ.parameters.as_ref().and_then(|p| p.sub_type) == Some(0),
+                        "invalid creature body");
+                }
                 equ.usable(item.durability).then_some(item)
             } else {
                 None

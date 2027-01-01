@@ -20,7 +20,20 @@ def player(t, index, channel=1):
     """为本次临时库注册独立账号，使用真实频道切换和角色选择。"""
     b.t = t
     b.register(index)
-    p = b.authenticate(index)
+    return enter_player(t, b.authenticate(index), index, channel)
+
+
+def guild_players(t, *channels):
+    """先完成所有测试账号的注册，再依次选角，避免空闲角色在等待其他注册时离线。"""
+    b.t = t
+    with ThreadPoolExecutor(max_workers=2) as tasks:
+        list(tasks.map(b.register, range(len(channels))))
+        peers = list(tasks.map(b.authenticate, range(len(channels))))
+    return [enter_player(t, peer, index, channels[index]) for index, peer in enumerate(peers)]
+
+
+def enter_player(t, p, index, channel):
+    """将已登录的测试账号按固定顺序切换频道、创建并选择角色。"""
     p.name = '远行' + '甲乙丙丁戊己庚辛'[index]
     if channel != 1:
         p.change_channel(channel)
@@ -144,11 +157,11 @@ class Channels(unittest.TestCase):
             self.assertEqual(cur.fetchone(), (786,))
 
     def test_parallel_guilds(self):
-        """公告持有行锁时，另一公会仍可发公告，跨频道同会成员按提交顺序收到快照。"""
+        """公告持有行锁时，另一公会仍可发公告，跨频道同会成员在名册前收到独立公告。"""
         with isolated() as t, connect(database=t.database) as db, db.cursor() as cur:
-            a, other, member = player(t, 0), player(t, 1), player(t, 2, 10)
+            a, other, member = guild_players(t, 1, 1, 10)
             for i, master in enumerate((a, other), 1):
-                cur.execute('INSERT INTO guilds VALUES(%s,%s,%s)', (i, '同盟'+str(i), 'test'+str(i)))
+                cur.execute('INSERT INTO guilds(guild_id,name) VALUES(%s,%s)', (i, '同盟'+str(i)))
                 cur.execute('INSERT INTO guild_state(guild_id,master) '
                             'SELECT %s,character_id FROM characters WHERE name=%s', (i, master.name))
                 cur.execute('INSERT INTO guild_members SELECT character_id,%s,1 FROM characters WHERE name=%s',
@@ -169,10 +182,8 @@ class Channels(unittest.TestCase):
                 self.assertEqual(request(other, 164, text('返回')), b'\1')
                 b.check_online(other)
             self.assertEqual(until(a, 1, 164), b'\1')
-            self.assertEqual(member.receive(), (0, 139, bytes(1)))
-            k, op, info = member.receive()
-            self.assertEqual((k, op), (0, 70))
-            self.assertIn(msg, info)
+            self.assertEqual(member.receive(), (0, 153, msg))
+            self.assertEqual(a.receive(), (0, 153, msg))
             self.assertIn(text(a.name), until(member, 1, 150))
             self.assertIn(text(member.name), request(a, 70))
 
@@ -204,11 +215,11 @@ class Channels(unittest.TestCase):
     def test_guild_invitation_across_channels(self):
         """公会邀请、应答、会长移交和名单查询覆盖两个频道，也核对重复邀请。"""
         with isolated() as t, connect(database=t.database, autocommit=True) as db, db.cursor() as cur:
-            a, c = player(t, 0), player(t, 1, 10)
+            a, c = guild_players(t, 1, 10)
             cur.execute('UPDATE character_progress SET gold=700000')
             title = text('同盟')
             a.send(168)
-            for op, body in [(166, title), (167, text('guild60')), (71, b'')]:
+            for op, body in [(166, title), (71, b'')]:
                 self.assertEqual(request(a, op, body), b'\1')
             until(a, 0, 70)
             self.assertEqual(request(a, 161, text(c.name)), b'\1')
@@ -218,6 +229,16 @@ class Channels(unittest.TestCase):
             self.assertEqual(until(a, 0, 160), b'\1'+text(c.name))
             self.assertEqual(until(c, 0, 139), b'\0')
             self.assertIn(text(c.name), request(a, 70))
+            # 238 只有本人的备注，不能在请求中再拼接一个目标名。职级 0 也可填写。
+            for invalid in [text(''),text('集\n合'),text('一'*11),text(a.name)+text('伪造')]:
+                self.assertEqual(request(c,238,invalid), bytes([0,108]))
+            memo = text('晚八点集合' * 2)
+            self.assertEqual(request(c,238,memo), b'\1')
+            for peer in (a,c):
+                self.assertEqual(until(peer,0,211), text(c.name)+memo)
+            self.assertIn(text(c.name)+memo, request(a,150))
+            cur.execute("SELECT memo,joined_at>0 FROM guild_members ORDER BY character_id")
+            self.assertEqual(cur.fetchall(), (('',1),('晚八点集合'*2,1)))
             self.assertEqual(request(a, 136, text(c.name)+b'\2'), b'\1\0'+text(c.name)+b'\2')
             self.assertEqual(until(c, 0, 139), b'\2')
             self.assertEqual(request(a, 165, text(c.name)), b'\1')
@@ -225,6 +246,191 @@ class Channels(unittest.TestCase):
             self.assertIn(text(a.name), request(c, 150))
             cur.execute('SELECT name FROM characters JOIN guild_state ON character_id=master')
             self.assertEqual(cur.fetchone(), (c.name,))
+
+    def test_guild_registration_and_blacklist(self):
+        """预查不占用名额，只检查名称，登记时复核同名冲突，跨频道邀请及应答都要重新查双方黑名单。"""
+        with isolated() as t, connect(database=t.database, autocommit=True) as db, db.cursor() as cur:
+            a, c = guild_players(t, 1, 10)
+            self.assertEqual(request(a, 70), b'\0')
+            self.assertEqual(request(a, 150), b'\0')
+            self.assertEqual(request(a, 238, text('集合')), bytes([0, 34]))
+            self.assertEqual(request(a, 76), bytes([0, 34]))
+            self.assertEqual(request(a, 71), bytes([0, 109]))
+            for value, code in [('', 106), ('同 盟', 108), ('同盟'*6, 106)]:
+                self.assertEqual(request(a, 166, text(value)), bytes([0, code]))
+            for p in (a, c):
+                p.send(168)
+                self.assertEqual(request(p, 166, text('荣光')), b'\1')
+            cur.execute('UPDATE character_progress SET gold=299999')
+            self.assertEqual(request(a, 71), bytes([0, 31]))
+            cur.execute('UPDATE character_progress SET gold=300000')
+            self.assertEqual(request(a, 71), b'\1')
+            self.assertEqual(request(c, 71), bytes([0, 33]))
+            self.assertEqual(request(c, 166, text('荣光')), bytes([0, 107]))
+            self.assertEqual(request(a, 161, text(a.name)), bytes([0, 3]))
+            block = ('INSERT INTO account_blacklist SELECT x.account_id,y.character_id,UNIX_TIMESTAMP() '
+                     'FROM characters x JOIN characters y WHERE x.name=%s AND y.name=%s')
+            for owner, target in [(c, a), (a, c)]:
+                cur.execute(block, (owner.name, target.name))
+                self.assertEqual(request(a, 161, text(c.name)), bytes([0, 77]))
+                cur.execute('DELETE FROM account_blacklist')
+            self.assertEqual(request(a, 161, text(c.name)), b'\1')
+            self.assertEqual(until(c, 0, 159), text('荣光') + text(a.name))
+            cur.execute(block, (c.name, a.name))
+            self.assertEqual(request(c, 162, b'\1'), bytes([0, 77]))
+            self.assertEqual(until(a, 0, 160), bytes([77]))
+            self.assertEqual(request(c, 162, b'\1'), bytes([0, 103]))
+            cur.execute('SELECT gold FROM character_progress ORDER BY character_id')
+            self.assertEqual(cur.fetchall(), ((0,), (300000,)))
+            cur.execute('SELECT COUNT(*) FROM guild_members')
+            self.assertEqual(cur.fetchone(), (1,))
+
+    def test_guild_pages_and_presence(self):
+        """超过 96 名时分页，跨频道离线通知后仍按接收人的全部模式同步，满员限制另行核算。"""
+        with isolated() as t, connect(database=t.database, autocommit=True) as db, db.cursor() as cur:
+            a, c, outsider = guild_players(t, 1, 10, 1)
+            cur.execute("INSERT INTO guilds(guild_id,name) VALUES(9,'同盟')")
+            cur.execute('INSERT INTO guild_state(guild_id,master) SELECT 9,character_id FROM characters WHERE name=%s', (a.name,))
+            cur.execute('INSERT INTO guild_power(guild_id,points) VALUES(9,123)')
+            cur.execute('INSERT INTO guild_members SELECT character_id,9,1 FROM characters WHERE name=%s', (a.name,))
+            cur.execute('INSERT INTO guild_members SELECT character_id,9,4 FROM characters WHERE name=%s', (c.name,))
+            cur.executemany("INSERT INTO accounts(account_name,password) VALUES(%s,'')",
+                            [('roster'+str(i),) for i in range(15)])
+            cur.execute("SELECT account_id FROM accounts WHERE account_name LIKE 'roster%%' ORDER BY account_id")
+            accounts = [row[0] for row in cur.fetchall()]
+            cur.executemany("INSERT INTO characters(account_id,slot_index,name,job) VALUES(%s,%s,%s,0)",
+                            [(accounts[i//20],i%20,'离线'+str(i)) for i in range(298)])
+            cur.execute("INSERT INTO guild_members SELECT character_id,9,3 FROM characters WHERE name LIKE '离线%%'")
+            header = b'\1'+pack('<I',9)+text('同盟')+pack('<IH',123,300)
+            self.assertTrue(request(a,70).startswith(header+b'\2'))
+            self.assertTrue(request(a,150).startswith(header+bytes([96])))
+            for n in (96,96,12):
+                page = until(a,1,151)
+                self.assertEqual(page[:6], b'\1'+pack('<IB',9,n))
+            self.assertEqual(request(a,161,text(outsider.name)), bytes([0,38]))
+            self.assertEqual(request(c,7), b'\1\0')
+            self.assertEqual(until(a,0,64), bytes([0,10])+text(c.name))
+            self.assertTrue(until(a,1,150).startswith(header+bytes([96])))
+            for n in (96,96,12):
+                page = until(a,1,151)
+                self.assertEqual(page[:6], b'\1'+pack('<IB',9,n))
+            self.assertIn(text(c.name), page)
+            self.assertEqual(page[-8], 255)
+            self.assertTrue(request(a,70).startswith(header+b'\1'))
+
+    def test_guild_manage_and_expel(self):
+        """拒绝邀请不入会，优秀成员可邀请，副会长名额、任免以及踢出权限同库核验。"""
+        with isolated() as t, connect(database=t.database, autocommit=True) as db, db.cursor() as cur:
+            a, deputy, c = guild_players(t, 1, 10, 1)
+            cur.execute('UPDATE character_progress SET gold=300000')
+            title = text('公会')
+            for op, body in [(166, title), (71, b'')]:
+                self.assertEqual(request(a, op, body), b'\1')
+            gid, = unpack_from('<I', until(a, 0, 71))
+
+            def invite(sender, recipient, yes):
+                """核验 159/160 的邀请者和目标姓名，并确认拒绝后无法复用应答。"""
+                self.assertEqual(request(sender,161,text(recipient.name)), b'\1')
+                self.assertEqual(until(recipient,0,159), title+text(sender.name))
+                recipient.send(162, bytes([yes]))
+                self.assertEqual(until(sender,0,160), bytes([yes])+text(recipient.name))
+                if yes:
+                    self.assertEqual(until(recipient,1,162), b'\1')
+                    until(recipient,0,70)
+                else:
+                    self.assertEqual(request(recipient,162,b'\1'), bytes([0,103]))
+
+            def grade(target, value, code=None, owner=None):
+                """同级、越级、无权任免副会长和达到上限均不能创建冗余记录。"""
+                row = text(target.name)+bytes([value])
+                self.assertEqual(request(owner or a,136,row), b'\1\0'+row if code is None else bytes([0,code]))
+
+            invite(a,deputy,0)
+            invite(a,deputy,1)
+            self.assertEqual(request(deputy,161,text(c.name)), bytes([0,36]))
+            grade(deputy,3)
+            invite(deputy,c,1)
+            self.assertEqual(request(a,165,text(c.name)), bytes([0,86]))
+            grade(c,1,88)
+            grade(c,0,101)
+            grade(deputy,2)
+            grade(c,2)
+            grade(c,3,102,deputy)
+            self.assertEqual(request(deputy,163,text(c.name)), bytes([0,36]))
+            cur.execute('SELECT account_id FROM characters WHERE name=%s', (a.name,))
+            account, = cur.fetchone()
+            for i in range(1,5):
+                cur.execute('INSERT INTO characters(account_id,slot_index,name,job) VALUES(%s,%s,%s,1)',
+                            (account,i,'候补'+str(i)))
+                cur.execute('INSERT INTO guild_members VALUES(%s,%s,3)', (cur.lastrowid,gid))
+                reply=request(a,136,text('候补'+str(i))+b'\2')
+                self.assertEqual(reply, bytes([0,89]) if i==4 else b'\1\0'+text('候补'+str(i))+b'\2')
+            grade(c,4)
+            removed = b'\2'+title+text(c.name)
+            self.assertEqual(request(deputy,163,text(c.name)), b'\1'+removed)
+            cur.execute('SELECT character_id FROM characters WHERE name=%s', (c.name,))
+            cid, = cur.fetchone()
+            for peer in (a,deputy,c):
+                self.assertEqual(until(peer,0,59), pack('<II',gid,cid)+removed)
+            self.assertEqual(until(c,0,139), b'\5')
+            self.assertNotIn(title, until(c,0,2))
+            self.assertEqual(request(c,164,text('公告')), bytes([0,34]))
+            self.assertNotIn(text(c.name),request(a,150))
+
+    def test_guild_mail(self):
+        """原版 97 直发群信，验证会长、副会长、离线新进成员、非本会拦截和整笔扣款。"""
+        from reference_mail_exe import OriginalGuildMail
+        original = OriginalGuildMail()
+        with isolated() as t, connect(database=t.database, autocommit=True) as db, db.cursor() as cur:
+            a, c, offline, outsider = guild_players(t, 1, 10, 1, 1)
+            self.assertEqual(request(offline, 7), b'\1\0')
+            cur.execute('UPDATE character_progress SET gold=399999')
+            self.assertEqual(request(a, 166, text('同盟')), b'\1')
+            self.assertEqual(request(a, 71), b'\1')
+            gid, = unpack_from('<I', until(a, 0, 71))
+            _, packet, _ = original.send(gid, 1)
+            self.assertEqual(request(a, 97, packet), bytes([0,19]))
+            cur.execute('INSERT INTO guild_members SELECT character_id,%s,0 FROM characters WHERE name IN (%s,%s)',
+                        (gid,c.name,offline.name))
+            for body in [packet[:-4]+pack('<I',gid+1), text('其他')+packet[5:],
+                         packet[:5]+pack('<I',1)+packet[9:], packet[:12]+pack('<II',3171,1)+packet[20:]]:
+                self.assertEqual(request(a, 97, body), bytes([0,17]))
+            for p in (c, outsider):
+                self.assertEqual(request(p, 97, packet), bytes([0,17]))
+            # 模拟另一笔扣款使发送前的会话余额过期，已经暂存的逐人投递必须一同回滚。
+            cur.execute('UPDATE character_progress SET gold=99998 WHERE character_id=(SELECT character_id FROM characters WHERE name=%s)', (a.name,))
+            self.assertEqual(request(a,97,packet), bytes([0,10]))
+            cur.execute('SELECT COUNT(*) FROM character_mail')
+            self.assertEqual(cur.fetchone(), (0,))
+            cur.execute('UPDATE character_progress SET gold=99999 WHERE character_id=(SELECT character_id FROM characters WHERE name=%s)', (a.name,))
+            self.assertEqual(request(a,97,packet), b'\1')
+            self.assertEqual(until(c,0,99), b'\1\0')
+            self.assertEqual(request(a,97,packet), bytes([0,10]))
+            c.send(99)
+            self.assertIn(text(a.name)+text('集合'), until(c,0,97))
+            self.assertEqual(until(c,1,99), b'\1\0\0')
+            self.assertEqual(request(c,7), b'\1\0')
+            cur.execute('UPDATE guild_members SET grade=2 WHERE character_id=(SELECT character_id FROM characters WHERE name=%s)', (c.name,))
+            c.send(4,b'\0')
+            until(c,0,70)
+            c.send(37,party.position(474,234,speed=0))
+            until(c,0,24)
+            self.assertEqual(until(a,0,64), bytes([0,10])+text(c.name))
+            self.assertEqual(until(a,0,64), bytes([1,10])+text(c.name))
+            self.assertEqual(request(c,97,packet), b'\1')
+            self.assertEqual(until(a,0,99), b'\1\0')
+            cur.execute('SELECT name,sender,body,m.gold,item_id FROM character_mail m JOIN characters USING(character_id) ORDER BY m.id')
+            self.assertEqual(cur.fetchall(), ((c.name,a.name,'集合',0,0),(offline.name,a.name,'集合',0,0),
+                                             (a.name,c.name,'集合',0,0),(offline.name,c.name,'集合',0,0)))
+            cur.execute('SELECT gold FROM character_progress ORDER BY character_id')
+            self.assertEqual(cur.fetchall(), ((49999,), (349999,), (399999,), (399999,)))
+            offline.send(4,b'\0')
+            until(offline,0,70)
+            offline.send(37,party.position(474,234,speed=0))
+            self.assertEqual(until(offline,0,99), b'\2\0')
+            offline.send(99)
+            self.assertEqual(until(offline,0,97).count(text('集合')),2)
+            self.assertEqual(until(offline,1,99), b'\1\0\0')
 
 
     def test_duel_rollback(self):

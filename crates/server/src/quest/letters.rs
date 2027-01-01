@@ -69,7 +69,7 @@ impl Store {
             }
             crate::mail::post(db, id, sender, text, 0, &item)?;
             db.execute(
-                "INSERT INTO quest_letters VALUES(last_insert_rowid(),?1,?2,?3,?4)",
+                "INSERT INTO quest_letters VALUES(LAST_INSERT_ID(),?1,?2,?3,?4)",
                 params![q.id, title, key, amount],
             )?;
         }

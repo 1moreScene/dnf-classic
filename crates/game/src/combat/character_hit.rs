@@ -142,6 +142,10 @@ pub trait HitCharacter {
     }
     /// +268 本体接触后处理受击方的附加对象，STUCK 按各自入口处理。
     fn body_status_contact(&mut self,_target:&mut dyn HitCharacter,_bounds:CollisionBox,_stuck:bool)->Result<()> {Ok(())}
+    /// 命中成立时按原动作登记后续攻击。练习延迟只推迟交付，不改变本次攻击来源。
+    fn follow_up(&mut self, _target: &CharacterRuntime, _bounds: CollisionBox) -> Result<()> {
+        Ok(())
+    }
     /// 仅本体攻击成功后提供真实目标，物件和 STUCK 不触发抓取。
     fn contact(&mut self, _target: &mut dyn HitCharacter, _bounds: CollisionBox) -> Result<()> {
         Ok(())
@@ -182,6 +186,114 @@ impl CharacterHitResult {
     }
 }
 
+/// 本体碰撞使用判交时的职业和受体姿态修正，不能套用下一动作的修正。
+fn adjust_body_attack(
+    attacker: &dyn HitCharacter,
+    target: &CharacterRuntime,
+    attack: &mut crate::attack::AttackInfo,
+) {
+    attacker.adjust_contact_attack(attack, Some(&target.resources.statuses));
+    if GetState(&target.action) == crate::character::state::CharacterState::Damage {
+        attacker.adjust_damage_pose_attack(attack, GetZPos(target));
+    }
+}
+
+/// 练习场把两个控制端放在同一实例内。13h 在线上只传接触，受击席此时已看见原动作。
+/// 这里只保存本地延迟期间会被换招覆盖的攻击资料，不改变报文，也不复制 HP 或状态队列。
+pub struct QueuedHit {
+    pub packet: HitPacket,
+    object: Option<std::sync::Arc<()>>,
+    attack: crate::attack::AttackInfo,
+    skill: i32,
+    direction: crate::character::movement::MovementDirection,
+    flags: u32,
+}
+
+impl QueuedHit {
+    /// 按判交时的来源记录攻击，只有非 STUCK 本体触点能创建追击。此处不扣血、不确认抓取。
+    pub fn capture(
+        packet: HitPacket,
+        attacker: &mut dyn HitCharacter,
+        target: &CharacterRuntime,
+        object: Option<&mut crate::passive_object::PassiveObject>,
+    ) -> Result<Option<Self>> {
+        let source = attacker.runtime();
+        let (attack, direction, flags, object) = match object {
+            Some(o) => {
+                // 本地已判交的 13 在此核验一次。到达时攻击框可能已关闭或已用于下一击。
+                if o.local_identity() != packet.attacker || !accept_object_hit(o, &packet) {
+                    return Ok(None);
+                }
+                let token = o.queued_contacts.upgrade().unwrap_or_else(|| {
+                    let token = std::sync::Arc::new(());
+                    o.queued_contacts = std::sync::Arc::downgrade(&token);
+                    token
+                });
+                let attack = o.attack_by_phase(packet.target)
+                    .or_else(|| o.attack.clone()).context("missing queued attack")?;
+                (attack, o.direction(GetXPos(target)), o.object_flags(), Some(token))
+            }
+            None => {
+                let mut attack = source.resources.motions.attack.clone();
+                adjust_body_attack(attacker, target, &mut attack);
+                (attack, source.hit_direction_to(target), source.queue.object_flags, None)
+            }
+        };
+        let skill = source.action.getCurrentSkillIndex();
+        if object.is_none() && !packet.stuck {
+            attacker.follow_up(target, super::hit_receive::hit_contact(&packet))?;
+        }
+        Ok(Some(Self { packet, object, attack, skill, direction, flags }))
+    }
+
+    /// 到达时走一次原接收链。+268 可按当前试探动作确认抓取，受击方仍使用判交帧的 ATK。
+    pub fn deliver(
+        mut self,
+        attacker: &mut crate::jobs::player::PlayerCharacter,
+        target: &mut dyn HitCharacter,
+        rules: &DamageRules,
+        now: i32,
+    ) -> Result<CharacterHitResult> {
+        let Some(token) = self.object.take() else {
+            return receive_character_hit(&self.packet, Some(attacker), target, rules, None, true, Some(&self));
+        };
+        // 只在原施放者的实例中匹配。退场的来源不再参与判交，同号新物件也不能接管命中。
+        let handle = std::sync::Arc::downgrade(&token);
+        // 消费这一份通知后，单次直击可以正常收尾；弱引用仍唯一标识当时的实例。
+        drop(token);
+        let mut live = std::mem::take(&mut attacker.objects.instances);
+        let mut retired = std::mem::take(&mut attacker.objects.retired_contacts);
+        let result = if let Some(o) = live.iter_mut().chain(&mut retired)
+            .find(|o| o.queued_contacts.ptr_eq(&handle))
+        {
+            let current = o.attack.replace(self.attack.clone());
+            let native = o.native_contact_only();
+            let result = receive_character_hit(&self.packet, Some(attacker), target, rules, Some(o), true, Some(&self));
+            o.attack = current;
+            result.and_then(|hit| {
+                if native { o.finish_native_contact_attempt()?; }
+                Ok(hit)
+            })
+        } else {
+            Ok(CharacterHitResult::default())
+        };
+        attacker.objects.restore_hit_instances(live);
+        attacker.objects.retired_contacts = retired;
+        let hit = result?;
+        if hit.received && !self.packet.stuck {
+            attacker.objects.queued_projectile_contact(&handle, &self.packet, now)?;
+        }
+        Ok(hit)
+    }
+}
+
+/// 物件资格与一次性命中次数在受理接触时检查。网络通知仍需通过全部校验。
+fn accept_object_hit(o: &mut crate::passive_object::PassiveObject, packet: &HitPacket) -> bool {
+    !o.dead && o.accepts_notified_attack() && o.attack.is_some() && !o.excludes_target(packet.target)
+        && o.accepts_temporary_hit(packet) && o.consume_triggered_contact(packet.target)
+        && o.accepts_local_pursuit(packet)
+}
+
 /// 主体命中直接复用碰撞源接收入口。
 pub fn receive_initial_character_hit(
     packet: &HitPacket,
@@ -199,7 +311,7 @@ pub fn receive_attack_hit(
     rules: &DamageRules,
     object: Option<&mut crate::passive_object::PassiveObject>,
 ) -> Result<CharacterHitResult> {
-    receive_character_hit(packet, Some(attacker), target, rules, object, true)
+    receive_character_hit(packet, Some(attacker), target, rules, object, true, None)
 }
 /// 队友即使允许受击也不消耗敌方命中限定的感电次数。
 pub fn receive_party_hit(
@@ -209,7 +321,7 @@ pub fn receive_party_hit(
     rules: &DamageRules,
     object: Option<&mut crate::passive_object::PassiveObject>,
 ) -> Result<CharacterHitResult> {
-    receive_character_hit(packet, Some(attacker), target, rules, object, false)
+    receive_character_hit(packet, Some(attacker), target, rules, object, false, None)
 }
 /// 即时伤害对象可能以受击者自身为归属，不为此复制角色和装备。
 pub fn receive_status_hit(
@@ -219,7 +331,7 @@ pub fn receive_status_hit(
     rules: &DamageRules,
     object: &mut crate::passive_object::PassiveObject,
 ) -> Result<CharacterHitResult> {
-    receive_character_hit(packet, attacker, target, rules, Some(object), false)
+    receive_character_hit(packet, attacker, target, rules, Some(object), false, None)
 }
 /// 两种队伍关系共享六次回调与控制端属性结算。
 fn receive_character_hit(
@@ -229,6 +341,7 @@ fn receive_character_hit(
     rules: &DamageRules,
     mut object: Option<&mut crate::passive_object::PassiveObject>,
     enemy: bool,
+    queued: Option<&QueuedHit>,
 ) -> Result<CharacterHitResult> {
     if let Some(o) = object.as_deref_mut() {
         o.prepare_native_contact(target.runtime().hp.value, target.runtime().queue.object_flags);
@@ -241,18 +354,14 @@ fn receive_character_hit(
     // 本适配器按形参绑定防御、暂停和扣血对象，不能把倒置或同一对象送入固定角色的回调。
     if packet.attacker == packet.target
         || identity != Some(packet.attacker)
-        || object
-            .as_ref()
-            .is_some_and(|o| o.dead || !o.accepts_notified_attack() || o.attack.is_none() || o.excludes_target(packet.target)
-                || !o.accepts_temporary_hit(packet))
         || target.runtime().network_identity != Some(packet.target)
         || target.runtime().held_desperado_actor()
-        || object.as_deref().is_some_and(|o| !o.consume_triggered_contact(packet.target))
-        || object.as_deref_mut().is_some_and(|o| !o.accepts_local_pursuit(packet))
+        || queued.is_none() && object.as_deref_mut().is_some_and(|o| !accept_object_hit(o, packet))
     {
         return Ok(CharacterHitResult::default());
     }
     let mut pair = Pair {
+        queued,
         combo_airborne: None,
         object,
         back_attack: false,
@@ -388,6 +497,7 @@ struct Pair<'a, 'b> {
     combo_airborne: Option<bool>,
     enemy: bool,
     packet: &'a HitPacket,
+    queued: Option<&'a QueuedHit>,
     report: Option<HpDamagePacket>,
     attacker: Option<&'b mut dyn HitCharacter>,
     target: &'a mut dyn HitCharacter,
@@ -431,11 +541,12 @@ impl Pair<'_, '_> {
             .as_deref()
             .map_or_else(|| self.target.runtime(), |a| a.runtime())
     }
-    /// 对象的 ATK 和角色收招后的当前 ATK 分别保存。
+    /// 物件已临时装回该段 ATK，需保留 +264 在受击前施加的修正。本体才直接读取排队副本。
     fn attack(&self) -> &crate::attack::AttackInfo {
         self.object
             .as_deref()
             .and_then(|o| o.attack.as_ref())
+            .or_else(|| self.queued.map(|hit| &hit.attack))
             .or_else(|| if !self.enemy && self.object.is_none() { self.attacker.as_deref()?.friendly_attack() } else {None})
             .unwrap_or(&self.source().resources.motions.attack)
     }
@@ -491,28 +602,36 @@ impl Pair<'_, '_> {
     /// 目标主回调在所有前置通知后求值，不缓存入口前的防御、HP 或主体帧。
     fn target_hit(&mut self, stuck: bool, contact: CollisionBox) -> Result<()> {
         if let Some(o)=self.object.as_deref(){self.target.passive_contact(o.definition.index);}
+        // 4EF50B 不把被动对象的所有者当成本体命中。4BFA08 继续检查实际受体控制权。
+        if self.object.is_none() && let Some(attacker) = self.attacker.as_deref_mut()
+            && let Some((slot,source))=self.target.runtime_mut().creature_counter(stuck)? {
+            attacker.runtime_mut().request_active_status(&slot,source)?;
+        }
         let target = self.target.runtime();
         let direction = self.object.as_deref().map_or_else(
             || self.source().hit_direction_to(target),
             |o| o.direction(GetXPos(target)),
         );
+        let direction = self.queued.map_or(direction, |hit| hit.direction);
         let mut attack = self
             .object
             .as_deref()
-            .and_then(|o| o.shock_attack(self.packet.target))
+            .and_then(|o| if self.queued.is_some() {
+                o.attack_by_hit_count(self.packet.target)
+            } else {
+                o.shock_attack(self.packet.target)
+            })
             .unwrap_or_else(|| self.attack().clone());
-        if self.object.is_none()
+        if self.queued.is_none() && self.object.is_none()
             && let Some(attacker) = self.attacker.as_deref()
         {
-            attacker.adjust_contact_attack(&mut attack, Some(&target.resources.statuses));
-            if GetState(&target.action) == crate::character::state::CharacterState::Damage {
-                attacker.adjust_damage_pose_attack(&mut attack, GetZPos(target));
-            }
+            adjust_body_attack(attacker, target, &mut attack);
         }
         if self.object.as_deref().is_some_and(|o| o.suppress_blast_reaction(self.packet.target)) {
             SetCurrentAttackeDamageAct(&mut attack, 0);
         }
         let attacker_flags=self.object.as_deref().map_or_else(||self.source().queue.object_flags,|o|o.object_flags());
+        let attacker_flags = self.queued.map_or(attacker_flags, |hit| hit.flags);
         let wall=self.target.runtime().common_skills.ice_wall;
         if let Some(id) = self.attacker.as_deref().and_then(|a| a.runtime().network_identity) {
             self.target.runtime_mut().follow_defense(&attack, crate::action::Key::Character(id));
@@ -609,8 +728,10 @@ impl Pair<'_, '_> {
         self.back_attack = back_attack;
         self.counter_attack = counter_attack;
         // 场地物件没有角色属性来源。绝不能用受击者自身的武器、强化和暴击再次放大伤害。
-        let field = self.object.as_deref().is_some_and(|o| o.device_attack() || crate::character::active_status::StatusAttack::native(o.definition.index as u16))
-            && self.attacker.is_none();
+        let field = self.attacker.is_none() && self.object.as_deref().is_some_and(|o| {
+            o.device_attack() || o.map_append_hit_only()
+                || crate::character::active_status::StatusAttack::native(o.definition.index as u16)
+        });
         let mut shield_damage = 0;
         let shielded = feedback.kind != 3 && self.target.runtime().absorbs_hit(&attack);
         if self.target.runtime().can_calculate_hit_damage() {
@@ -627,7 +748,7 @@ impl Pair<'_, '_> {
             if self.object.is_none() && self.attacker.is_some() && IsMyControlObject(self.target.runtime()) {
                 use crate::character::equipment_effects::damage::{target_request,TargetRequest};
                 let weapon=self.source().resources.worn_ids[9];
-                let skill=self.source().action.getCurrentSkillIndex();
+                let skill = self.queued.map_or_else(|| self.source().action.getCurrentSkillIndex(), |hit| hit.skill);
                 let target=self.target.runtime_mut();
                 match target_request(weapon,skill,target.hp.value,||target.damage.random_value()) {
                     Some(TargetRequest::Hp(hp))=>{target.request_hp(hp,false)?;}
@@ -712,11 +833,12 @@ impl Pair<'_, '_> {
                 if r.regeneration_scene.pvp_elapsed_ms.is_some() {
                     use super::damage::{PvpActiveTarget, PvpCharacterTarget};
                     input.event.mode = 4;
-                    let mut environment=PvpEnvironment {
+                    let mut environment=BattleEnvironment {
+                        mode: 4,
                         // 451B60 未在房间平衡表登记的 APC 和场地对象使用一倍。
                         source: source_row.unwrap_or([1.; 13]),
                         target: r.attributes.pvp.unwrap_or([1.; 13]),
-                        live: PvpDamageTarget {
+                        live: Some(PvpDamageTarget {
                             object_flags: r.queue.object_flags,
                             active: Some(PvpActiveTarget {
                                 state: GetState(&r.action),
@@ -726,11 +848,13 @@ impl Pair<'_, '_> {
                                 hp: r.hp.value,
                                 maximum_hp: r.attributes.integer("[hp max]")?,
                             }),
-                        },
+                        }),
                     };
                     calculate_defended(self.target,&mut input,&mut environment)?
                 } else {
-                    calculate_defended(self.target,&mut input,&mut InitialEnvironment)?
+                    let mut environment = input.event.room_environment(
+                        r.attributes.war_room_level, source_row, r.attributes.pvp);
+                    calculate_defended(self.target,&mut input,&mut environment)?
                 }
             } else {
                 DamageCalculationResult {
@@ -874,7 +998,7 @@ impl HitReceiveEnvironment for Pair<'_, '_> {
                     && attacker.body_checks_defense()
                     && self
                         .target
-                        .defense_against(1, &attacker.runtime().resources.motions.attack)?
+                        .defense_against(1, self.queued.map_or(&attacker.runtime().resources.motions.attack, |hit| &hit.attack))?
                         .damage_percent
                         <= 0;
                 if matches!(
@@ -937,6 +1061,9 @@ impl HitReceiveEnvironment for Pair<'_, '_> {
                     if !stuck {
                         if !self.enemy {attacker.friendly_contact(self.target.runtime_mut());}
                         attacker.contact(self.target,*contact)?;
+                        if self.queued.is_none() {
+                            attacker.follow_up(self.target.runtime(), *contact)?;
+                        }
                     }
                 }
             }
@@ -1015,6 +1142,7 @@ impl HitReceiveEnvironment for Pair<'_, '_> {
         }
         if self.target.has_hit_appendages() {
             let attack = self.object.as_deref().and_then(|o| o.attack.as_ref())
+                .or_else(|| self.queued.map(|hit| &hit.attack))
                 .or_else(||if !self.enemy && self.object.is_none() {self.attacker.as_deref()?.friendly_attack()} else {None})
                 .or_else(|| self.attacker.as_deref().map(|a| &a.runtime().resources.motions.attack))
                 .context("missing appendage attack")?;
@@ -1075,12 +1203,36 @@ impl DamageEnvironment for InitialEnvironment {
     }
 }
 
-pub(crate) struct PvpEnvironment {
+pub(crate) struct BattleEnvironment {
+    pub(crate) mode: i8,
     pub(crate) source: [f32; 13],
     pub(crate) target: [f32; 13],
-    pub(crate) live: PvpDamageTarget,
+    pub(crate) live: Option<PvpDamageTarget>,
 }
-impl DamageEnvironment for PvpEnvironment {
+
+impl DamageEvent {
+    /// 936933、9369A5 从本档取伤害浮动与防御等级。451290 未登记的对象经 B27FE0 返回一倍。
+    pub(crate) fn room_environment(
+        &mut self,
+        basis: Option<i16>,
+        source: Option<[f32; 13]>,
+        target: Option<[f32; 13]>,
+    ) -> BattleEnvironment {
+        if let Some(level) = basis {
+            self.mode = 6;
+            self.mode6_level = level;
+        }
+        // 44ABC0 在普通地下城也查询 5879C0。只有战场用档位替代伤害浮动和防御等级。
+        BattleEnvironment {
+            mode: self.mode,
+            source: source.unwrap_or([1.; 13]),
+            target: target.unwrap_or([1.; 13]),
+            live: None,
+        }
+    }
+}
+
+impl DamageEnvironment for BattleEnvironment {
     /// 936772、937724、9377AC 从攻击来源取基础与无视防御攻击倍率。
     fn source_scaling(&mut self, category: usize) -> f64 {
         crate::global::stage::GetAbilityConvertRate(Some(&self.source), category)
@@ -1093,12 +1245,12 @@ impl DamageEnvironment for PvpEnvironment {
     fn on_defense_applied(&mut self) {
         InitialEnvironment.on_defense_applied()
     }
-    /// 441A70 决斗场场景编号。
+    /// 9373F0 的末段只在模式 4 追加决斗场减伤。
     fn live_mode(&self) -> i32 {
-        4
+        i32::from(self.mode)
     }
     /// 受击控制端在扣血之前读取浮空和当前生命。
     fn pvp_target(&self) -> PvpDamageTarget {
-        self.live
+        self.live.expect("PVP target missing")
     }
 }

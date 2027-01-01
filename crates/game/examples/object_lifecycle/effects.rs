@@ -238,6 +238,7 @@ fn force(pvf: &Archive, me: Candidate, target: Candidate) -> Result<Value> {
     let r = &mut player.runtime;
     r.network_identity = Some(OWNER);
     let map = CNRDMap {
+        original_gate_cells: Default::default(),
         tiles: vec![vec![[0; 14]; 10]],
         extended_tiles: vec![],
         virtual_movable_area: vec![],
@@ -362,6 +363,7 @@ fn collision(pvf: &Archive) -> Result<Value> {
     }
     // +539 默认为零，空地形没有中心边界墙。实际虚拟移动区域和动态障碍物分别检查。
     let map = CNRDMap {
+        original_gate_cells: Default::default(),
         tiles: vec![vec![[0; 14]; 10]],
         extended_tiles: vec![],
         virtual_movable_area: vec![],

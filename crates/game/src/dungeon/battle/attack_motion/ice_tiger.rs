@@ -190,13 +190,6 @@ struct Counter {
 }
 
 impl Monster {
-    /// 86C5D1 在第一次发现目标时消费 +2698。普通冰虎和沙凡特共用构造函数。
-    pub(in crate::dungeon::battle) fn install_ice_tiger(&mut self) {
-        if self.data.attack_motion.tiger.is_some() {
-            self.native.first_target_sound = Some("R_ICETIGER");
-        }
-    }
-
     /// 86D260 在离开冲锋时先停止组 408，避免受击中断或切换动作时原声音残留。
     pub(in crate::dungeon::battle) fn enter_ice_tiger(&mut self, previous: State) {
         if self.data.attack_motion.tiger.is_none() {
@@ -223,7 +216,7 @@ impl Monster {
             }
         } else if self.state == State::Down && self.death.is_some() {
             if special {
-                self.request_speech(24, Some(2), false);
+                self.request_speech(24, Some(2), true); // 86D361 经 501530
             }
         }
     }

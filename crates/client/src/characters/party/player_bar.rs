@@ -55,6 +55,7 @@ impl PlayerBar {
         scene: &mut Scene,
         assets: &mut Assets,
         who: &Character,
+        actor: u16,
         visible: bool,
     ) -> Result<()> {
         let [x, y] = self.position;
@@ -65,7 +66,17 @@ impl PlayerBar {
             &format!("{}-face", self.key),
             [x + 2, y + 2, 24, 24],
             visible,
-        )
+        )?;
+        if assets.title_overrides.party_bonus(actor) {
+            // A43D42、A47086、A53075 共用头像左上角偏移和普通帧，第二帧按 600 毫秒半周期叠加。
+            assets.mount("powerwar-party-bar-resources.json")?;
+            let path = "Interface/PowerWar/PowerUpPartyMark.img";
+            let at = [x + 4, y + 19];
+            layout::image(scene, assets, &format!("{}-power", self.key), path, 0, at)?;
+            let glow = layout::additive_image(scene, assets, &format!("{}-power-glow", self.key), path, 1, at)?;
+            scene.pulsing_images.push((glow, 600, 255));
+        }
+        Ok(())
     }
 
     /// A4718A、A53268 用 BC7400 对两个实时数值分别插值，再截断到整数像素。

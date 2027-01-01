@@ -79,7 +79,7 @@ impl CNRDSkill {
             return GetLevelData(self, column, rank, owner);
         };
         let step = self.data.learning.required_level_range.unwrap_or_default();
-        if self.data.maximum_level <= 1 || step == 0 || *level == -1 {
+        if table.dungeon_revision || self.data.maximum_level <= 1 || step == 0 || *level == -1 {
             return GetLevelData(self, column, rank, owner);
         }
         let start = self.data.learning.required_level.unwrap_or_default();

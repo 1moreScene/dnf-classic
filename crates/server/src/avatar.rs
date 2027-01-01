@@ -34,6 +34,11 @@ pub(super) fn deadline(
     Ok(absolute_deadline(values.get("[expiration date]").copied(), end))
 }
 
+/// InventoryPackets.AvatarRemainingSeconds 供选角、交易报价与结算共用。零表示永久。
+pub(super) fn remaining_seconds(end: i64, now: i64) -> u32 {
+    if end == 0 { 0 } else { end.saturating_sub(now).clamp(1, i64::from(i32::MAX)) as u32 }
+}
+
 /// 绝对截止秒与实例期限取较早者，无截止日期的物品保持实例期限。
 pub(super) fn absolute_deadline(limit: Option<i32>, end: i64) -> i64 {
     match limit.map(i64::from) {
@@ -86,6 +91,7 @@ impl Store {
             return deadline(&jewel.numbers, start, end);
         }
         if let Some(item) = rules.stackables.get(&id).filter(|s| s.material.is_some() || s.consumable.is_some() || s.booster.is_some()
+            || matches!(s.kind.as_str(), "[creature]" | "[feed]")
             || dnf_game::inventory::fatigue_recovery(id, s).is_some()) {
             return stack_expiry(item.period_days,start,absolute_deadline(item.expiration_date, end));
         }
@@ -94,20 +100,21 @@ impl Store {
     }
 
     /// 到期行退出库存并释放槽位，返回下次必须刷新的时间。
-    pub(super) fn expire(&self, db: &Connection, id: i64) -> Result<(i64, [Vec<Item>; 8], bool)> {
+    pub(super) fn expire(&self, db: &Connection, id: i64) -> Result<(i64, [Vec<Item>; 8], bool, bool)> {
         let time = now()?;
-        let rows=db.prepare("SELECT rowid,space,slot,item_id,acquired_at,expires_at FROM character_items WHERE character_id=?1 AND space IN (0,1,2,3,7)")?
-            .query_map([id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,u8>(1)?,r.get::<_,u16>(2)?,r.get::<_,u32>(3)?,r.get(4)?,r.get(5)?)))?.collect::<crate::db::Result<Vec<_>>>()?;
+        let rows=db.prepare("SELECT rowid,space,slot,item_id,acquired_at,expires_at,creature_uid FROM character_items WHERE character_id=?1 AND space IN (0,1,2,3,7)")?
+            .query_map([id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,u8>(1)?,r.get::<_,u16>(2)?,r.get::<_,u32>(3)?,r.get(4)?,r.get(5)?,r.get::<_,i64>(6)?)))?.collect::<crate::db::Result<Vec<_>>>()?;
         let mut next = 0;
         let mut removed: [Vec<Item>; 8] = Default::default();
         let mut worn = false;
-        for (key, space, slot, item, start, end) in rows {
+        let mut lost_creature = false;
+        for (key, space, slot, item, start, end, creature_uid) in rows {
             // 旧库里已落盘的活动期限也须清除，否则同一永久堆栈无法继续合并。
             if item == wire::avatar::AVATAR_DRILL && end != 0 && matches!(space, 0 | 2) {
                 db.execute("UPDATE character_items SET expires_at=0 WHERE rowid=?1 AND character_id=?2",
                     params![key, id])?;
             }
-            let end = if matches!(space, 0 | 2 | 7) {
+            let end = if matches!(space, 0 | 2 | 7) || (space == 3 && (19..=22).contains(&slot)) {
                 self.stack_deadline(item, start, end)?
             } else {
                 let Some(a) = self.equipment.get(item)?.avatar.as_ref() else {
@@ -131,6 +138,14 @@ impl Store {
                 "DELETE FROM character_items WHERE rowid=?1 AND character_id=?2",
                 params![key, id],
             )?;
+            // CharacterStore.Premium 的期限回收同时删除宠物记录和绑定任务引用。
+            if creature_uid != 0 {
+                lost_creature = true;
+                db.execute(
+                    "DELETE FROM character_creatures WHERE character_id=?1 AND creature_uid=?2",
+                    params![id, creature_uid],
+                )?;
+            }
             if space != 3 {
                 removed[usize::from(space)].push(Item {
                     slot,
@@ -141,7 +156,7 @@ impl Store {
                 worn = true;
             }
         }
-        Ok((next, removed, worn))
+        Ok((next, removed, worn, lost_creature))
     }
 
     /// 保留实例期限、孔位和选择项，透明装扮按穿戴槽记录本次换下的非透明外观。
@@ -213,16 +228,19 @@ impl Store {
                 }
             }
         }
-        if space == 7 && bag.id != 0 {
-            let fields = self.equipment.item_info(&self.archive, bag.id)?;
-            if fields.number("[sub type]") != Some(0)
-                || fields.number("[creature species]").is_none()
-            {
+        // 5323A7..53242E 和 InventoryHandlers 在本次事务内检查实际出战物种与等级。
+        if space == 7 && bag.id != 0 && (20..=22).contains(&equipped.slot) {
+            let Some(pet) = self.creature(db, row.id)? else {
+                return Ok(false);
+            };
+            let Some(rule) = dnf_pvf::equipment::CreatureSkillInfo::load(&self.archive, pet.kind.try_into()?)? else {
+                return Ok(false);
+            };
+            if !dnf_game::inventory::allows_artifact(&self.equipment, &self.archive, &rule, pet.level, bag.id)? {
                 return Ok(false);
             }
         }
-        if space != 7
-            && equipped.id != 0
+        if equipped.id != 0
             && !dnf_game::inventory::destination(&self.equipment, &self.archive, equipped.id)?
                 .accepts(space, bag.slot)
         {
@@ -230,7 +248,7 @@ impl Store {
         }
         Self::relocate(db, row.id, [(space, bag), (3, equipped)], Some(look))?;
         // 9A9D5A..9A9D92 的确认仍发送命令 19；绑定结果与穿戴必须在同一事务内持久化。
-        if space == 0
+        if matches!(space, 0 | 7)
             && bag.id != 0
             && self
                 .equipment
@@ -385,8 +403,12 @@ impl Session {
             return Ok(());
         };
         let tx = store.database.unchecked_transaction()?;
-        let (next, removed, worn) = store.expire(&tx, row.id)?;
+        let (next, removed, worn, lost_creature) = store.expire(&tx, row.id)?;
         let mut frames = Vec::new();
+        // 最后一个实例过期也要发空表，避免下次复用同一槽时沿用其饱食度和名称。
+        if lost_creature && self.loading_data.as_ref().is_some_and(|d| !d.creatures.is_empty()) {
+            frames.push(store.creature_list(&tx, row.id)?);
+        }
         for (space, removed) in removed.into_iter().enumerate() {
             if !removed.is_empty() {
                 frames.push(changed(space as u8, removed)?);
@@ -407,7 +429,7 @@ impl Session {
         Ok(())
     }
 
-    /// 主背包换位及普通穿脱在城镇和就绪房间共用事务，装扮与镶嵌仍限城镇。
+    /// 主背包、宠物栏在城镇和就绪房间共用事务，装扮与镶嵌仍限城镇。
     pub(super) fn avatar(
         &mut self,
         store: &mut Store,
@@ -435,9 +457,10 @@ impl Session {
             && self.selecting_dungeon.is_none()
             && self.dungeon.is_none()
             && store.parties.run(self.actor_id).is_none();
-        if !store.leases.contains(&row.id)
-            || !(town || (cmd.main_inventory() && self.room_ready(store)))
-        {
+        let permitted = town || self.ready_room(store).is_some_and(|(_, combat)| {
+            cmd.main_inventory() || (cmd.creature_inventory() && combat.can_use_item(self.actor_id))
+        });
+        if !store.leases.contains(&row.id) || !permitted {
             return Ok(failure);
         }
         // 第一次成功移动或加载时才固定掩码，拒绝请求不得污染后续连接状态。
@@ -513,7 +536,7 @@ impl Session {
                 (0, vec![bag.slot])
             }
             Command::Move { bag, equipped, .. } => {
-                let space = if equipped.slot == 19 { 7 } else { 1 };
+                let space = if (19..=22).contains(&equipped.slot) { 7 } else { 1 };
                 if !store.exchange(&tx, row, space, *bag, *equipped, &items)? {
                     return Ok(failure);
                 }
@@ -606,6 +629,10 @@ impl Session {
         if matches!(cmd, Command::Equip { .. } | Command::Move { .. }) {
             updates.extend(store.worn_frames(&tx, row, self.actor_id)?);
             if space == 7 {
+                // 188 只为新出战实例恢复自身未过期的饲料效果，普通换装不重发计时物品。
+                if matches!(cmd, Command::Move { equipped: Cell { slot: 19, .. }, .. }) {
+                    crate::timed_items::restore_effects(&tx, row.id, updates, true)?;
+                }
                 updates.push(crate::quest::available(
                     store,
                     &tx,
@@ -638,3 +665,7 @@ impl Session {
         Ok(body)
     }
 }
+
+#[cfg(test)]
+#[path = "avatar_creature_test.rs"]
+mod creature_test;

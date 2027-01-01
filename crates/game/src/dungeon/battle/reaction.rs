@@ -1,5 +1,6 @@
 //! 50F83C 与 50DEEA 分别进入公共状态入口和更新。怪物由控制端决定下一状态，其他端接收 05。
 use dnf_pvf::equipment::change_status as stat;
+use std::borrow::Cow;
 use crate::global::animation::{
     AnimationSetPause, GetAniFrameNumber, GetAnimationFrameIndex, IsEnd, IsPause,
     ProcAnimation, SetAnimationCurrentTimeByFrame,
@@ -23,7 +24,7 @@ use crate::{
 };
 
 pub(super) struct Parameters {
-    pub(super) damage_sound: Option<String>,
+    pub(super) damage_sound: Option<Cow<'static, str>>,
     recovery: i32,
     rigidity: i32,
     frames: DamageFrames,
@@ -64,31 +65,7 @@ impl Rules {
             recovery_start,
         ] = frames;
         Ok(Parameters {
-            // 904037 → 5132D6：MOB 受击声音独立于攻击方 ATK 的 hit wav。
-            // 7FDABB、803173 在 MOB 初始化之后覆盖 +1F7C，仍由 7A6E20 消费。
-            damage_sound: match info.monster_index {
-                1013 | 55010 => Some("R_AMAZONES_DMG".into()), // 8614B1
-                id if attack_motion::ice_tiger::family(id) => Some("R_ICETIGER_DMG".into()), // 86C571
-                500..=502 => Some("R_DENDROID_DMG".into()), // 81B0F1
-                id if native_rtti::zombie(id)=>Some("ZOMBIE_DMG".into()), // 838BAB
-                id if get_up::hunter(id)=>Some("HUNTER_DMG".into()), // 81D328
-                // 82A641、82AD21、82AFF1 写 +1F7C，光精灵的受击和死亡标签在原构造中交叉。
-                id if lower_spirit::Class::select(id)==Some(lower_spirit::Class::Naias)=>Some("WATERSOUL_DMG".into()),
-                id if lower_spirit::Class::select(id)==Some(lower_spirit::Class::Stalker)=>Some("DARKSOUL_DMG".into()),
-                id if lower_spirit::Class::select(id)==Some(lower_spirit::Class::Wisp)=>Some("LIGHTSOUL_DIE".into()),
-                1038 | 1040..=1042 => Some("BELIEVER_DMG".into()),
-                50|51 => Some("FLYDRAGON_DMG".into()),
-                70..=72 | 50007 => Some("DRAGONMAN_DMG".into()),
-                80..=84 => Some("AMOR_HIT".into()),
-                // 814DE0 → 81001D 为 CNSoldier 写入 +1F7C。
-                id if knights::expeller_start(id).is_some() => Some("AMOR_HIT".into()),
-                id if native_rtti::hakudo(id)=>Some("R_HAKUDO_HIT".into()), // 878F25
-                3000 => Some("R_ZIEG_DMG".into()),
-                3002 => Some("LOTUS_DMG".into()), // 820AAA…820AB5
-                1043 => Some("R_B_RELIGION_DMG".into()),
-                _ => mob.last("[damage sound]").and_then(|row| row.values.first())
-                    .filter(|sound| !sound.is_empty()).cloned(),
-            },
+            damage_sound: ai_sound::damage_sound(mob, info.monster_index),
             recovery,
             rigidity: mob
                 .get("[rigidity]")
@@ -296,8 +273,11 @@ impl Monster {
         if attack.hit_attack_type == 2 {
             let _ = self.reaction.runtime.random_value();
         }
-        if self.data.reaction.damage_sound.is_some() {
-            self.reaction.pending_sounds += 1;
+        // 同一击先调 +504 再换死亡状态。固定名与死亡声共享原生队列，以保留这一顺序。
+        match &self.data.reaction.damage_sound {
+            Some(Cow::Borrowed(tag)) => self.native.sound_groups.push((-1, Some(*tag))),
+            Some(Cow::Owned(_)) => self.reaction.pending_sounds += 1,
+            None => {}
         }
     }
 

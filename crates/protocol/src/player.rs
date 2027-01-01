@@ -7,12 +7,20 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 
 /// USERINFO0 中随公开身份一起下发的角色页字段。
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct PublicProfile {
+    /// USERINFO0 公会编号后的个人商店资格。
+    pub private_store_enabled: bool,
+    pub guild: crate::guild::PublicGuild,
+    /// 424CDB..424D01 的 join power 属于本人，不能随同会成员的势力归属一起复制。
+    pub join_power: bool,
     pub expert_job: u8,
     pub expert_experience: u32,
     pub blacklist_points: u32,
-    pub cof: u32,
+    /// 424B24 的城镇宠物装备号，独立于穿戴表中的 19 号槽。
+    pub creature_item: u32,
+    pub creature_alive: bool,
+    pub creature_name: String,
     pub disguise: crate::town::Disguise,
 }
 
@@ -54,6 +62,19 @@ impl CurrentCharacterInfo {
         actor_id: u16, character: &crate::Character, appearance: &[crate::Appearance],
         stamina: u8, server_group: u8, expert: (u8, u32), disguise: crate::town::Disguise,
     ) -> Result<Vec<u8>> {
+        Self::body_with_profile(actor_id, character, appearance, stamina, server_group, PublicProfile {
+            expert_job: expert.0,
+            expert_experience: expert.1,
+            disguise,
+            ..Default::default()
+        })
+    }
+
+    /// 424B24、424BF5。城镇身份更新与原快照共用字段顺序，变身或升段不丢失宠物和称号资料。
+    pub fn body_with_profile(
+        actor_id: u16, character: &crate::Character, appearance: &[crate::Appearance],
+        stamina: u8, server_group: u8, profile: PublicProfile,
+    ) -> Result<Vec<u8>> {
         let mut out = vec![0, 1, 0];
         out.extend(actor_id.to_le_bytes());
         crate::put_string(&mut out, &crate::name_bytes(&character.name)?);
@@ -66,16 +87,63 @@ impl CurrentCharacterInfo {
             0,
         ]);
         crate::put_appearance(&mut out, appearance)?;
-        out.extend([0; 10]);
-        crate::put_string(&mut out, &[]);
-        out.extend([0; 6 + 5]);
-        crate::put_string(&mut out, &[]);
-        out.extend([0; 7]);
-        out.push(expert.0);
-        out.extend(expert.1.to_le_bytes());
-        out.extend(disguise.body());
-        out.extend([1, 0, 0, 0, 0]);
+        out.push(0);
+        out.extend(profile.guild.id.to_le_bytes());
+        out.push(u8::from(profile.private_store_enabled));
+        out.extend(profile.creature_item.to_le_bytes());
+        crate::put_string(&mut out, &crate::creature::encoded_name(&profile.creature_name)?);
+        out.push(profile.creature_alive.into());
+        out.extend([0; 5]);
+        out.extend(profile.blacklist_points.to_le_bytes());
+        profile.guild.write_name(&mut out)?;
+        // 424C83、424CA4 后分别为势力及个人参战标记，紧接 424D13 的副职业。
+        out.extend([0; 5]);
+        out.extend([profile.guild.power, profile.join_power.into()]);
+        out.push(profile.expert_job);
+        out.extend(profile.expert_experience.to_le_bytes());
+        out.extend(profile.disguise.body());
+        out.push(1);
+        // 424F90 后紧跟体力。旧版四字节占位不进入角色资料。
+        out.extend([0; 4]);
         out.extend([stamina, 0, 0, server_group, 0, 0, 0]);
+        Ok(out)
+    }
+
+    /// 单人城镇身份的异步更新保留本人参战状态、变身、宠物和称号，离会或脱离势力时撤下旧标记。
+    pub fn replace_guild(body: &[u8], guild: &crate::guild::PublicGuild) -> Result<Vec<u8>> {
+        let mut r = Reader::new(body);
+        ensure!(r.u8()? == 0 && r.u16()? == 1, "expected one USERINFO0");
+        r.u16()?;
+        r.gbk_string(30)?;
+        r.take(6)?;
+        crate::read_appearance(&mut r)?;
+        r.u8()?;
+        let id_offset = r.at;
+        let previous_id = r.u32()?;
+        r.take(1 + 4)?;
+        crate::creature::read_name(&mut r, 256)?;
+        r.take(1 + 5 + 4)?;
+        let mut out = body[..r.at].to_vec();
+        out[id_offset..id_offset + 4].copy_from_slice(&guild.id.to_le_bytes());
+        r.u8()?;
+        r.gbk_string(64)?;
+        guild.write_name(&mut out)?;
+        out.extend_from_slice(r.take(5)?);
+        r.u8()?;
+        let joined = r.u8()?;
+        out.push(guild.power);
+        out.push(if guild.id != 0 && previous_id == guild.id && guild.power != 0 {
+            joined
+        } else {
+            0
+        });
+        // 副职业、变身、激活位之后的旧值不随公会资料更新转发。
+        out.extend_from_slice(r.take(5 + 3 + 1)?);
+        r.take(4)?;
+        out.extend([0; 4]);
+        out.extend_from_slice(r.take(7)?);
+        r.finish()?;
+        Self::characters(&out)?;
         Ok(out)
     }
 
@@ -94,7 +162,7 @@ impl CurrentCharacterInfo {
         Self::read_users(body, |_, _| {})
     }
 
-    /// 同一次有界读取中提取副职业、无法倾向和 COF，避免按报文尾偏移猜测多人行的边界。
+    /// 同一次有界读取中提取副职业和无法倾向，避免按报文尾偏移猜测多人行的边界。
     pub fn read_users(body: &[u8], mut profile: impl FnMut(u16, PublicProfile))
         -> Result<std::collections::BTreeMap<u16, (crate::Character, u8)>> {
         let mut reader = Reader::new(body);
@@ -102,25 +170,36 @@ impl CurrentCharacterInfo {
         let mut users = std::collections::BTreeMap::new();
         for _ in 0..reader.u16()? {
             let actor_id = reader.u16()?;
-            let name = reader.string(30)?;
+            let name = reader.gbk_string(30)?;
             let job = reader.u8()?;
             let growth = reader.u8()?;
             let level = reader.u8()?;
             let pvp_grade = reader.u8()?;
             reader.take(2)?;
             let appearance = crate::read_appearance(&mut reader)?;
-            reader.take(10)?;
-            reader.string(256)?;
-            reader.take(6)?;
-            let blacklist_points = reader.u32()?;
             reader.u8()?;
-            reader.string(64)?;
-            reader.take(7)?;
+            let guild_id = reader.u32()?;
+            let private_store_enabled = reader.u8()? != 0;
+            let creature_item = reader.u32()?;
+            let creature_name = crate::creature::read_name(&mut reader, 256)?;
+            let creature_alive = reader.u8()? != 0;
+            reader.take(5)?;
+            let blacklist_points = reader.u32()?;
+            let guild_level = reader.u8()?;
+            let guild_name = reader.gbk_string(64)?;
+            reader.take(5)?;
+            let guild = crate::guild::PublicGuild {
+                id: guild_id,
+                level: guild_level,
+                name: guild_name,
+                power: reader.u8()?,
+            };
+            let join_power = reader.u8()? != 0;
             let expert_job = reader.u8()?;
             let expert_experience = reader.u32()?;
             let disguise = crate::town::Disguise::read(&mut reader)?;
             reader.u8()?;
-            let cof = reader.u32()?;
+            reader.take(4)?;
             let stamina = reader.u8()?;
             reader.take(6)?;
             ensure!(
@@ -142,10 +221,15 @@ impl CurrentCharacterInfo {
                 "duplicate character info"
             );
             profile(actor_id, PublicProfile {
+                private_store_enabled,
+                guild,
+                join_power,
                 expert_job,
                 expert_experience,
                 blacklist_points,
-                cof,
+                creature_item,
+                creature_alive,
+                creature_name,
                 disguise,
             });
         }
@@ -154,20 +238,20 @@ impl CurrentCharacterInfo {
     }
 
     /// 本机成长只接受完整 ActorId 匹配的行，其他用户不能覆盖本人的详情。
-    fn local(body: &[u8], actor: Option<u16>) -> Result<Option<Self>> {
-        let mut job = (0,0);
+    fn local(body: &[u8], actor: Option<u16>) -> Result<Option<(Self, u32)>> {
+        let mut job = (0,0,0);
         let users = Self::read_users(body, |id, p| {
-            if Some(id)==actor { job=(p.expert_job,p.expert_experience); }
+            if Some(id)==actor { job=(p.expert_job,p.expert_experience,p.guild.id); }
         })?;
         Ok(actor.and_then(|id| {
-            users.get(&id).map(|(user,_)| Self {
+            users.get(&id).map(|(user,_)| (Self {
                 expert_job: job.0,
                 expert_experience: job.1,
                 actor_id: id,
                 job: user.job,
                 growth: user.growth,
                 level: user.level,
-            })
+            }, job.2))
         }))
     }
 }
@@ -238,6 +322,17 @@ impl CharacterDetails {
     /// USERINFO 1 和 3 的宠物等级位于穿戴行之外，同模板不同等级仍会改变装备说明。
     pub fn same_equipment(&self, other: &Self) -> bool {
         self.equipment == other.equipment && self.creature_level == other.creature_level
+    }
+
+    /// USERINFO1 的技能行不带槽号，按 FB59F4 的编号顺序比较公会技能，忽略普通技能换位。
+    pub fn guild_skill_levels(&self) -> [u8; crate::skill::GUILD_SKILL_COUNT] {
+        let mut levels = [0; crate::skill::GUILD_SKILL_COUNT];
+        for &[id, level] in &self.skills {
+            if crate::skill::is_guild_skill(id) {
+                levels[usize::from(id - crate::skill::GUILD_SKILL_FIRST)] = level;
+            }
+        }
+        levels
     }
 
     /// 在快照交给活动角色前验证技能索引唯一，避免同一技能的两种等级先写入缓存再被执行器拒绝。
@@ -369,7 +464,7 @@ pub struct CharacterInspection {
     pub wins: u32,
     pub losses: u32,
     pub grade: u32,
-    pub cof: u32,
+    pub power: crate::guild::power::PowerWarInfo,
 }
 
 impl CharacterInspection {
@@ -377,11 +472,10 @@ impl CharacterInspection {
     pub fn body(&self) -> Result<Vec<u8>> {
         let mut body = self.details.body()?;
         body[0] = 3;
-        for value in [self.wins, self.losses, self.grade, 0, self.cof] {
+        for value in [self.wins, self.losses, self.grade, 0, 0] {
             body.extend(value.to_le_bytes());
         }
-        // 参考服余下字段为 u16、u32、空签名和三个标志。
-        body.extend([0; 2 + 4 + 4 + 3]);
+        self.power.write(&mut body)?;
         Ok(body)
     }
 
@@ -394,19 +488,19 @@ impl CharacterInspection {
         let wins = r.u32()?;
         let losses = r.u32()?;
         let grade = r.u32()?;
-        r.take(4)?;
-        let cof = r.u32()?;
-        r.take(6)?;
-        let bytes = r.u32()? as usize;
-        r.take(bytes)?;
-        r.take(3)?;
+        r.take(8)?; // 4244F7..42467A 段位和势力资料之间两个固定字段。
+        let power = crate::guild::power::PowerWarInfo::read(&mut r)?;
         r.finish()?;
-        Ok(Self { details, wins, losses, grade, cof })
+        Ok(Self { details, wins, losses, grade, power })
     }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PlayerData {
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub creatures: std::collections::BTreeMap<u32,crate::creature::Record>,
+    #[serde(skip)]
+    pub creature_feed: Option<(u32,i32,std::time::Instant)>,
     /// 通知 48 只更新当前角色的决斗进度，和普通角色经验分别保存。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pvp_record: Option<crate::pvp::PvpRecord>,
@@ -417,6 +511,18 @@ pub struct PlayerData {
     pub acceptable_quest_level: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guild: Option<crate::guild::GuildInfo>,
+    /// 424AC7、4318EC 写入本人角色 +1B8，公会邮件在 9FF862 取作命令 97 的尾字段。
+    #[serde(default)]
+    pub guild_id: u32,
+    /// 70 只有存在标志，205 才给出基地阶段。收到同公会的重复快照时保留阶段。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guild_agit_stage: Option<u8>,
+    /// 项目公会仓库由独立快照持有，不能覆盖角色空间 2 的个人金库。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guild_storage: Option<crate::guild::storage::Snapshot>,
+    /// 频道势力战由 171、172 控制，每次选角依据收到的通知重建，不进角色存档。
+    #[serde(skip)]
+    pub power_war: crate::guild::power::PowerWar,
     #[serde(default,skip_serializing_if="Option::is_none")]
     pub guild_grade:Option<u8>,
     #[serde(default,skip_serializing_if="Option::is_none")]
@@ -457,6 +563,26 @@ pub struct PlayerData {
     pub details: Vec<CharacterDetails>,
 }
 impl PlayerData {
+    /// 见习会员仍能查看公会技能，但个人技能栏与角色详情只装入普通及以上会员可用的技能。
+    fn install_guild_skills(&mut self) -> Result<()> {
+        let skills = self.guild.as_ref().filter(|_| self.guild_grade != Some(0))
+            .map_or(&[][..], |guild| guild.skills.as_slice());
+        if let Some(info) = &mut self.skill_info {
+            info.skills.retain(|row| !crate::skill::is_guild_skill(row[1]));
+            for &[id, n] in skills {
+                let slot = crate::skill::guild_skill_slot(id).context("invalid guild skill")?;
+                info.skills.push([slot, id, n]);
+            }
+            info.validate()?;
+        }
+        if let Some(local) = self.details.iter_mut().find(|row| Some(row.actor_id) == self.actor_id) {
+            local.skills.retain(|row| !crate::skill::is_guild_skill(row[0]));
+            local.skills.extend_from_slice(skills);
+        }
+        Ok(())
+    }
+
+
     /// 441910 按各权益独立起算，续期不会重置其他契约的倒计时。
     pub fn premium_seconds(&self, kind: u8) -> u32 {
         let seconds = self.premiums.get(&kind).copied().unwrap_or(0);
@@ -484,7 +610,15 @@ impl PlayerData {
     }
     /// 保留原生资料，返回本帧是否更新本机消费者，远端详情和无关通知不触发本机重装。
     pub fn receive(&mut self, opcode: u16, body: &[u8]) -> Result<bool> {
+        if let Some(notice) = crate::guild::power::Notice::parse(opcode, body)? {
+            self.power_war.apply(notice);
+            return Ok(true);
+        }
         match opcode {
+            crate::creature::CREATURE_DIE | crate::creature::CREATURE_REVIVAL
+            | crate::creature::CREATURE_RENAMED | crate::creature::CREATURE_ITEM_LIST
+            | crate::creature::CREATURE_STATE | crate::creature::CREATURE_EXPERIENCE =>
+                return self.receive_creature(opcode,body),
             crate::pvp::RECORD => self.pvp_record = Some(crate::pvp::PvpRecord::parse(body)?),
             crate::npc::NPC_FAVOR => {
                 let mut r=Reader::new(body);
@@ -568,54 +702,102 @@ impl PlayerData {
                 self.acceptable_quest_level=Some(level);
                 self.acceptable_quests=ids;
             }
-            crate::guild::GUILD_MEMBER_GRADE=>{
-                let mut r=Reader::new(body);
-                let grade=r.u8()?;r.finish()?;
-                ensure!(grade<=5,"invalid guild grade");
+            crate::guild::GUILD_MEMBER_GRADE | crate::guild::GUILD_DISMISS => {
+                let grade = match (opcode, body) {
+                    (crate::guild::GUILD_DISMISS, []) => 5,
+                    (crate::guild::GUILD_MEMBER_GRADE, [grade @ 0..=5]) => *grade,
+                    _ => anyhow::bail!("invalid guild membership"),
+                };
                 self.guild_grade=(grade!=5).then_some(grade);
+                if !matches!(grade, 1..=3) {
+                    self.guild_storage = None;
+                }
                 if grade==5 {
                     self.guild=None;
-                    if let Some(info)=&mut self.skill_info{info.skills.retain(|v|!crate::skill::is_guild_skill(v[1]));}
-                    if let Some(local)=self.details.iter_mut().find(|row|Some(row.actor_id)==self.actor_id){local.skills.retain(|v|!crate::skill::is_guild_skill(v[0]));}
+                    self.guild_id=0;
+                    self.guild_agit_stage = None;
+                    self.guild_invitation = None;
+                }
+                // 登入可先收到 19，随后才有职位与公会资料。升降职则立即刷新已有资料。
+                if grade == 0 || grade == 5 || self.guild.is_some() {
+                    self.install_guild_skills()?;
                 }
             }
             crate::guild::GUILD_INVITATION=>{
                 let mut r=Reader::new(body);
-                self.guild_invitation=Some((r.string(49)?,r.string(30)?));r.finish()?;
+                let invitation=(r.gbk_string(49)?,r.gbk_string(30)?);
+                r.finish()?;
+                if self.guild.is_none() { self.guild_invitation=Some(invitation); }
+            }
+            crate::guild::GUILD_MESSAGE => {
+                let mut r = Reader::new(body);
+                let message = r.gbk_string(255)?;
+                r.finish()?;
+                if let Some(info) = &mut self.guild { info.message = message; }
+            }
+            crate::guild::GUILD_MEMBER_GRADE_CHANGED => {
+                let [grade @ 0..=4] = body else { anyhow::bail!("invalid guild grade") };
+                if self.guild.is_some() {
+                    self.guild_grade = Some(*grade);
+                    if !matches!(*grade, 1..=3) {
+                        self.guild_storage = None;
+                    }
+                    self.install_guild_skills()?;
+                }
             }
             crate::guild::GUILD_INVITATION_RESULT=>{
                 let mut r=Reader::new(body);
-                if r.u8()?<=1{r.string(30)?;}
+                if r.u8()?<=1{r.gbk_string(30)?;}
                 r.finish()?;
             }
-            crate::guild::CALL_GUILD_CREATE_RIGHT => {
+            crate::guild::GUILD_CREATED => {
                 let mut r=Reader::new(body);
-                let _identity=(r.u32()?,r.string(64)?);
+                let id = r.u32()?;
+                r.gbk_string(64)?;
                 r.finish()?;
+                self.guild_id = id;
             }
             crate::guild::GUILD_AGIT_CREATED|crate::guild::GUILD_AGIT_DELETED=>{
                 ensure!(body.is_empty(),"invalid guild agit notification");
+                self.guild_storage = None;
                 if let Some(info)=&mut self.guild {info.agit=opcode==crate::guild::GUILD_AGIT_CREATED;}
+                self.guild_agit_stage = (opcode == crate::guild::GUILD_AGIT_CREATED).then_some(1);
+            }
+            crate::guild::GUILD_AGIT_INFO => {
+                let &[stage] = body else { anyhow::bail!("invalid guild agit info") };
+                ensure!(stage > 0, "invalid guild agit stage");
+                // 437B08 允许先建基地对象再写阶段，但收包者必须已有公会记录。
+                if let Some(info) = &mut self.guild {
+                    info.agit = true;
+                    self.guild_agit_stage = Some(stage);
+                }
+            }
+            crate::guild::storage::GUILD_STORAGE => {
+                let snapshot = crate::guild::storage::Snapshot::parse(body)?;
+                if self.guild_id == snapshot.guild_id && matches!(self.guild_grade, Some(1..=3))
+                    && self.guild.as_ref().is_some_and(|g| g.agit)
+                    && self.guild_storage.as_ref().is_none_or(|old| old.revision <= snapshot.revision) {
+                    self.guild_storage = Some(snapshot);
+                }
             }
             crate::guild::GUILD_INFO => {
                 let guild=crate::guild::GuildInfo::parse(body)?;
-                if let Some(info)=&mut self.skill_info{
-                    info.skills.retain(|row| !crate::skill::is_guild_skill(row[1]));
-                    for &[id, n] in &guild.skills {
-                        let slot = crate::skill::guild_skill_slot(id).context("invalid guild skill")?;
-                        info.skills.push([slot, id, n]);
-                    }
-                    info.validate()?;
+                if !guild.agit || self.guild.as_ref().is_some_and(|old| old.name != guild.name) {
+                    self.guild_storage = None;
                 }
-                if let Some(local)=self.details.iter_mut().find(|row|Some(row.actor_id)==self.actor_id){
-                    local.skills.retain(|row| !crate::skill::is_guild_skill(row[0]));
-                    local.skills.extend_from_slice(&guild.skills);
-                }
+                self.guild_invitation = None;
+                self.guild_agit_stage = guild.agit.then(|| self.guild_agit_stage
+                    .filter(|_| self.guild.as_ref().is_some_and(|old| old.name == guild.name))
+                    .unwrap_or(1));
                 self.guild=Some(guild);
+                self.install_guild_skills()?;
             }
             crate::skill::SKILL_INFO => {
                 // 单次遗忘道具只回 19。同步本人的技能与余额，避免沿用洗点前的角色详情。
-                let info = crate::skill::SkillInfo::parse(body)?;
+                let mut info = crate::skill::SkillInfo::parse(body)?;
+                if self.guild_grade == Some(0) {
+                    info.skills.retain(|row| !crate::skill::is_guild_skill(row[1]));
+                }
                 if let Some(progress) = &mut self.progress {
                     progress.skill_points = info.sp;
                 }
@@ -623,6 +805,12 @@ impl PlayerData {
                     local.install_skill_info(&info);
                 }
                 self.skill_info = Some(info);
+            }
+            crate::private_store::SOLD => {
+                // PrivateStores.Buy 的 82 直接携带摊主成交后的持金。买家另收 85 和背包全量。
+                if let Ok(sale) = crate::private_store::Sale::parse(body)? {
+                    sale.apply(&mut self.inventory)?;
+                }
             }
             crate::cash_shop::CERA => {
                 let mut r = Reader::new(body);
@@ -676,7 +864,7 @@ impl PlayerData {
                 self.progress = Some(progress);
             }
             crate::USERINFO if body.first() == Some(&0) => {
-                let Some(info) = CurrentCharacterInfo::local(body, self.actor_id)? else {
+                let Some((info, guild_id)) = CurrentCharacterInfo::local(body, self.actor_id)? else {
                     return Ok(false);
                 };
                 if let Some(old) = &self.current {
@@ -684,6 +872,10 @@ impl PlayerData {
                     self.stats_outdated |= (old.growth ^ info.growth) & 15 != 0;
                 }
                 self.update_level(info.level);
+                if self.guild_id != guild_id {
+                    self.guild_storage = None;
+                }
+                self.guild_id = guild_id;
                 self.current = Some(info);
             }
             crate::USERINFO if body.first() == Some(&1) => {

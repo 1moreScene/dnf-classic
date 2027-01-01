@@ -514,6 +514,14 @@ class NativeContracts(unittest.TestCase):
             self.assertEqual(m.read_i(0xa49874 + branch*4), 0xa4977e)
             address = 0xeb9e80 + service*8
             self.assertEqual((m.read_i(address), m.read_i(address+4)), (glow, text))
+        # 个人商店、拍卖行有名称提示，但横幅帧表为 -1，走 A4980D 跳过绘制。
+        for service, key in [(8, 1951), (29, 13025)]:
+            branch = m.cpu.mem_read(0xa4987f + service, 1)[0]
+            self.assertEqual(m.read_i(0xa49874 + branch*4), 0xa4980d)
+            address = 0xeb9e80 + service*8
+            self.assertEqual((m.read_i(address), m.read_i(address+4)), (-1, -1))
+            name = m.cpu.mem_read(0x43fda8 + service - 1, 1)[0]
+            self.assertEqual(m.read_i(m.read_i(0x43fd5c + name*4)+1), key)
 
     def test_request_and_parts(self):
         """9A2920 发送当前树，4841F0 保留原跳表、减法和最低一级钳制。"""

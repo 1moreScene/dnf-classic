@@ -14,7 +14,11 @@ from version_manifest import ROOT, sha256
 BASE = ROOT / "docs/resources/rebuild"
 TABLE = BASE / "resources.tsv"
 LOCAL = {"DNF.cfg", "DNF.cfg.lock"}
-FONT_NAMES = {"Fonts/SimSun.ttc": "ui-font.json", "Fonts/MSungPRC-Xbold.otf": "npc-dialog-font.json"}
+DIALOG_FAMILY = "MSungPRC-Xbold"
+DIALOG_FONT = f"Fonts/{DIALOG_FAMILY}.otf"
+DIALOG_PROFILE = "npc-dialog-font.json"
+WARROOM_CAPTIONS = "native/warroom-zh.str"
+FONT_NAMES = {"Fonts/SimSun.ttc": "ui-font.json", DIALOG_FONT: DIALOG_PROFILE}
 COLUMNS = ("path", "producer", "bytes", "sha256")
 
 
@@ -57,9 +61,10 @@ def inventory(table: Path = TABLE) -> dict[str, Asset]:
 
 
 def git_asset(name: str) -> bool:
-    """只接受项目维护的覆盖表、宽屏与触控补图和已有决斗场资源。"""
+    """只接受项目维护的词条表、宽屏与触控补图和已有决斗场资源。"""
     return name in {"ImagePacks2/pvp_90cn.npk", "pvp-90cn-resources.json",
-                    "native/ui-numbered-override.str", "native/wide-tiles.json",
+                    "native/ui-numbered-override.str", WARROOM_CAPTIONS,
+                    "native/wide-tiles.json", "native/wide-gate-tiles.json",
                     "native/wide-left.npk", "native/wide-upper.npk", "native/wide-cutscene.npk"} or bool(
         re.fullmatch(r"native/touch-pad/[\w-]+\.png", name))
 

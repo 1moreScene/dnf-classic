@@ -14,3 +14,11 @@ CREATE TABLE IF NOT EXISTS tower_reward_runs (
     awarded BIGINT NOT NULL DEFAULT 0,
     FOREIGN KEY (character_id) REFERENCES characters (character_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS character_daily_items (
+    character_id BIGINT NOT NULL,
+    item_id BIGINT NOT NULL,
+    refresh_day BIGINT NOT NULL,
+    PRIMARY KEY(character_id,item_id),
+    FOREIGN KEY (character_id) REFERENCES characters (character_id) ON DELETE CASCADE
+) ENGINE=InnoDB;

@@ -288,6 +288,129 @@ class Duel(unittest.TestCase):
             self.assertEqual('已申请抓取' in log, delivery == 'during', log)
             self.assertNotIn('[决斗测试]', (self.root/'client-1.log').read_text('utf8'))
 
+    def light_combo(self, pull):
+        """实际光剑里鬼第一刀，对照直接交付和裂波试探后交付同一个可靠包。"""
+        net = DuelNetwork()
+        net.hold = pull
+
+        def swordman(db):
+            """给临时角色安装剑魂成长，武器和技能都由登录明细同步。"""
+            db.execute("UPDATE characters SET grow_type=1 WHERE slot_index=0")
+
+        def replay(tick, first, second):
+            """统计受击者的实际扣血与 13h 发起席，不使用伤害数字的显示次数。"""
+            for _ in range(4):
+                first, second = approach(tick, first, second, 113)
+                before = second['hp']
+                start = len(net.hits)
+                cancel = None
+                losses = []
+                mirrored = []
+                caught = False
+                for frame in range(180):
+                    if net.waiting and cancel is None:
+                        cancel = frame
+                    if cancel is not None and frame == cancel + 2:
+                        self.assertEqual(first['state'], 'JobSpecific(32)')
+                        time.sleep(.13)
+                        net.release()
+                    first = tick(0, ms=20, keys={'KeyA': frame == 0, 'KeyS': frame == cancel})
+                    second = tick(1, ms=20)
+                    time.sleep(.021)
+                    for history, view in ((losses, second), (mirrored, first['others'][0])):
+                        if view['hp'] < (history[-1] if history else before):
+                            history.append(view['hp'])
+                    caught |= second['state'] == 'Down'
+                    if frame > 45 and first['state'] == second['state'] == 'Standing' and not net.waiting:
+                        break
+                hits = net.hits[start:]
+                self.assertTrue(hits)
+                seat, domain, owner, target_net, victim, stuck = hits[0]
+                self.assertEqual(seat, 1)
+                if stuck:
+                    self.assertEqual((len(hits), losses), (1, []))
+                    continue
+                self.assertTrue(all(h[3:5] == (target_net, victim) for h in hits))
+                body = [s for s, d, a, *_ in hits if (d, a) == (domain, owner)]
+                self.assertEqual(body, [1, 0, 0] if pull else [1], hits)
+                self.assertEqual(caught, pull)
+                if pull:
+                    self.assertIsNotNone(cancel)
+                    self.assertGreaterEqual(len(losses), 3)
+                else:
+                    self.assertEqual([h[0] for h in hits], [1, 0])
+                    self.assertNotEqual(hits[1][1:3], (domain, owner))
+                    if hits[1][-1]:
+                        self.assertEqual(len(losses), 1)
+                        continue
+                self.assertEqual(len(losses), sum(not h[-1] for h in hits), hits)
+                self.assertEqual(mirrored, losses)
+                self.assertEqual(first['others'][0]['hp'], second['hp'])
+                return
+            self.fail(net.hits)
+
+        self.play_clients(False, skills=(67, 58, 59), items=[(3, 9, 28205, 10, 0)],
+                          prepare=swordman, exercise=replay, network=net)
+
+    def test_light_combo(self):
+        """受击席判交第一刀，攻击席派发唯一一次物件追击。"""
+        self.light_combo(False)
+
+    def test_light_combo_vane(self):
+        """第一刀的 13h 跨过强制取消，抓取仍成立且原先的伤害保留一次。"""
+        self.light_combo(True)
+
+    def test_hundred_sword(self):
+        """真实双端完整施放，剑阵落地、斩击与本体终结分别核对来源、实扣和双方 HP。"""
+        net = DuelNetwork()
+
+        def prepare(db):
+            """临时剑魂已觉醒，按 SKL 保留无色小晶块消耗。"""
+            db.execute("UPDATE characters SET grow_type=17 WHERE slot_index=0")
+            db.execute("INSERT INTO character_items(character_id,space,slot,item_id,additional,durability) "
+                       "SELECT character_id,0,74,3037,30,0 FROM characters WHERE slot_index=0")
+
+        def replay(tick, first, second):
+            """经过开场冷却后用快捷键施放。受身保护期间不要求每次取剑都命中。"""
+            for _ in range(first['pvp']['initial_cool_times']['86'][1] // 1000 + 1):
+                first, second = tick(0, ms=1000), tick(1, ms=1000)
+            first, second = approach(tick, first, second, 145)
+            hp, losses = second['hp'], []
+            local, remote = set(), set()
+            landed = None
+            finish = None
+            for frame in range(620):
+                first = tick(0, ms=20, keys={'KeyA': frame == 0})
+                second = tick(1, ms=20)
+                time.sleep(.021)
+                other = second['others'][0]
+                for view, identities in ((first, local), (other, remote)):
+                    identities.update(tuple(o[1]) for o in view['passive_object_states'] if o[0] == 20051)
+                if second['hp'] < hp:
+                    losses.append(second['hp'])
+                hp = second['hp']
+                if landed is None and other['state'] == 'JobSpecific(48)':
+                    with net.lock:
+                        landed = sum(h[1:3] in remote for h in net.hits)
+                if finish is None and first['state'] == 'JobSpecific(49)':
+                    finish = frame
+                if finish is not None and frame - finish > 30 and first['state'] == other['state'] == 'Standing':
+                    break
+            self.assertIsNotNone(finish)
+            self.assertEqual(len(local), 1)
+            self.assertEqual(remote, local)
+            self.assertEqual(landed, 1)
+            with net.lock:
+                hits = list(net.hits)
+                self.assertEqual(sum(s[0] == 0 and s[-1] == 48 for s in net.states), 24)
+            self.assertGreater(sum(h[1:3] in local for h in hits), landed + 1)
+            self.assertEqual(sum(h[1:3] not in local for h in hits), 1)
+            self.assertEqual(len(losses), sum(not h[-1] for h in hits), hits)
+            self.assertEqual(first['others'][0]['hp'], hp)
+
+        self.play_clients(False, skills=(86,), items=[(3, 9, 28205, 10, 0)],
+                          prepare=prepare, exercise=replay, network=net)
+
     def test_early(self):
         """普攻命中已经交付，后续抓空不能重新消费。"""
         self.pull('early')

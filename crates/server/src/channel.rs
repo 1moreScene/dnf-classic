@@ -17,14 +17,13 @@ pub(super) struct Channels {
 
 impl Channels {
     /// 频道名使用同一份中文词条表，服务端不从登录请求取得频道类别或倍率。
-    pub fn load(archive: &dnf_pvf::Archive, text: &[u8]) -> Result<Self> {
+    pub fn load(archive: &dnf_pvf::Archive, table: &BTreeMap<String, String>) -> Result<Self> {
         let raw = archive.read(INFO)?;
         let script = Script::parse(&raw, &archive.read(dnf_pvf::channel::RECOMMEND)?)?;
-        let table = dnf_pvf::channel::strings(text)?;
         let mut names = BTreeMap::new();
         for number in OPEN {
             let row = script.channel(SERVER_GROUP, number)?;
-            let name = dnf_pvf::channel::resolve(&row.name, &table)?;
+            let name = dnf_pvf::channel::resolve(&row.name, table)?;
             names.insert(number, wire::name_bytes(name)?);
         }
         Ok(Self {

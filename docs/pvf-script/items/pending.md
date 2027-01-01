@@ -20,7 +20,6 @@
 | EQU | [my active status] | `bleeding` | equipment/character/common/jacket/harmor/amr_maddragon.equ:73 | 0x8d37bd |
 | EQU | [my death] | 1 | equipment/character/common/jacket/cloth/n_sht_himanstella.equ:53 | 0x8d3c97 |
 | EQU | [need material] | 3247 95 | equipment/character/common/amulet/neck_2choro104.equ:31 | 0x8dc21b |
-| EQU | [output index] | 63033 | equipment/creature/belz.equ:27 | 0x8dc10e |
 | EQU | [stat change] | `hp` `&lt;` `%` 10 | equipment/character/common/amulet/n_neck_crazyivan.equ:53 | 0x8d3b5a |
 | EQU | [throw motion 4-1] | `axea/Blast1.ani` | equipment/character/priest/weapon/axe/axe_temp.equ:72 | 0x8dd077 |
 | EQU | [throw motion 4-2] | `axea/Blast2.ani` | equipment/character/priest/weapon/axe/axe_temp.equ:74 | 0x8dd137 |
@@ -36,7 +35,6 @@
 | STK | [cera] | 1 50 1000 1 | stackable/cash/booster_adventureratgn.stk:57 | 本次区间无同名直接引用 |
 | STK | [consume item] | 3037 10 | stackable/chaotictrump_apophis.stk:34 | 0x8d41a9、0x8d9b28 |
 | STK | [cooltime maintenance] | 1 1 1 | stackable/chaotictrump_decyang.stk:34 | 0x8d89b9 |
-| STK | [creature] | 1 63039 1000 1 63041 1000 1 63043 1000 1 63045 1000 1 63047 1000 1 | stackable/cash/christmas_inboosterft.stk:25 | 0x8d85e8 |
 | STK | [deadlystrike resistance] | 2 | sample/stackablesample-monster_card.stk:70 | 本次区间无同名直接引用 |
 | STK | [deelement resistance] | 1 | sample/stackablesample-monster_card.stk:69 | 本次区间无同名直接引用 |
 | STK | [disable] |  | stackable/event/burning/item_burning.stk:50 | 0x8d9d93 |
@@ -62,8 +60,3 @@
 | STK | [summon apc] | 610 47 47 60000 1 | stackable/chaotictrump_decyang.stk:44 | 0x8d52d4、0x8d99be |
 | STK | [summon npc] | 1000 | stackable/professional/puppet/delilah.stk:39 | 0x8d9a1e |
 | STK | [use item emoticon index] | 40 | stackable/event/girls/girls_footstep.stk:37 | 0x8d9db1 |
-| CRE | [response sound tag] | `G_CREATURE_CRY` | creature/amy/amy.cre:48 | 0x90280b |
-| CRE | [run sound tag] | `MON_CREATURE_MOVE` | creature/earth_goblin/earth_goblin.cre:54 | 0x902886 |
-| CRE | [special over effect] | `Animation/special_dodge_over.ani` | creature/belz/belz.cre:64 | 0x9026b4 |
-| CRE | [walk sound tag] | `MON_CREATURE_MOVE` | creature/earth_goblin/earth_goblin.cre:52 | 0x90285d |
-| CRE | [wing sound tag] | `WING_FLAP_02` | creature/belzebe/belzebe.cre:64 | 0x902834 |

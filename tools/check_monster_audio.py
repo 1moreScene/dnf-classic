@@ -39,9 +39,10 @@ def actions(binary):
                             input=json.dumps(paths), stdout=subprocess.PIPE)
     read = set(json.loads(result.stdout)['sounds'])
     missing = {r['声音'] for r in claims if '项目' in r['分支状态']}
-    act = {r['声音'] for r in claims if r['脚本'].endswith('.act')} & missing
-    report = dict(checked_act=len(paths), rust_tags=len(read), missing_roots=len(act),
-                  seen_by_rust=len(act & read), ignored=sorted(act-read), non_act=sorted(missing-act))
+    act = {r['声音'] for r in claims if r['脚本'].endswith('.act')}
+    report = dict(checked_act=len(paths), rust_tags=len(read), declared=len(act),
+                  missing_roots=len(act & missing), seen_by_rust=len(act & read),
+                  ignored=sorted(act-read), non_act=sorted(missing-act))
     (OUT/'action-check.json').write_text(json.dumps(report, indent=2, ensure_ascii=False)+'\n')
     print(report)
 
@@ -50,7 +51,8 @@ def gaps(branches, rejected):
     """汇总已核对来源，保留原版构造与同分支发言，排除仅由虚表扫描得到的候选。"""
     owners = defaultdict(set)
     origins = defaultdict(set)
-    columns = {'项目缺声音声明': '脚本', '项目缺构造声音': '原生构造', '项目缺同分支声音': '原生发言同分支'}
+    columns = {'项目缺声音声明': '脚本', '项目缺构造声音': '原生构造',
+               '项目缺同分支声音': '原生发言同分支', '项目缺ANI声音': 'ANI 帧声'}
     for row in records('monsters.tsv'):
         for field, source in columns.items():
             for tag in filter(None, row[field].split(',')):
@@ -58,8 +60,9 @@ def gaps(branches, rejected):
                 origins[tag].add(source)
     for row in records('callers.tsv'):
         tag = row['声音标签']
-        owners[tag].update(int(n) for n in row['虚表关联ID'].split(',') if n)
-        origins[tag].add('项目调用')
+        # 字面量和虚表交集并不证明每个派生类都触发该调用，不能据此扩大已证实的编号集合。
+        if tag in owners and row['虚表关联ID']:
+            origins[tag].add('项目代码与虚表候选同名')
     samples = defaultdict(set)
     for row in branches:
         if row['根标签'] in owners and '项目' in row['分支状态'] and not row['挂载包']:
@@ -69,6 +72,25 @@ def gaps(branches, rejected):
         for tag in sorted(owners)))
     return dict(ids=len(set().union(*owners.values())), tags=len(owners), samples=len(set().union(*samples.values())),
                 rejected=len(rejected.intersection(owners)))
+
+
+def check_groups(command, branches, mixed):
+    """保留首次抽样，另查有可用叶却首次无声的组，避免把随机空选判为资源缺失。"""
+    usable = {row['根标签'] for row in branches if row['分支状态'] == '完整'}
+    retry = [name for name, state, _ in mixed if name in usable and state == '窗口内无信号']
+    counts = Counter()
+    trials = 32
+    if retry:
+        names = retry * trials
+        result = subprocess.run(command, text=True, input=''.join(name+'\n' for name in names),
+                                stdout=subprocess.PIPE, cwd=ROOT, check=True)
+        probes = [line.split('\t') for line in result.stdout.splitlines()]
+        if [row[0] for row in probes] != names or any(row[1] == '错误' for row in probes):
+            raise ValueError('组抽样顺序异常或播放失败')
+        counts.update(name for name, state, _ in probes if state == '有信号')
+    table('mix-groups.tsv', '根标签 追加抽取次数 有信号次数', ((name, trials, counts[name]) for name in retry))
+    successful = {name for name, state, _ in mixed if state == '有信号'} | counts.keys()
+    return dict(usable_roots=len(usable), retried_groups=len(retry), no_signal=sorted(usable - successful))
 
 
 def check(mixer):
@@ -96,7 +118,8 @@ def check(mixer):
     sites = defaultdict(list)
     battle = ROOT / 'crates/game/src/dungeon'
     for path in sorted(battle.rglob('*.rs')):
-        if 'tests' in path.parts or path.name.endswith('test.rs'):
+        if ('tests' in path.parts or path.name.endswith('test.rs')
+                or path == battle / 'battle/ai_sound/constructor.rs'):
             continue
         for i, line in enumerate(path.read_text().splitlines(), 1):
             for tag in re.findall(r'"([^"]+)"', line.partition('//')[0]):
@@ -108,6 +131,7 @@ def check(mixer):
          join(r['引用地址'] for r in records('callbacks.tsv') if r['声音标签'] == tag))
         for tag in sorted(sites)))
     report = dict(total=len(names), roots=len(roots), leaves=len(leaves), monster_gaps=gaps(branches, rejected),
+                  group_check=check_groups(command, branches, mixed),
                   results=Counter(row[1] for row in mixed),
                   leaf_exceptions=[row for row in mixed if row[0] in leaves and row[1] != '有信号'],
                   rejected_project=len(rejected & project), expected_project=len(project),

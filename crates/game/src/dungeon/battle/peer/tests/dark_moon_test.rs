@@ -241,6 +241,9 @@ fn dark_moon_targets() -> Result<()> {
     check_icons(mob.buff_visuals(), mob.hit_height(), true);
     assert_eq!(mob.native.sounds, ["BUFF_ICON_SET", "BUFF_MOONCURTAIN"]);
     for actor in [&mut p, &mut remote, &mut ally] {
+        // 三席都要经过 578EF1 的释放窗口，不能从入场直接跳到临期分支。
+        actor.update(now + 1000, &Default::default(), None)?;
+        assert_eq!(actor.runtime.common_skills.visuals().count(), 0);
         actor.update(now + 8800, &Default::default(), None)?;
         check_icons(
             actor.runtime.common_skills.visuals(),

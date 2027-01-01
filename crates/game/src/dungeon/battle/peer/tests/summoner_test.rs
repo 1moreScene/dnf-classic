@@ -479,6 +479,15 @@ fn summoner_circles_replay() -> Result<()> {
         .collect();
     ids.sort_unstable();
     assert_eq!(ids, [900, 901, 902, 904, 60020, 60022, 60023, 60024, 60030]);
+    // 同一批召唤在接收端改用塔的切场规则。旧召唤及其数量登记不能跟入新层。
+    let mut tower = Battle::load(&pvf, &MapCatalog::load(&pvf)?, &room, false, now)?;
+    tower.enter_from(&observer, now);
+    let mut room = room;
+    room.monster_difficulty.tower = true;
+    assert!(observer.monsters.iter().any(|m| m.hp > 0 && m.source() == Some(OWNER)));
+    tower.transfer_apcs(&mut observer, &mut remote, &room, &gate, &[OWNER], now)?;
+    assert!(!tower.monsters.iter().any(|m| m.source() == Some(OWNER)));
+    assert!(remote.0.is_empty());
     let casillas = next
         .monsters
         .iter_mut()

@@ -8,13 +8,18 @@ use dnf_game::combat::{
 use dnf_game::dungeon::battle::Monster;
 use dnf_pvf::ui::TextStyle;
 
+/// 4BD48C 的怪物与 495092 → 4CE300 的 APC 领主共用 873 号名称格式。
+pub(super) fn boss_name(assets: &Assets, name: &str) -> Result<String> {
+    Ok(assets.strings.getStr(873)?.replacen("%s", name, 1))
+}
+
 /// 4BD48C 和 51053B 按实例类型修饰 +1DC 的 MOB 名称。
 pub(super) fn display_name(assets: &Assets, m: &Monster) -> Result<String> {
     let display = m.display();
     let name = assets.script_text(&display.name)?;
     let kind = m.info.monster_type;
     if is_boss(kind) {
-        return Ok(assets.strings.getStr(873)?.replacen("%s", &name, 1));
+        return boss_name(assets, &name);
     }
     let Some(element) = display.element else {
         return Ok(name);

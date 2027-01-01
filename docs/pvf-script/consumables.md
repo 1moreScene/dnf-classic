@@ -51,14 +51,14 @@
 
 ## 账号点券和限时权益
 
-[账号类逐编号清单](items/account-consumables.tsv)按本机参考服的 TryGetCeraVoucherAmount 和 PremiumRules.Bindings 对照 STK、中文名称与 etc/premiumlist.etc。清单中 8 份购物券已经计入上面的 377 个编号，另有 22 份 [etc] 物品按权益编号和期限编号分别列出。
+[账号类逐编号清单](items/account-consumables.tsv)按本机参考服的 TryGetCeraVoucherAmount 和 PremiumRules.Bindings 对照 STK、中文名称与 etc/premiumlist.etc。清单中 8 份购物券已经计入上面的 377 个编号，另有 23 份 [etc] 物品按权益编号和期限编号分别列出。
 
 账号购物券可从主背包右键或快捷格使用。133、134、135、136 分别为 5000点购物券、10000点购物券、30000点购物券、50000点购物券。190 10月的梦想优惠券、191 11月的梦想优惠券、192 12月梦想优惠券和 740 2000塞拉（Cera）优惠券各增加 2000 点。本机参考服 InventoryHandlers.cs:14～42 只认可这八个编号，优先使用 `[int data]` 首项 100～1000000000，当前八份脚本均没有写该项。
 
 - InventoryHandlers.cs:744～804、884～910、1214～1218 支持命令 32 和 47。项目城镇沿用 32 的首堆查找，成功的效果字节为 255，增量和附加值为零。普通地下城沿用 47 的实际槽、库存校验、加载与存活检查。城镇频道亦接受参考服的 47 格式。城镇购物券的命令选择依据参考服，尚未在原客户端实测该入口。
 - CharacterStore.Trade.cs:526～538 按当前角色和账号共同校验归属，余额最多 2000000000。扣除一件和更新账号余额在同一事务，失败时两者都不提交。先发库存通知 14，再发 53 子类 1 和四字节总额。430611..430666 的[商城余额](cash-shop.md)读取与背包显示共用。点券只在使用者账号入账，其他角色下次登录读取该余额，同伴 18h 不具备发放能力。
 
-参考服 CreaturePremiumAndMiscRules.cs 的 ResolvePremiumPurchase 分别读取有效天数、权益编号。已接入[三种契约和对应礼包](contracts.md)，共 21 个契约编号。137、193 和含 193 的背包礼包 760 仍需拍卖行支持。
+参考服 CreaturePremiumAndMiscRules.cs 的 ResolvePremiumPurchase 分别读取有效天数、权益编号。已接入[三种契约和对应礼包](contracts.md)，共 21 个契约编号。另有[拍卖行优惠券](../resources/auction-server.md) 137、193，礼包 760、7523、7528 按抽中数量续期账号权益 29。
 
 | 编号 | 权益 | 效果和参考位置 |
 | --- | --- | --- |
@@ -107,4 +107,4 @@ python -m unittest test_consumable_recovery test_cera_voucher -v
 python -m unittest test_active_status_party.ActiveStatusParty.test_weapon_circle test_active_status_party.ActiveStatusParty.test_ice_circle test_active_status_party.ActiveStatusParty.test_party_stats -v
 ```
 
-Python 以独立 PVF 词法清单对比 Rust 完整开放集合，用原程序指令验证百分比取整。临时频道和 SQLite 测试拒绝路径、同组冷却及尾件删除，离屏输入验证城镇、快捷键、右键与声音。角色测试逐件核对 118 个脚本编号，另核对 6 个派生恢复品和 6 个特殊状态解除药剂、附带异常的概率边界、分段恢复、取整和远端回放。购物券覆盖八种面额映射、缺失余额时的回滚、余额上限、同账号换角和副本校验。资源测试按来源复核两个包并解码全部 26 帧。药水的组队验证使用两个独立客户端进程和本机回环连接，未做跨设备测试。
+Python 以独立 PVF 词法清单对比 Rust 完整开放集合，用原程序指令验证百分比取整。临时频道和独立 MySQL 测试库验证拒绝路径、同组冷却及尾件删除，离屏输入验证城镇、快捷键、右键与声音。角色测试逐件核对 118 个脚本编号，另核对 6 个派生恢复品和 6 个特殊状态解除药剂、附带异常的概率边界、分段恢复、取整和远端回放。购物券覆盖八种面额映射、缺失余额时的回滚、余额上限、同账号换角和副本校验。资源测试按来源复核两个包并解码全部 26 帧。药水的组队验证使用两个独立客户端进程和本机回环连接，未做跨设备测试。

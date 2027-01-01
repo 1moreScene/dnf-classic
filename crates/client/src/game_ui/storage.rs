@@ -1,7 +1,7 @@
 //! CNRDStorageWindow 个人金库。物品由会话列表持有，窗口仅保存滚动位置。
 use crate::global::window::{IsPopupWindowOpened, OpenPopupWindow, SetEnableControl};
 use super::{
-    GameUi, IRDWindow, WindowKind, item_info::ItemAddress, item_inventory::item_icon, window,
+    GameUi, IRDWindow, WindowKind, guild_storage::Contents, item_info::ItemAddress, item_inventory::item_icon, window,
 };
 use crate::{assets::Assets, font::Font, layout, scene::Scene};
 use anyhow::{Context, Result};
@@ -43,7 +43,13 @@ impl GameUi {
         if self.storage_open() {
             return Ok(());
         }
+        self.open_storage_contents(Contents::Personal, rows)
+    }
+
+    /// 两种仓库共用窗口和物品栏。公会快照不会写入个人金库的空间 2。
+    pub(super) fn open_storage_contents(&mut self, contents: Contents, rows: i32) -> Result<()> {
         self.close_npc()?;
+        self.inventory.storage_contents = contents;
         self.inventory.storage_scroll = 0;
         self.inventory.storage_action = None;
         if self.manager.find(WindowKind::Resident(0)).is_none() {
@@ -58,6 +64,7 @@ impl GameUi {
     pub(crate) fn close_storage(&mut self) -> Result<()> {
         if let Some(handle) = self.manager.find(WindowKind::Popup(24)) {
             self.inventory.storage_action = None;
+            self.inventory.storage_contents = Contents::Personal;
             self.cancel_stack_number();
             self.manager.close(handle)?;
             if let Some(bag) = self.manager.find(self.inventory_kind()) {
@@ -72,7 +79,7 @@ impl GameUi {
     pub(crate) fn storage_sound(&self, scene: &mut Scene, before: bool) {
         let open = self.storage_open();
         if open != before {
-            let diamond = self.data.inventory.cargo_capacity == Some(120);
+            let diamond = !self.guild_storage_open() && self.data.inventory.cargo_capacity == Some(120);
             scene.audio.play(match (open, diamond) {
                 (true, false) => "SAFE_OPEN",
                 (false, false) => "SAFE_CLOSE",
@@ -90,15 +97,24 @@ impl GameUi {
         font: &mut Font,
         window: &IRDWindow,
     ) -> Result<()> {
-        let capacity = self
-            .data
-            .inventory
-            .cargo_capacity
+        let shared = match self.inventory.storage_contents {
+            Contents::Personal => None,
+            _ => Some(self.data.guild_storage.as_ref().context("missing guild storage")?),
+        };
+        let capacity = shared.map(|s| s.capacity).or(self.data.inventory.cargo_capacity)
             .context("missing storage capacity")?;
-        let (tier, rows) = dimensions(capacity);
+        let (tier, rows) = if shared.is_some() {
+            (0, self.inventory.storage_contents.rows(capacity))
+        } else {
+            dimensions(capacity)
+        };
         let [x, y] = window.position;
         let focused = self.manager.focused(window.handle);
-        let title = name(assets, tier)?.to_owned();
+        let title = match self.inventory.storage_contents {
+            Contents::Personal => name(assets, tier)?,
+            Contents::Guild => assets.strings.getStr(21590)?,
+            Contents::Log => assets.strings.getStr(21599)?,
+        }.to_owned();
         let decoration = match tier {
             0 | 1 => 0,
             2 | 3 => 1,
@@ -119,14 +135,14 @@ impl GameUi {
             focused,
             Some(("interface/newwindowui/storagewindowtitle.img", decoration)),
         )?;
+        if self.inventory.storage_contents == Contents::Log {
+            self.guild_storage_log(scene, assets, font, [x, y])?;
+            return frame.finish(scene, window.handle.generation, focused);
+        }
         let max = usize::from(capacity.div_ceil(8).saturating_sub(8));
         let start = self.inventory.storage_scroll.min(max);
         let dx = if max == 0 { 6 } else { 2 };
-        let bag = self
-            .data
-            .inventory
-            .spaces
-            .get(&2)
+        let bag = shared.map(|s| &s.items).or_else(|| self.data.inventory.spaces.get(&2))
             .context("missing storage list")?;
         for n in 0..i32::from(capacity.min(64)) {
             let slot = (start * 8 + n as usize) as u16;
@@ -159,6 +175,10 @@ impl GameUi {
                 max.try_into()?,
                 start,
             )?;
+        }
+        if let Some(snapshot) = shared {
+            self.guild_storage_footer(scene, assets, font, [x, y], snapshot)?;
+            return frame.finish(scene, window.handle.generation, focused);
         }
         let footer = y + 18 + 30 * i32::from(capacity.min(64).div_ceil(8));
         let image = "interface/newwindowui/storagewindow.img";
@@ -222,7 +242,7 @@ impl GameUi {
             [x + 171, footer + 29],
             90,
         )?;
-        SetEnableControl(scene, upgrade, !(tier == 7))?;
+        SetEnableControl(scene, upgrade, inventory::cash_shop::cargo_offer(Some(capacity)).is_some())?;
         let bottom = y + rows * 13 - 23;
         layout::numbered_button(
             scene,

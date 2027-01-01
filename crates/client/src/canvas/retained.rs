@@ -156,14 +156,8 @@ impl Operation {
                         (bottom - top).max(0) as i32,
                     ];
                 }
-                let (sin, cos) = (-f64::from(style.rotation)).sin_cos();
-                let [sx, sy] = style.scale.map(f64::from);
-                let corners = style.local_corners(sprite, *offset).map(|(x, y)| {
-                    (
-                        f64::from(position[0]) + x * sx * cos - y * sy * sin,
-                        f64::from(position[1]) + x * sx * sin + y * sy * cos,
-                    )
-                });
+                let local = style.local_corners(sprite, *offset);
+                let corners = style.project_corners(local, *position, style.rotation_basis());
                 let margin = f64::from(*outline);
                 let left = (corners
                     .iter()
@@ -617,8 +611,9 @@ impl Frame {
                 let a = sample((tile * TILE) as i32);
                 let b = sample(((tile + 1) * TILE).min(self.screen[axis + 2] as usize) as i32 - 1);
                 [
-                    a.min(b).clamp(0., size) as usize,
-                    (a.max(b) + 1.).clamp(0., size) as usize,
+                    // 限制的是整个取样邻域。分块边缘可从中心所在纹素的两侧各读一格。
+                    (a.min(b) - 1.).clamp(0., size) as usize,
+                    (a.max(b) + 2.).clamp(0., size) as usize,
                 ]
             };
             for x in cols.clone() {
@@ -694,7 +689,9 @@ impl Frame {
                 style.effect = 0;
                 style.effect_rgb = None;
             }
-            if (style.flip != 0 && (style.rotation != 0. || !matches!(style.flip, 1..=3)))
+            // HitRaster 的批量缓存只实现 ANI 局部轴缩放，屏幕轴缩放由 draw_sprite 直接取样。
+            if style.screen_scale
+                || (style.flip != 0 && (style.rotation != 0. || !matches!(style.flip, 1..=3)))
                 || style.alpha_ref != 0
                 || !matches!(style.effect, 0 | 2)
                 || style.effect_rgb.is_some()

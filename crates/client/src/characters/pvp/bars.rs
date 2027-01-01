@@ -56,7 +56,7 @@ impl DungeonScene {
         now: u64,
     ) -> Result<i32> {
         let room = self.pvp_room().context("missing PVP battle roster")?;
-        if matches!(room.state.mode, 1 | 2) {
+        if room.practice() || matches!(room.state.mode, 1 | 2) {
             return self.draw_tournament_bars(scene, assets, font, local, characters, record, now);
         }
         let [right_edge, extra_height] = self.draw_classic_bars(scene, assets, font, local, characters, record)?;
@@ -162,7 +162,7 @@ impl DungeonScene {
                     [x + 1, y + 1],
                 )?;
             }
-            bar.face(scene, assets, who, true)?;
+            bar.face(scene, assets, who, s.actor, true)?;
             if observer && focus == Some(s.actor) {
                 layout::additive_image(
                     scene,

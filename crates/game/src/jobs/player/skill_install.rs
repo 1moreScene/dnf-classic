@@ -2,6 +2,38 @@
 use super::*;
 
 impl PlayerCharacter {
+    /// 495D44…495D92 逐个登记入场角色。场景 3 保留普通技能段，562690 和 44ABC0 读取同一行。
+    pub fn install_dungeon_revision(
+        &mut self, table: &dnf_pvf::town::dungeon::RevisionTable,
+    ) -> Result<()> {
+        let rates = std::sync::Arc::new(dnf_pvf::parameter::PvpEqualization::for_revision(table)?);
+        let level = i32::from(self.runtime.level);
+        let row = rates.row(level);
+        self.runtime.attributes.register_dungeon_revision(row)?;
+        self.runtime.regeneration_scene.hp_scale = f64::from(row[2]);
+        // 587E7E、587EA7 只取主人第 2 列，未叠加战场的从属倍率。
+        self.objects.owner_hp_scaling = Some((row[2], 1.));
+        for skill in self.runtime.skills.skills.values_mut() {
+            skill.register_pvp(level, &rates);
+        }
+        self.skill_table = Some(rates);
+        self.on_attributes_changed(true, false)?;
+        if !self.runtime.hp.dead {
+            self.apply_stamina(false, true)?;
+        }
+        Ok(())
+    }
+
+    /// 4DF540 在成长时重登，装备和完整属性更新需从新的紧凑记录重算。
+    pub fn apply_dungeon_revision(
+        &self, attributes: &mut crate::character::attributes::CharacterAttributes,
+    ) -> Result<()> {
+        if let Some(table) = self.skill_table.as_ref().filter(|t| t.dungeon_revision) {
+            attributes.register_dungeon_revision(table.row(i32::from(attributes.level)))?;
+        }
+        Ok(())
+    }
+
     /// 装载 CHR 和职业技能表时已确定角色职业。穿戴、AIC 和换场景不得改用另一职业的技能列。
     pub(super) fn skill_job(&self) -> Result<i32> {
         let id = self.profession.native_code();
@@ -23,13 +55,44 @@ impl PlayerCharacter {
         self.install_scene_skills(archive, 4, Some(table), equipment)
     }
 
+    /// B29886 先绑定本档天平，再通过公共装配流程重读模式 6 的 [warroom] 技能段。
+    pub fn install_war_room_skills(
+        &mut self,
+        archive: &Archive,
+        level: &dnf_pvf::town::dungeon::WarRoomLevel,
+        equipment: &[crate::character::character_entry::SkillLevelAdjustment],
+    ) -> Result<()> {
+        let table = std::sync::Arc::new(dnf_pvf::parameter::PvpEqualization::for_war_room(archive, level)?);
+        self.install_scene_skills(archive, 6, Some(&table), equipment)?;
+        self.objects.owner_hp_scaling = Some((table.row(self.runtime.level.into())[2], level.slave_hp_equalization));
+        Ok(())
+    }
+
+    /// B29058、B291A6 登记实际等级。重穿装备、升级和首次装载都由同一原始成长记录重算。
+    pub fn war_room_attributes(
+        &self,
+        doc: &dnf_pvf::character::Document,
+        level: i8,
+        growth: u8,
+        raw: Option<&[u8]>,
+    ) -> Result<crate::character::attributes::CharacterAttributes> {
+        ensure!(self.skill_environment.modifier.mode == 6, "not in a war room");
+        let table = self.skill_table.as_deref().context("missing war room table")?;
+        crate::character::attributes::CharacterAttributes::from_war_room(doc, level, growth, raw, table)
+    }
+
     /// 场景 10 在入塔时换表，过层保留技能实例、冷却与临时等级。
     pub fn install_tower_skills(
         &mut self, archive: &Archive, table: &dnf_pvf::parameter::TowerEqualization,
         equipment: &[crate::character::character_entry::SkillLevelAdjustment],
     ) -> Result<()> {
         self.install_scene_skills(archive, 10, None, equipment)?;
-        self.register_tower(table, 0)
+        self.register_tower(table, 0)?;
+        // 550778 首层将血蓝补到登记后的上限。HP 已由 register_tower_level 初始化。
+        if !self.runtime.hp.dead {
+            self.usage.mp.assign(self.skill_environment.maximum_mp, true, &mut self.skill_environment);
+        }
+        Ok(())
     }
 
     /// 4952D7、B09150 在装配后登记。塔中技能按无对象的等级列计算，生命上限另按角色队伍取列。
@@ -74,12 +137,14 @@ impl PlayerCharacter {
             loaded.push((index, SkillDataTables::from_document(&doc, job, mode.try_into()?)?));
         }
         self.skill_environment.modifier.mode = mode;
+        self.objects.owner_hp_scaling = None;
         // 首个动作更新前也可能收到 13 或 2D，先安装 441A70 的同一模式。
         self.runtime.resources.statuses.mode = mode;
         // 78EA2A、79F568、79F5BF 的技能生命消耗和恢复上限取基准行，4BCAEE 在场景 4 跳过自然恢复倍率。
         if let Some(table) = table {
             let level = table.reference_level;
-            self.runtime.regeneration_scene.hp_scale = f64::from(table.row(level)[2]);
+            // 44AB70 的固定生命增量只在模式 4 按基准行放大。
+            self.runtime.regeneration_scene.hp_scale = if mode == 4 { f64::from(table.row(level)[2]) } else { 1. };
             self.skill_table = Some(table.clone());
         }
         for (index, data) in loaded {

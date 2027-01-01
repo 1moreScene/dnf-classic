@@ -34,7 +34,7 @@
 | `[size]` | 宽、高，见 `0x8ABF3D` |
 | `[greed]` | 一个字符串，按行排列，忽略空格、回车、换行，见 `0x8ABF85` |
 | `[map specification]`、`[boss map specification]` | 每段先读 X、Y，再读地图编号列表。两类分别保存，同类同坐标以后一次声明为准，见 `0x8AC0C1`、`0x8AC149` |
-| `[start map]`、`[boss map]` | 起始房间与首领房间的坐标对列表，见 `0x8AC1CE`、`0x8AC245` |
+| `[start map]`、`[boss map]` | 起始房间与首领房间的坐标对列表，见 `0x8AC1CE`、`0x8AC245`。有 `[dummy appear count]` 时，频道从同一组首领候选中逐次抽取下一格，见[迷乱之村](hameln.md) |
 | `[quest connection]` | 状态 `-1/0/1`、任务编号，仅状态 0 追加难度，见 `0x8ABD25` |
 | `[clear condition]` | 子标签 `[destroy object]`、`[clear map]`、`[hunt monster]`、`[hunt apc]`、`[hunt boss]` 各跟两个整数，直到 `[/clear condition]`。物件的模板号与剩余数量见[堕落之殿](gbl.md) |
 | `[escape hell]` | 一个整数 |
@@ -45,6 +45,8 @@
 按 `y × width + x` 查询格子。脚本不允许坐标越界，保留 `Tutorial.dgn` 中 `3 × 2` 只声明 A 和首领 `(-1,-1)` 的情况。请求未声明的格子会报错，不补全空格。洛兰的字形为 `JE / LM / DG`。两种指定表按本次首领坐标分别读取，[普通地下城](../resources/dungeon-maps.md)记录了有歧义的声明和本项目候选规则。
 
 ## 特殊地下城参数
+
+`[powerwar dungeon]`、`[dungeon type]`、`[revision table]`、`[gold card use]` 的入场条件、等级倍率和翻牌见[南部溪谷](power-dungeon.md)。
 
 `[necessary party]` 和 `[dimension dungeon]` 的逐席检查、每日入场次数、组队事务与拒绝通知见[异界入场](../resources/dimension-dungeon.md)。
 

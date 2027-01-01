@@ -104,27 +104,52 @@ pub fn steal_offered(pvf: &Archive, job: u8, id: u8) -> Result<bool> {
         .any(|(tag, ids)| tag.eq_ignore_ascii_case(job) && ids.contains(&i32::from(id))))
 }
 
-/// PrepareGuildSkill 用公会等级和公会点数，转职与觉醒上限仍取角色自己的 SKL。
+/// 技能学习窗口只显示可继续学习的公会技能价格。
 pub fn guild_price(data: &SkillDataTables, actor: &Character, old: u8) -> Option<(i64, u16, u32)> {
-    if data.skill_class != Some(4) {
-        return None;
-    }
+    let purchase = prepare_guild_skill(data, actor, old).ok()?;
+    Some((i64::from(purchase.required_level), purchase.points, purchase.gold))
+}
+
+/// SocialAndGuildRules.PrepareGuildSkill 生成本次扣费记录，个人 SP 不参与。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GuildSkillPurchase {
+    pub required_level: u16,
+    pub points: u16,
+    pub gold: u32,
+}
+
+/// 565DB0 以 [required level] 和 [required level range] 推导下一级条件。
+/// 上限由转职与觉醒决定，已到上限和无效声明对应不同的 BUY_SKILL 错误。
+pub fn prepare_guild_skill(
+    data: &SkillDataTables,
+    actor: &Character,
+    old: u8,
+) -> Result<GuildSkillPurchase, u8> {
+    const INVALID: u8 = 0x15;
     let l = &data.learning;
     let grow = usize::from(actor.grow_type());
-    let mut max = *l.growtype_maximum_level.as_ref()?.get(grow)?;
-    if let Some(i) = actor.awakening_type().checked_sub(1)
-        && let Some(rows) = l.second_growtype_maximum_level.as_ref()
+    let awakening = usize::from(actor.awakening_type());
+    if data.skill_class != Some(4) || grow >= 5 || awakening > 2
+        || l.required_level.is_none_or(|n| n < 1)
+        || l.required_level_range.is_none_or(|n| n < 0)
+        || l.purchase_gsp.is_empty() || l.purchase_gold.is_empty()
     {
-        max = max.max(*rows.get(grow)?.get(usize::from(i))?);
+        return Err(INVALID);
     }
-    if max > 255 || max <= i32::from(old) {
-        return None;
+    let mut maximum = u8::try_from(l.growtype_maximum_level.ok_or(INVALID)?[grow])
+        .map_err(|_| INVALID)?;
+    if awakening != 0 && let Some(rows) = &l.second_growtype_maximum_level {
+        maximum = maximum.max(u8::try_from(rows[grow][awakening - 1]).map_err(|_| INVALID)?);
     }
-    Some((
-        required_level(data, old)?,
-        (*l.purchase_gsp.get(usize::from(old))?).try_into().ok()?,
-        (*l.purchase_gold.get(usize::from(old))?).try_into().ok()?,
-    ))
+    if old >= maximum {
+        return Err(0x12);
+    }
+    let cost = |v: &[i32]| v[usize::from(old).min(v.len() - 1)];
+    Ok(GuildSkillPurchase {
+        required_level: required_level(data, old).ok_or(INVALID)?.try_into().map_err(|_| INVALID)?,
+        points: cost(&l.purchase_gsp).try_into().map_err(|_| INVALID)?,
+        gold: cost(&l.purchase_gold).try_into().map_err(|_| INVALID)?,
+    })
 }
 
 /// 学习和 GM 设级均按当前转职与觉醒阶段读取 SKL 上限。

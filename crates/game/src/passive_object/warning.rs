@@ -469,6 +469,9 @@ impl ObjectWorld {
                 || c.direction.is_none_or(|d| d as u8 != data.direction)
                 || (c.index != u32::from(data.index) && !c.choices.contains(&u32::from(data.index)))
                 || c.particle.is_empty() != (N == 24)
+                // AEB9B3 无 PTL 且未指定 USE OBJECT ZPOS 时，Z 不随目标位移。
+                || (c.particle.is_empty() && !c.object_z && c.coordinates.as_ref()
+                    .is_some_and(|pos| !pos[2].contains(i32::from(data.position[2]))))
                 || c.creator_right != p.direction.initial_right()
             {
                 continue;
@@ -655,8 +658,8 @@ impl ObjectWorld {
                 p.motion.right,
             ),
         };
-        if owner.is_none()
-            || Some(identity) == owner
+        let Some(owner) = owner else { return Ok(false) };
+        if identity == owner
             || self.instances.iter().any(|o| o.peer_id == Some(identity))
         {
             return Ok(false);
@@ -669,7 +672,7 @@ impl ObjectWorld {
             if o.dead
                 || !(self.remote || o.remote)
                 || o.peer_id.is_none_or(|id| id[0] != identity[0])
-                || w.network.map(|pair| pair.0) != owner
+                || w.network.map(|pair| pair.0) != Some(owner)
                 || w.definition.index != u32::from(index)
                 || w.level != level
                 || w.position != position
@@ -763,6 +766,8 @@ impl ObjectWorld {
                 }
                 _ => continue,
             }
+            // 6CBDC5 仍取原创建者。先校验预警与实际子包，再按普通 15h 登记地图来源。
+            self.bind_child_source(owner);
             // 预警和子物件由同一席位控制。所属怪物可能已经换主，不能继承 World 本帧的本地标志。
             let separate = self.instances[i].separate_control;
             let equipment_source = self.instances[i].equipment_source;
@@ -882,6 +887,8 @@ impl ObjectWorld {
                     }
                 }
             };
+            // 6CBE6D、6CBEB9 均沿用预警的父身份。房主席位只提供编号，判交仍归受击端。
+            self.bind_child_source(owner);
             self.messages.push(packet.message()?);
             return Ok(());
         }

@@ -96,7 +96,7 @@ impl crate::Client {
                     if frame.opcode == PREMIUM && frame.body.starts_with(&[2, 0]) {
                         return Ok(true);
                     }
-                    if frame.opcode != UPDATE_ITEM_LIST || !matches!(frame.body.first(), Some(0 | 1)) {
+                    if frame.opcode != UPDATE_ITEM_LIST || !matches!(frame.body.first(), Some(0 | 1 | 7)) {
                         return Ok(false);
                     }
                     Ok(ItemList::parse(&frame.body, false)?
@@ -138,6 +138,10 @@ pub fn cooltime_item_info(body: &[u8]) -> Result<Vec<(u32, i32)>> {
 /// A51065、4D121C 将六个按键映射到主背包的实体格，前三格保留给货币。
 pub const QUICK_ITEM_SLOTS: std::ops::Range<u16> = 3..9;
 pub const EQUIPMENT_SLOTS: std::ops::Range<u16> = 9..41;
+/// 97276F 读取 EAE860 的三段容量，空间 7 内的槽号连续。
+pub const CREATURE_SLOTS: std::ops::Range<u16> = 0..140;
+pub const ARTIFACT_SLOTS: std::ops::Range<u16> = 140..189;
+pub const CREATURE_CONSUMABLE_SLOTS: std::ops::Range<u16> = 189..238;
 
 /// 488A20 的普通装备穿脱允许从装备页或快捷物品格发起，实际类型另查物品实例。
 pub fn equipment_bag_slot(slot: u16) -> bool {
@@ -184,7 +188,7 @@ impl Item {
         Ok(item)
     }
     /// 写入同一原生布局；调用方须明确空间，不能把装扮正文静默丢弃。
-    fn write(&self, avatar: bool, output: &mut Vec<u8>) -> Result<()> {
+    pub(crate) fn write(&self, avatar: bool, output: &mut Vec<u8>) -> Result<()> {
         ensure!(
             avatar || self.avatar_sockets.is_empty(),
             "sockets outside avatar inventory"

@@ -104,26 +104,6 @@ impl Store {
     }
 }
 
-/// 已接任务另表存放，避免未交付的进度误入已完成位图。
-pub(super) fn schema(db: &Connection) -> Result<()> {
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS character_quests(
-    character_id INTEGER NOT NULL REFERENCES characters ON DELETE CASCADE,
-    quest_id INTEGER NOT NULL,progress INTEGER NOT NULL,PRIMARY KEY(character_id,quest_id));
-    CREATE TABLE IF NOT EXISTS quest_letters(
-    mail_id INTEGER PRIMARY KEY REFERENCES character_mail(id) ON DELETE CASCADE,
-    quest_id INTEGER NOT NULL,title TEXT NOT NULL,attachment INTEGER NOT NULL,amount INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS character_daily_refresh(
-    character_id INTEGER PRIMARY KEY REFERENCES characters ON DELETE CASCADE,quest_day INTEGER NOT NULL);",
-    )?;
-    // 重复任务不写选角完成位，仅为本机批量命令保留一次发奖记录。
-    #[cfg(all(debug_assertions, not(feature = "packaged")))]
-    db.execute_batch("CREATE TABLE IF NOT EXISTS gm_repeat_rewards(
-        character_id INTEGER NOT NULL REFERENCES characters ON DELETE CASCADE,
-        quest_id INTEGER NOT NULL,PRIMARY KEY(character_id,quest_id));")?;
-    Ok(())
-}
-
 /// CharacterStore.RefreshDailyQuests 首次只登记日期。跨日清理日常完成位，保留进行中任务。
 pub(super) fn refresh_daily(store: &Store, db: &Connection, id: i64) -> Result<()> {
     let day = crate::stamina::day(crate::avatar::now()?);
@@ -146,7 +126,7 @@ pub(super) fn refresh_daily(store: &Store, db: &Connection, id: i64) -> Result<(
             remove.execute(params![id, q.id])?;
         }
     }
-    db.execute("INSERT INTO character_daily_refresh VALUES(?1,?2) ON CONFLICT(character_id) DO UPDATE SET quest_day=excluded.quest_day",params![id,day])?;
+    db.execute("INSERT INTO character_daily_refresh VALUES(?1,?2) ON DUPLICATE KEY UPDATE quest_day=VALUES(quest_day)",params![id,day])?;
     Ok(())
 }
 
@@ -705,7 +685,7 @@ impl Session {
                 costs.extend(currency_costs);
             }
             let (award, mut progress_frames) =
-                store.stage_experience(tx, row, self.actor_id, experience, 0, None)?;
+                store.stage_experience(tx, row, self.actor_id, experience, [0; 2], None)?;
             let seeking = matches!(q.objective, Objective::Seeking(_));
             body.push(q.definition.kind.context("missing quest type")? as u8);
             // 416EDA、A222D3 和 QuestRules.BuildItemQuestReward，地狱挑战横幅占用经验行。

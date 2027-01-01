@@ -1,27 +1,38 @@
 //! 9059E6、5130CB 和 5041D0。模板持有原词条，实例只保存本帧的发言请求。
 use super::*;
+
+mod native;
+#[cfg(test)]
+mod native_test;
 use dnf_pvf::{character::TextValue, monster::additional::Field};
 
 #[derive(Default)]
-pub(super) struct Lines(BTreeMap<i32, Vec<TextValue>>);
+pub(super) struct Lines {
+    groups: BTreeMap<i32, Vec<TextValue>>,
+    hit_chance: Option<u32>,
+}
 
 impl Lines {
     /// 没有出现与消失台词的模板无需另行扫描角色。
     pub(super) fn tracks_visibility(&self) -> bool {
-        self.0.contains_key(&25) || self.0.contains_key(&26)
+        self.groups.contains_key(&25) || self.groups.contains_key(&26)
     }
 
     /// 905A4A 至 905B39 只有攻击场合用第三列选择组，同一组中的台词按声明次序追加。
-    pub(super) fn load(mob: &Doc) -> Result<Self> {
+    pub(super) fn load(id: u16, mob: &Doc) -> Result<Self> {
         let mut lines = Self::default();
         if mob.get("[speech on situation]").is_none() {
             return Ok(lines);
+        }
+        // 824629 在命中入口读吞灵者 D1，概率与组 24 词条的第三列无关。
+        if native_rtti::soul_eter(id) {
+            lines.hit_chance = Some(mob.field("[int data]")?.integer(1)?.max(0) as u32);
         }
         for row in mob.additional() {
             let (_, Field::Speech(entries)) = row? else {
                 continue;
             };
-            lines.0.clear();
+            lines.groups.clear();
             for (situation, text, value) in entries {
                 let group = match situation {
                     "[on attack]" => value,
@@ -40,7 +51,7 @@ impl Lines {
                 } else {
                     TextValue::Literal { text: text.into() }
                 };
-                lines.0.entry(group).or_default().push(line);
+                lines.groups.entry(group).or_default().push(line);
             }
         }
         Ok(lines)
@@ -53,6 +64,14 @@ pub(super) enum Request {
         index: usize,
         chance: Option<u32>,
     },
+    /// 手动随机选句与 501530 的 15% 是两次独立抽取，顺序见 7DC4B4、7E2851。
+    Choice {
+        first: usize,
+        count: usize,
+        gate: Option<u32>,
+        reverse: bool,
+        random_gate: bool,
+    },
     Frame(Arc<crate::action::FrameWeights>, usize),
     Action(String),
     Restart,
@@ -64,6 +83,8 @@ pub(super) struct Queue {
     pending: Vec<Request>,
     played: Vec<usize>,
     last: Option<TextValue>,
+    /// 派生类每个实例独立保存首次命令、出现和帧消费标记。ACT 重启不会清除。
+    native: native::Instance,
 }
 
 impl Queue {
@@ -94,15 +115,20 @@ fn action_text(text: &str) -> Option<TextValue> {
 impl Monster {
     /// 5041D0 固定下标越界时不发言，-1 用 X、Y 和对象号的和构造局部种子。
     pub(super) fn request_speech(&mut self, group: i32, index: Option<usize>, random_gate: bool) {
-        self.request_speech_with_chance(group,index,random_gate.then_some(15));
+        self.request_speech_with_chance(group, index, random_gate.then_some(15));
     }
 
     /// 862B63 与 864EB3 在请求固定台词前各有独立概率，不能再叠加 15%。
-    pub(super) fn request_speech_with_chance(&mut self, group:i32,index:Option<usize>,chance:Option<u32>) {
+    pub(super) fn request_speech_with_chance(
+        &mut self,
+        group: i32,
+        index: Option<usize>,
+        chance: Option<u32>,
+    ) {
         if self.hp <= 0 && group != 22 {
             return;
         }
-        let Some(lines) = self.data.speech.0.get(&group) else {
+        let Some(lines) = self.data.speech.groups.get(&group) else {
             return;
         };
         let index = index.unwrap_or_else(|| {
@@ -117,6 +143,50 @@ impl Monster {
                 group,
                 index,
                 chance,
+            });
+        }
+    }
+
+    /// 先做派生回调的概率检查，再在原下标范围内选择，最后单独执行可选的 501530。
+    pub(super) fn request_etc_choice(
+        &mut self,
+        first: usize,
+        count: usize,
+        gate: Option<u32>,
+        random_gate: bool,
+    ) {
+        self.queue_etc_choice(first, count, gate, false, random_gate);
+    }
+
+    /// 7E2880、7E2962 和 7DC4C8 的二选一在奇数时取第一句，与数组正向索引次序相反。
+    pub(super) fn request_etc_pair(&mut self, first: usize, gate: Option<u32>, random_gate: bool) {
+        self.queue_etc_choice(first, 2, gate, true, random_gate);
+    }
+
+    /// 与固定下标同用本帧请求队列，避免台词随机数侵入战斗和 AI 的抽取。
+    fn queue_etc_choice(
+        &mut self,
+        first: usize,
+        count: usize,
+        gate: Option<u32>,
+        reverse: bool,
+        random_gate: bool,
+    ) {
+        if self.hp > 0
+            && count != 0
+            && self
+                .data
+                .speech
+                .groups
+                .get(&24)
+                .is_some_and(|v| first < v.len())
+        {
+            self.speech.push(Request::Choice {
+                first,
+                count,
+                gate,
+                reverse,
+                random_gate,
             });
         }
     }
@@ -145,9 +215,37 @@ impl Monster {
 
     /// 50F375、50F3A3、50F587 仅对受击、攻击和死亡抽取 15%，派生类的直接请求另行提交。
     pub(super) fn state_speech(&mut self, previous: State) {
-        if self.data.speech.0.is_empty() {
+        // 42001、43002 没有台词，仍保留 84C5E3 的同伴通知。
+        let dying = self.state == State::Down && self.death.is_some();
+        if !dying && self.data.speech.groups.is_empty() {
             return;
         }
+        if dying {
+            match self.info.monster_index {
+                50034 => self.request_speech(24, Some(1), true), // 7E766C
+                id if native_rtti::zombie(id) => self.request_speech(24, Some(2), true), // 839607
+                _ => {}
+            }
+        }
+        // 7E5F7F 和 83A589 等先发言再进 50EF20，其余绝大多数派生回调随后提交。
+        if matches!(self.info.monster_index, 407 | 408)
+            && !(matches!(previous, State::Moving | State::Waiting)
+                && matches!(self.state, State::Moving | State::Waiting))
+        {
+            self.request_etc_pair(0, None, true);
+        }
+        if self.sorceress.is_some() && previous == State::Custom(0) {
+            self.leave_sorceress_speech();
+        }
+        self.common_state_speech(previous);
+        self.derived_state_speech(previous);
+        if dying {
+            self.kinol_death_alert();
+        }
+    }
+
+    /// 50EF20 公共入口不覆盖同次派生发言的触发条件。
+    fn common_state_speech(&mut self, previous: State) {
         let group = match self.state {
             State::Attack(i) if !self.burrowing() => self.data.skills[i].index as i32,
             State::Sitting if previous == State::Damage => 28,
@@ -172,10 +270,38 @@ impl Monster {
                     index,
                     chance,
                 } => {
-                    if chance.is_some_and(|limit|roll()%100>=limit) {
+                    if chance.is_some_and(|limit| roll() % 100 >= limit) {
                         continue;
                     }
-                    self.data.speech.0[&group].get(index).cloned()
+                    self.data.speech.groups[&group].get(index).cloned()
+                }
+                Request::Choice {
+                    first,
+                    count,
+                    gate,
+                    reverse,
+                    random_gate,
+                } => {
+                    if gate.is_some_and(|limit| roll() % 100 >= limit) {
+                        continue;
+                    }
+                    let mut offset = if count == 1 {
+                        0
+                    } else {
+                        roll() as usize % count
+                    };
+                    if reverse {
+                        offset = count - 1 - offset;
+                    }
+                    if random_gate && roll() % 100 >= 15 {
+                        continue;
+                    }
+                    self.data
+                        .speech
+                        .groups
+                        .get(&24)?
+                        .get(first + offset)
+                        .cloned()
                 }
                 // AE4CEF 和 AF0D7C 都直接调用 +568，不再叠加 MOB 的 15%。
                 Request::Frame(lines, frame) => {

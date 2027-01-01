@@ -162,36 +162,48 @@ impl Monster {
             .chain(self.zealot_layers())
     }
 
-    /// AF1195 单人取实际席位，多人先用指定席；空席才允许从当前目标的下一席环绕。
+    /// AF1246、AF1340、AF13B0、AF1451 共用 544CE0。锁定检查针对旧的有效目标，ME 可指向来源自身。
+    pub(super) fn set_act_target(&mut self, target: Key, scene: &[Candidate]) {
+        let previous_alive = match self.action_target() {
+            Some(Key::Monster(id)) if id == self.identity() => self.hp > 0 && !self.acknowledged,
+            Some(key) if !matches!(key, Key::Passive(..)) => {
+                scene.iter().any(|c| c.key == key && c.alive)
+            }
+            _ => false,
+        };
+        self.set_script_target(Some(target), previous_alive);
+    }
+
+    /// AF1195 单人取实际席位，多人先用指定席。空席才允许从有效脚本目标的下一席环绕。
     pub(super) fn set_party_target(
         &mut self,
         [seat, fallback]: [i32; 2],
         members: &[Option<u16>],
         scene: &[Candidate],
-        now: i32,
     ) {
         let slots = &members[..4];
         let key = |id| Key::Character([0x111, id]);
-        let available = |i: usize| {
-            slots[i]
-                .map(key)
-                .filter(|k| scene.iter().any(|c| c.key == *k && c.alive))
-        };
+        // AF121E、AF137F 只要求席位对应的角色对象仍在，+400 属于旧目标的锁定检查。
+        let available = |i: usize| slots[i].map(key).filter(|k| scene.iter().any(|c| c.key == *k));
         let selected = if slots.iter().flatten().count() == 1 {
             (0..slots.len()).find_map(available)
         } else if let Some(Some(_)) = slots.get(seat as usize) {
             available(seat as usize)
         } else if fallback == 1 {
-            let first = slots
-                .iter()
-                .position(|s| s.is_some() && s.map(key) == self.control.target)
+            // AF12C2 先取 +308 或 +2D0，AF12D7…AF12E4 仅比较双方的 +44 对象号。
+            let current = match self.action_target() {
+                Some(Key::Character(id) | Key::Monster(id) | Key::Passive(Some(id), _)) => Some(id[1]),
+                _ => None,
+            };
+            let first = (0..slots.len())
+                .find(|&i| slots[i] == current && available(i).is_some())
                 .map_or(0, |i| i + 1);
             (0..slots.len()).find_map(|n| available((first + n) % slots.len()))
         } else {
             None
         };
         if let Some(target) = selected {
-            self.assign_ai_target(Some(target), now, true);
+            self.set_act_target(target, scene);
         }
     }
 }

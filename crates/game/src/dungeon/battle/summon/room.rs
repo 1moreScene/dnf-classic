@@ -15,9 +15,12 @@ impl Battle {
         now: i32,
     ) -> Result<BTreeMap<Identity, (Identity, [i32; 3])>> {
         let mut moved = BTreeMap::new();
+        // 5506A9 → 500EE0。塔中普通 211h 在 550997 选择随行对象前已被摘除。
+        let tower = crate::global::object::IsTowerDungeon(room);
         for mut m in previous.monsters.extract_if(.., |m| {
             m.hp > 0
                 && !m.acknowledged
+                && (!tower || m.boss_falls_on_death())
                 && m.source().is_some_and(|owner| living.contains(&owner))
                 && m.summon.as_ref().is_some_and(|s| {
                     !s.exiting

@@ -1,6 +1,7 @@
 """通过公共 Scene 回放重叠窗口、拖动、失焦、Esc 与关闭后复用，不操作用户桌面。"""
 from pathlib import Path
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -15,7 +16,11 @@ class GameUiWindows(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """构建当前界面回放入口，使用处理后的 Citris 原素材。"""
-        subprocess.run(["cargo", "build", "-q", "-p", "dnf-client", "--example", "game_ui", "--locked", "--target-dir", "target/game-ui"], cwd=ROOT, check=True)
+        if program := os.environ.get("DNF_TEST_GAME_UI"):
+            cls.program = Path(program)
+        else:
+            subprocess.run(["cargo", "build", "-q", "-p", "dnf-client", "--example", "game_ui", "--locked", "--target-dir", "target/game-ui"], cwd=ROOT, check=True)
+            cls.program = ROOT / "target/game-ui/debug/examples" / ("game_ui.exe" if os.name == "nt" else "game_ui")
 
     def replay(self, actions, growth=0):
         """输入角色仅是显式测试数据，不作为运行时初始物品或属性。"""
@@ -24,7 +29,7 @@ class GameUiWindows(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "scene.json"
             path.write_text(json.dumps(case, ensure_ascii=False), encoding="utf-8")
-            result = subprocess.run([str(ROOT / "target/game-ui/debug/examples/game_ui.exe"), str(path)], cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+            result = subprocess.run([str(self.program), str(path)], cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(result.returncode, 0, result.stderr)
             return json.loads(result.stdout)
 

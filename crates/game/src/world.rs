@@ -48,6 +48,9 @@ impl CollisionFootprint {
 /// 名称见原 CNRDMap::getPVPStartPos 日志；坐标及格子读取见 4903C0、4905E0。
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct CNRDMap {
+    /// 宽屏门框与原通行表不一致的格子。只在图外射入的怪物攻击上读取。
+    #[serde(skip)]
+    pub original_gate_cells: std::sync::Arc<std::collections::BTreeMap<[usize; 2], i32>>,
     pub tiles: Vec<Vec<[i32; 14]>>,
     pub extended_tiles: Vec<Vec<[i32; 14]>>,
     pub virtual_movable_area: Vec<[i32; 4]>,
@@ -208,6 +211,7 @@ impl CNRDMap {
                 .collect()
         };
         let map = Self {
+            original_gate_cells: Default::default(),
             tiles: read_tiles(&declaration.tiles)?,
             extended_tiles: read_tiles(&declaration.extended_tiles)?,
             virtual_movable_area: declaration.virtual_movable_area.clone(),
@@ -264,11 +268,11 @@ impl CNRDMap {
     }
     /// 独立图块查询沿用传入的第三分量作为 +214 结果，角色从自身的浮空高度取得该值。
     pub fn can_place(&self, object: &CollisionFootprint) -> bool {
-        self.can_place_on_tiles(object, object.position[2])
+        self.can_place_on_tiles(object, object.position[2], false)
     }
 
     /// 原 4905E0：先查受限对象中心边界；虚拟区域覆盖格子判定，否则含末端格子扫描足迹。
-    fn can_place_on_tiles(&self, object: &CollisionFootprint, floating_height: i32) -> bool {
+    fn can_place_on_tiles(&self, object: &CollisionFootprint, floating_height: i32, incoming: bool) -> bool {
         let [x, y, _] = object.position;
         if object.bounded_by_map && !crate::global::motion::IsinMapArea(self, [x, y]) {
             return false;
@@ -287,7 +291,13 @@ impl CNRDMap {
         let last_row = (bottom / 12).min(self.rows() as i32 - 1);
         for column in first_column..=last_column {
             for row in first_row..=last_row {
-                let passable = match self.pass_type(column as usize, row as usize) {
+                let cell = [column as usize, row as usize];
+                let pass = if incoming {
+                    self.original_gate_cells.get(&cell).copied()
+                } else {
+                    None
+                };
+                let passable = match pass.unwrap_or_else(|| self.pass_type(cell[0], cell[1])) {
                     1 => floating_height >= 1,
                     2 => false,
                     3 => object.team == 0,

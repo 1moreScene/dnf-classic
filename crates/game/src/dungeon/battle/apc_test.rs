@@ -565,6 +565,62 @@ fn gunner_ammo_apc_equipment() -> Result<()> {
     Ok(())
 }
 
+/// 固定 15608 的退避模式，检验错行目标经落点、寻路到方向键的结果，隔离攻击按键流。
+#[test]
+fn ai_map_evade_direction() -> Result<()> {
+    let pvf = crate::test_archive()?;
+    let catalog = Catalog::load_runtime(&pvf)?;
+    let rules = EquipmentRules::load(&pvf)?;
+    let values = dnf_pvf::monster::ai::OperatingValues::load(&pvf)?;
+    let path = "aicharacter/_weresist/magician/firewitch/body.aic";
+    let scripts = Arc::new(Scripts::load(&pvf, &values, path, 0)?);
+    let interval = scripts.character.pattern.destination_term;
+    let info = MapMonster {
+        prefix: 0,
+        list_index: 0,
+        monster_unique_id: 10000,
+        monster_index: 15608,
+        monster_level: scripts.character.profile.identity.level,
+        monster_type: 5,
+        is_box_monster: 0,
+        box_index: 0,
+    };
+    let mut apc = Apc::from_scripts(
+        &pvf, &catalog, &rules, scripts, info, [500, 240, 0], 100, 0,
+    )?;
+    apc.setMaster(11, 11);
+    apc.party.route.select(2, || unreachable!(), None);
+    let mut target = PlayerCharacter::load_initial(&pvf, [901., 315., 0.], 0, 0)?;
+    let map = CNRDMap {
+        original_gate_cells: Default::default(),
+        tiles: vec![vec![[0; 14]; 40]; 5],
+        extended_tiles: vec![],
+        virtual_movable_area: vec![],
+        passive_objects: vec![],
+    };
+    let mut now = 0;
+    for x in [901, 900, 100, 99] {
+        target.runtime.physics.axes[0].position = x as f32;
+        apc.devices.primary.current_scan_codes.clear();
+        apc.party.route.advance(
+            &mut apc.player,
+            Some(Target::Actor(&target)),
+            None,
+            &map,
+            now,
+            &mut apc.ai,
+            apc.team.into(),
+            &apc.party.scene,
+            &mut apc.devices,
+        );
+        let keys = [0, 1, 2, 3].map(|key| apc.devices.primary.down(key));
+        assert_eq!(keys, [x == 900, x == 100, false, false], "x={x}");
+        assert_eq!(apc.ai.movement, Some(i32::from(x == 900 || x == 100)));
+        now += interval;
+    }
+    Ok(())
+}
+
 /// 以归档内的静态地图行建立实际职业对象，验证装备、技能和动作加载。
 #[test]
 fn ai_map_actors() -> Result<()> {

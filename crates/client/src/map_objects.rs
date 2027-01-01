@@ -169,7 +169,7 @@ impl MapObject {
                     None,
                 )?
             } else {
-                Self::create(assets, id, path, doc, row)
+                Self::create(assets, id, path, doc, row, scene)
                     .with_context(|| format!("map object {id}"))?
             };
             if dnf_game::passive_object::breakable::field_object(id)
@@ -188,6 +188,7 @@ impl MapObject {
         path: String,
         doc: PassiveObjectDocument,
         row: [i32; 4],
+        scene: ObjectScene,
     ) -> Result<Self> {
         let position = [row[1], row[2], row[3]];
         let layer = doc
@@ -245,6 +246,10 @@ impl MapObject {
                     position,
                 });
             }
+            // 612362 → 5EF900，CNBannerObject 在主体之后按通知 155 的层号挂数字。
+            if id == 5108 && let Some(floor) = scene.tower_floor {
+                attach_banner_digits(&mut animations, &path, &doc.motions, layer, position, floor)?;
+            }
             // 61D850 依次装入第 1 至 N 层，4A8C30 对相同层号保留列的插入顺序。
             if BackgroundRepeat::gravity_change_back(id) {
                 ensure!(
@@ -292,7 +297,7 @@ impl MapObject {
         } else {
             0
         };
-        let collision = PassiveObjectCollision::from_document(position, &doc);
+        let collision = PassiveObjectCollision::from_document(id, position, &doc);
         let must_be_destroyed = doc.must_be_destroyed();
         let declaration = ObjectVisuals {
             layer,
@@ -327,6 +332,34 @@ impl MapObject {
                 }),
         })
     }
+}
+
+/// 61BC00 从个位开始将 [etc motion] 通过 4A8C30 挂到同一对象，横坐标相对主体锚点。
+fn attach_banner_digits(
+    animations: &mut Vec<MapAnimation>,
+    owner: &str,
+    motions: &[String],
+    layer: Layer,
+    [x, y, z]: [i32; 3],
+    mut floor: u16,
+) -> Result<()> {
+    let mut offset = match floor {
+        1..=9 => 0,
+        10..=99 => 12,
+        100..=999 => 24,
+        _ => return Ok(()),
+    };
+    while floor != 0 {
+        let motion = motions.get(usize::from(floor % 10)).context("missing CNBannerObject digit")?;
+        animations.push(MapAnimation {
+            path: relative(owner, motion)?,
+            layer,
+            position: [x + offset, y, z],
+        });
+        floor /= 10;
+        offset -= 24;
+    }
+    Ok(())
 }
 
 /// 角色生成的对象拥有独立操作编号，主体和附加层在当前场景连续安装。

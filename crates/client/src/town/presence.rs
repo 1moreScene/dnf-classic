@@ -42,7 +42,7 @@ pub(crate) fn town_appearance(character: &mut Character) -> Result<()> {
     // 4B9F20 经 460E90 筛选 0..10 和 19；4B1490 跳过 19，-1 表示该槽使用默认外观。
     character
         .appearance
-        .retain(|row| row.slot <= 10 && row.item != u32::MAX);
+        .retain(|row| (row.slot <= 10 || row.slot == 19) && row.item != u32::MAX);
     // 只有空名册使用参考服默认行。部分穿戴的补齐交给按 EQU 类型组合的公共外观入口。
     if character.appearance.is_empty() {
         character.appearance = dnf_protocol::default_appearance(character.job)?;
@@ -249,6 +249,7 @@ impl TownScene {
             changed |= user.effects.advance(scene)?;
             // 4B778F 只有本人可以打开结果窗。其他角色只释放本次发射器。
             user.effects.take_change(now_ms);
+            if self.ghosts.contains_key(&user.character.slot) { continue; }
             let before = (user.player.position(), user.motion);
             user.motion = user
                 .player
@@ -291,6 +292,8 @@ impl TownScene {
             self.private = true;
             self.players.clear();
             self.identities.clear();
+            // 酒馆从零计时。与普通城镇换图一致，由新地图按穿戴重建宠物跟随和动画时钟。
+            self.creatures.clear();
             self.destination_mark = None;
             self.last_gate = None;
             self.last_tick_ms = 0;

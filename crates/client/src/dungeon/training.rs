@@ -113,8 +113,19 @@ impl DungeonScene {
     }
 
     /// 清除敌方目标及头顶气泡、屏幕血条，保留角色和我方召唤物。
-    pub(crate) fn clear_training_targets(&mut self) {
-        self.combat.battle.monsters.retain(|m| !m.hostile);
+    pub(crate) fn clear_training_targets(&mut self, audio: &mut crate::audio::SceneAudio) {
+        self.clear_hostile_targets(audio);
+    }
+
+    /// 训练清场和战场休战清理相同的怪物表现和目标，保留我方召唤物。
+    pub(super) fn clear_hostile_targets(&mut self, audio: &mut crate::audio::SceneAudio) {
+        // 清场不经过死亡动画，不会再由怪物提交停止命令。注销时只回收本实例一次。
+        self.combat.battle.monsters.retain(|m| {
+            if m.hostile {
+                audio.stop_monster(m.identity());
+            }
+            !m.hostile
+        });
         self.combat.battle.target_hit = None;
         self.combat.monster_balloons.clear();
         self.combat.gauge = None;
@@ -138,7 +149,7 @@ impl DungeonScene {
             self.status_hud.reset_life();
             // 本地练习没有频道通知，优先消费本场临时药效，再沿用普通练习的自动重置。
             if actor.effects.holy_blessing_remaining(actor.player.runtime.resources.now_ms).is_some() {
-                actor.revive_in_dungeon(pvf, self.local_seat.unwrap_or_default(), 3)?;
+                actor.revive_in_dungeon(pvf, self.revival.blast()?, self.local_seat.unwrap_or_default(), 3)?;
             } else {
                 actor.player.revive(1)?;
             }
@@ -166,7 +177,7 @@ impl DungeonScene {
         Ok(())
     }
 
-    /// 消耗、耐久、掉落和命中留在这次练习里，不发往城镇频道或其他队员。
+    /// 本机修炼和练习决斗共用本地回送。消耗、耐久、掉落和命中不发往频道或其他队员。
     pub(crate) fn finish_training_frame(
         &mut self,
         actor: &mut ActiveCharacter,
@@ -180,7 +191,7 @@ impl DungeonScene {
         self.submit_frame(actor, &mut packets)?;
         self.commands.clear();
         // 训练没有自然换房，已结束死亡表现的地图怪物不能长期占用模板、动画和身份。
-        self.combat.battle.retire_training_targets();
+        if self.training() { self.combat.battle.retire_training_targets(); }
         let states = &mut actor.player.runtime.resources.statuses;
         states.outgoing_shakes.clear();
         states.outgoing.clear();

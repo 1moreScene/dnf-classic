@@ -14,6 +14,11 @@ const LABEL: [u8; 4] = [169, 195, 200, 255];
 const PER_PAGE: usize = 15;
 const SLOT_SIZE: [i32; 2] = [186, 40];
 
+/// 440240 只比较频道脚本的类型，推荐地区和频道编号都不决定新手限制。
+fn is_beginner(row: &dnf_pvf::channel::Channel) -> bool {
+    row.kind == 2
+}
+
 pub(super) struct Selection {
     script: Script,
     strings: BTreeMap<String, String>,
@@ -22,6 +27,11 @@ pub(super) struct Selection {
     last_click: Option<(u8, u64)>,
 }
 impl Selection {
+    /// 9825DB 在处理开店区域错误时查询已经连接的频道。
+    pub(super) fn beginner(&self, info: Option<&ChannelInfo>) -> bool {
+        info.is_some_and(|c| self.script.channel(c.group, c.number).is_ok_and(is_beginner))
+    }
+
     /// 决斗场频道选择与输入限制使用同一份 channel_info 类型，含房间列表到达前的时间。
     pub(super) fn duel(&self, info: Option<&ChannelInfo>) -> bool {
         info.is_some_and(|c| self.script.channel(c.group, c.number).is_ok_and(|row| row.kind == 4))
@@ -377,7 +387,7 @@ impl CharacterFlow {
                 [x + 43, y + 8],
                 LABEL,
             )?;
-            let subtitle = if row.kind == 2 || row.tag == "[granfloris]" {
+            let subtitle = if is_beginner(row) || row.tag == "[granfloris]" {
                 assets.strings.getStr(21346)?.to_owned()
             } else if let Some(r) = self.channels.script.recommendations.get(&row.tag) {
                 format!("(Lv.{:02}~{:02})", r.levels.start(), r.levels.end())
@@ -559,9 +569,10 @@ impl Selection {
     /// 58B7EA..58B87B 查当前频道脚本的类型，提示和普通喊话共用原版编号表。
     pub(super) fn megaphone_restriction(&self, info: Option<&ChannelInfo>) -> Option<i32> {
         let info = info?;
-        match self.script.channel(info.group, info.number).ok()?.kind {
+        let row = self.script.channel(info.group, info.number).ok()?;
+        match row.kind {
             8..=10 => Some(23025),
-            2 => Some(23026),
+            _ if is_beginner(row) => Some(23026),
             _ => None,
         }
     }

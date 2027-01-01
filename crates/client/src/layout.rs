@@ -221,6 +221,46 @@ pub fn text(
     Ok(id)
 }
 
+/// 单行词条保留原锚点与对齐，超出相邻图标时优先平移，仍放不下才均摊字距差。
+/// 和复活提示的原做法一样，保留字体、词条、数字和末尾的按键名，不用省略号替代。
+pub(crate) fn fitted_text(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    name: &str,
+    value: &str,
+    [x, y]: [i32; 2],
+    style: TextStyle,
+    [left, right]: [i32; 2],
+) -> Result<()> {
+    let width = font.width(value)?;
+    let available = right - left;
+    ensure!(available > 0 && style.line_limit == 1, "invalid single-line bounds");
+    let delta = i32::from(style.width) - width;
+    let offset = match style.alignment {
+        1 => delta.div_euclid(2),
+        2 => delta,
+        _ => 0,
+    };
+    let excess = width - available;
+    let line = TextStyle { width: u16::MAX, alignment: 0, ..style };
+    if excess <= 0 {
+        let start = (x + offset).clamp(left, right - width);
+        styled_text(scene, assets, font, name, value, [start, y], line)?;
+    } else {
+        let gaps = (value.chars().count() as i32 - 1).max(1);
+        let mut pen = left;
+        for (i, ch) in value.chars().enumerate() {
+            let mut bytes = [0; 4];
+            let glyph = ch.encode_utf8(&mut bytes);
+            let offset = i as i32 * excess / gaps;
+            styled_text(scene, assets, font, &format!("{name}-{i}"), glyph, [pen - offset, y], line)?;
+            pen += font.width(glyph)?;
+        }
+    }
+    Ok(())
+}
+
 /// 注册带完整公共文字参数的标签，保留调用方已核实的对齐、描边及颜色。
 pub fn styled_text(
     scene: &mut Scene,

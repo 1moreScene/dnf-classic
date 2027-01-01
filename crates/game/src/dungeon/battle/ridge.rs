@@ -10,6 +10,8 @@ pub(super) use warriors::Warrior;
 
 /// 动作状态 21，映射使用 17 作为首个扩展状态。与 AI 模式编号分开。
 const SHOUT: State = State::Custom(4);
+// 8654E8 的 23 与 21 均使用喊话动作，两条分支的计时和台词不同。
+const LOOGER_WARNING: State = State::Custom(6);
 
 pub(super) struct Avalanche {
     balloons: [EffectClip; 2],
@@ -354,6 +356,7 @@ pub(super) struct Looger {
     amount: i32,
     voice: i32,
     cast_time: i32,
+    warning_time: i32,
     aura: beast::Definition,
     summoning: [EffectClip; 2],
 }
@@ -385,7 +388,9 @@ impl Looger {
             4,
             motion("[etc motion]", 0)?.context("missing Looger shout")?,
         );
+        custom.insert(6, motion("[etc motion]", 0)?.context("missing Looger warning")?);
         Ok(Some(Box::new(Self {
+            warning_time: mob.field("[int data]")?.integer(20)?,
             aura: beast::Definition::load(pvf, mob, motion, custom)?,
             cast_time: mob.field("[int data]")?.integer(4)?,
             summoning: [

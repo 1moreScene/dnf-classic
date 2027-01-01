@@ -9,7 +9,7 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from client_images import CLIENT, ROOT, entries, normalize, rust_images, sprite, verify_images
+from client_images import CLIENT, ROOT, entries, normalize, rust_images, sprite, validate_aliases, verify_images
 from npk_img_probe import filename_key
 from npk_source_state import source_state
 from version_manifest import load_sources, sha256
@@ -41,9 +41,9 @@ def original_images(client):
     return images
 
 
-def declarations(root):
+def declarations(root, rows):
     """兼容脚本名到摘要、记录数组和路径数组三种清单，单列已登记的装备缺口。"""
-    scripts, absent = defaultdict(set), set()
+    scripts, absent, aliases = defaultdict(set), set(), {}
     for file in sorted(root.glob('*.json')):
         doc = json.loads(file.read_bytes())
         if not isinstance(doc, dict):
@@ -53,7 +53,10 @@ def declarations(root):
             if '/' in name:
                 scripts[normalize(name)].add(file.name)
         absent.update(map(normalize, doc.get('unresolved_images', ())))
-    return scripts, absent
+        if 'image_aliases' in doc:
+            names = {r.path for r in rows if r.owner == file.name}
+            aliases.update(validate_aliases(file.name, doc['image_aliases'], names))
+    return scripts, absent, aliases
 
 
 def pvf_images(archive, uses, exceptions):
@@ -114,7 +117,7 @@ def write_report(out, root):
     installed = {r.path: r.digest for r in rows if r.mode != '内嵌'}
     source = original_images(load_sources()['client'])
     pvf = Archive.open(root / 'Script.pvf')
-    scripts, absent = declarations(root)
+    scripts, absent, aliases = declarations(root, rows)
     rust = rust_images(pvf)
     uses, exceptions = defaultdict(set), {}
     # ChannelScript.pvf 是独立的频道表，只有 Script.pvf 是含资源路径的脚本归档。
@@ -137,6 +140,13 @@ def write_report(out, root):
                     status = '来源无此路径'
                 elif installed[name] not in originals.values():
                     status = '正文与来源不同'
+                    failures.append(name)
+            elif name in aliases:
+                # 仍保留 PVF 的原始拼写，来源包索引按真实路径查找，别名不增加打包图集数。
+                status = '已登记别名'
+                target = aliases[name]
+                originals = source.get(target, {})
+                if target not in installed or installed[target] not in originals.values():
                     failures.append(name)
             elif '%' in name:
                 status = '变化模板'

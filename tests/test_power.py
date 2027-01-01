@@ -15,24 +15,36 @@ class GuildServices(unittest.TestCase):
     start,stop=test_npc.NpcSession.start,test_npc.NpcSession.stop
     peer,seed,ui=test_npc.NpcSession.peer,test_npc.NpcSession.seed,test_npc.NpcSession.ui
 
-    def prepare(self):
+    def prepare(self, cleared=False):
         """发送登记命令，获得会长身份和分为两堆的势力战券。"""
         self.db=self.root/'characters.json'
         p=self.seed([(0,73,3261,2000,0,b'',0),(0,74,3261,1500,0,b'',0)])
         with closing(mysql_database.Session(self.db)) as db,db:
             db.execute("UPDATE character_progress SET gold=3000000 WHERE character_id=1")
-        test_town_presence.TownPresence.select(self,p,0)
+            if cleared:
+                db.execute('INSERT INTO dungeon_permissions SELECT character_id,2,1 FROM characters')
+        if cleared:
+            from test_pvp import request, until
+            selected = request(p,4,b'\0')
+            self.assertEqual(selected[0],1)
+            p.actor = struct.unpack_from('<H',selected,9)[0]
+            p.read_player_sync()
+            p.send(37,test_town_presence.position(474,234,speed=0))
+            until(p,0,24)
+        else:
+            test_town_presence.TownPresence.select(self,p,0)
         for op in [241,242]:
             p.send(op,b'')
             self.assertEqual(p.receive(),(1,op,bytes([0,100])))
         p.send(168,b'')
-        for op,name in [(166,b'Citris'),(167,b'citris60')]:
-            p.send(op,struct.pack('<I',len(name))+name)
-            self.assertEqual(p.receive(),(1,op,b'\x01'))
+        name = b'Citris'
+        p.send(166, struct.pack('<I', len(name)) + name)
+        self.assertEqual(p.receive(), (1, 166, bytes([1])))
         p.send(71,b'')
         self.assertEqual(p.receive(),(1,71,b'\x01'))
-        for n in [71,14,139,70]:
+        for n in [71,14,2,139,70]:
             self.assertEqual(p.receive()[:2],(0,n))
+        self.assertEqual(p.receive()[:2], (1,70))
         return p
 
     def test_agit(self):
@@ -90,7 +102,7 @@ class GuildServices(unittest.TestCase):
         b.roster()
         c.roster()
         with closing(mysql_database.Session(self.root/'characters.json')) as db,db:
-            db.execute("INSERT INTO guilds VALUES(1,'One','guildone'),(2,'Two','guildtwo')")
+            db.execute("INSERT INTO guilds(guild_id,name) VALUES(1,'One'),(2,'Two')")
             db.execute("INSERT INTO guild_state(guild_id,master,level) VALUES(1,1,5),(2,2,5)")
             db.execute("INSERT INTO guild_members VALUES(1,1,1),(2,2,1),(3,1,4)")
             db.execute("INSERT INTO guild_agit VALUES(1,1),(2,1)")
@@ -108,6 +120,10 @@ class GuildServices(unittest.TestCase):
             p.send(37,test_town_presence.position(474,234,speed=0))
             for code in [3,12,23,24]:
                 self.assertEqual(p.receive()[:2],(0,code))
+            self.assertEqual(p.receive()[:2],(1,70))
+            if p==c:
+                self.assertEqual(a.receive()[:2],(0,64))
+                self.assertEqual(a.receive()[:2],(1,70))
             p.send(37,test_town_presence.position(872,226))
             p.send(38,row(p)[2:-1])
             self.assertEqual(p.receive(),(1,38,bytes(2)))
@@ -153,10 +169,12 @@ class GuildServices(unittest.TestCase):
                 db.execute("INSERT INTO guild_agit VALUES(1,1)")
             travel((872,226),8,0,46,249,False)
             travel((872,226),8,0,45,249,True)
-            travel((23,249),2,0,872,226,False)
+            # 宽屏 GuildAgit_S.map 首门为 [34,229,4,40]，原图门中心横坐标 23 已在门外。
+            travel((23,249),1,1,872,226,False)
+            travel((36,249),2,0,872,226,False)
             with db:
                 db.execute("DELETE FROM guild_agit")
-            travel((23,249),1,1,872,226,True)
+            travel((36,249),1,1,872,226,True)
             travel((872,226),8,0,45,249,False)
 
     def setup_master(self, base=False):
@@ -164,7 +182,7 @@ class GuildServices(unittest.TestCase):
         self.db=self.root/'characters.json'
         self.seed([(0,73,3261,3500,0,b'',0)]).close()
         with closing(mysql_database.Session(self.db)) as db,db:
-            db.execute("INSERT INTO guilds VALUES(1,'Citris','citris60')")
+            db.execute("INSERT INTO guilds(guild_id,name) VALUES(1,'Citris')")
             db.execute("INSERT INTO guild_state(guild_id,master,level) VALUES(1,1,5)")
             db.execute("INSERT INTO guild_members VALUES(1,1,1)")
             db.execute("INSERT INTO guild_power(guild_id,points) VALUES(1,6001)")
@@ -239,6 +257,12 @@ class GuildServices(unittest.TestCase):
             """验证申请的失败和成功返回字节。"""
             p.send(187,bytes([n]))
             self.assertEqual(p.receive(),(1,187,bytes([int(code in (3,4)),code])))
+        def identity(side):
+            """申请和退出会先更新本人公开身份，再推送公会快照。"""
+            self.assertEqual(p.receive()[:2],(0,2))
+            kind,opcode,body=p.receive()
+            self.assertEqual((kind,opcode,body[-6]),(0,70,side))
+
         join(3,1)
         join(1,34)
         with closing(mysql_database.Session(self.db)) as db:
@@ -248,14 +272,73 @@ class GuildServices(unittest.TestCase):
             with db:
                 db.execute("INSERT IGNORE INTO character_completed_quests(character_id,quest_id) VALUES(1,101)")
             join(1,3)
-            self.assertEqual(p.receive()[2][-6],3)
+            identity(3)
             join(2,129)
             p.send(188,b'')
             self.assertEqual(p.receive(),(1,188,b'\x01'))
-            self.assertEqual(p.receive()[2][-6],0)
+            identity(0)
             join(2,127)
             with db:
                 db.execute("UPDATE guild_power SET seceded_at=1")
             join(2,4)
-            self.assertEqual(p.receive()[2][-6],4)
+            identity(4)
             self.assertEqual(db.execute("SELECT power FROM guild_power").fetchone(),(4,))
+
+    def test_donation_and_power_gate(self):
+        """捐赠用公会余额，南部溪谷只查本人的战点和上届正式势力，两个账户不混用。"""
+        from test_pvp import request, until
+        p = self.prepare(cleared=True)
+        with closing(mysql_database.Session(self.db)) as db:
+            def donate(quote, result):
+                """项目扩展提交携带确认过的余额，失败没有库存和公会通知。"""
+                self.assertEqual(request(p, 65531, struct.pack('<I', quote)), result)
+
+            def saved():
+                """两个余额与 GSP 一次核对，防止捐赠重放或越级。"""
+                return db.execute('SELECT points,experience,skill_points FROM guild_power '
+                                  'JOIN guild_state USING(guild_id)').fetchone()
+
+            with db:
+                db.execute('INSERT IGNORE INTO guild_power(guild_id) VALUES(1)')
+                db.execute('UPDATE guild_power SET points=4')
+                db.execute('UPDATE guild_state SET experience=1191,skill_points=0')
+                db.execute('UPDATE guild_members SET grade=2')
+            donate(4, bytes([0,36]))
+            with db:
+                db.execute('UPDATE guild_members SET grade=1')
+            donate(0, bytes([0,183]))
+            donate(3, bytes([0,183]))
+            donate(4, bytes([0,1]))
+            self.assertEqual(saved(), (4,1191,0))
+            with db:
+                db.execute('UPDATE guild_state SET experience=1190')
+            donate(4, b'\1')
+            until(p, 0, 70)
+            donate(4, bytes([0,183]))
+            self.assertEqual(saved(), (0,1350,0))
+
+            def transfer(at, town, area, x, y, code=0):
+                """核实未获准时保留上一条街道，获准时返回原地图的入口中心。"""
+                p.send(37, test_town_presence.position(*at))
+                self.assertEqual(request(p,38,struct.pack('<BBHHB',town,area,x,y,5)),bytes([0,code]))
+                if not code:
+                    until(p,0,24)
+
+            with db:
+                db.execute("INSERT INTO power_war_ranking VALUES(1,1,0,0,0,X'00')")
+                db.execute('INSERT INTO character_power(character_id,points) VALUES(1,9)')
+                db.execute('UPDATE guild_power SET power=3,points=999')
+            transfer((474,326),1,0,785,158)
+            transfer((13,252),2,1,3787,277)
+            transfer((16,270),2,7,1113,235,0xbb)
+            with db:
+                db.execute('UPDATE guild_power SET power=2')
+            transfer((16,270),2,7,1113,235,0xbb)
+            with db:
+                db.execute('UPDATE guild_power SET power=1')
+            transfer((16,270),2,7,1113,235,0xb2)
+            with db:
+                db.execute('UPDATE character_power SET points=10')
+            transfer((16,270),2,7,1113,235)
+            self.assertEqual(db.execute('SELECT points FROM character_power').fetchone(), (10,))
+            self.assertEqual(saved(), (999,1350,0))

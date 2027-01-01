@@ -51,6 +51,32 @@ impl CStringManager {
         Ok(())
     }
 
+    /// 没有原编号的图片译文按原图集和帧号取词，独立于原版编号空间。
+    pub(crate) fn picture_entries(text: &str) -> Result<BTreeMap<String, String>> {
+        let mut entries = BTreeMap::new();
+        for (i, line) in text.trim_start_matches('\u{feff}').lines().enumerate() {
+            let line = line.trim_start();
+            if line.is_empty() || line.starts_with("//") {
+                continue;
+            }
+            let n = i + 1;
+            let (key, value) = line
+                .split_once('>')
+                .with_context(|| format!("图片词条第 {n} 行缺少分隔符 >"))?;
+            ensure!(
+                !key.trim().is_empty() && !value.trim().is_empty(),
+                "图片词条第 {n} 行为空"
+            );
+            ensure!(
+                entries
+                    .insert(key.to_owned(), Self::decode(value))
+                    .is_none(),
+                "图片词条重复 {key}"
+            );
+        }
+        Ok(entries)
+    }
+
     /// 项目覆盖表最后安装，先完整校验，防止拼错编号或重复声明时只生效一部分。
     pub(crate) fn install_overrides(&mut self, text: &str) -> Result<()> {
         let mut pending = Self::default();

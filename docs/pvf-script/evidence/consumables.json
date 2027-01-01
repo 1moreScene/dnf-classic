@@ -394,7 +394,7 @@
     }
   },
   "scope": {
-    "其他消耗品": 32,
+    "其他消耗品": 17,
     "派生恢复": 6,
     "喇叭": 2,
     "复活币": 3,
@@ -411,7 +411,11 @@
     "待支持 [except status recovery]": 3,
     "特殊状态解除": 6,
     "派生恢复 死亡之塔": 2,
-    "待支持 死亡之塔": 8,
+    "派生属性变化 死亡之塔": 9,
+    "冲击波 死亡之塔": 1,
+    "普通消耗 死亡之塔": 4,
+    "全解除 死亡之塔": 1,
+    "恢复 死亡之塔": 8,
     "派生属性变化": 5,
     "派生恢复及属性变化": 3,
     "恢复及属性变化 已过期": 5,
@@ -872,6 +876,26 @@
       "0x8ad5db",
       "0x8ad61b",
       "4e1a011f7d1875efe5a597dd2cb20e9744bf0d80420dfa9cf3021d10b2691af9"
+    ],
+    "tower_item_runtime": [
+      "0x4967d3",
+      "0x496841",
+      "c612596420f2fd7d2d13e3ce55f0e45c1f6d29d285208e125a807c80cba1c843"
+    ],
+    "tower_item_check": [
+      "0x4c7435",
+      "0x4c74aa",
+      "2c04429fc7b80b292dfbabfbd121b3012f35d4e783bef7e3e5981f841e1e0765"
+    ],
+    "tower_item_stats": [
+      "0x589b10",
+      "0x589bc0",
+      "9e669d18d647a7bb53bfa4acbee89bace011cf8c838ebcb00522850adb2ca6af"
+    ],
+    "tower_item_limits": [
+      "0xfd6558",
+      "0xfd6584",
+      "58cec8f22c3a441e29e9ede10aade3076e48dfe74ddf2e7b25cc63fadf048611"
     ],
     "except_status": [
       "0x8d0f80",

@@ -6,7 +6,8 @@ pub(super) fn snapshot(
     name: &str,
 ) -> Result<Vec<u32>> {
     scene.enable_wide_preview();
-    let mut canvas = crate::canvas::Canvas::mobile()?;
+    let mut canvas = crate::canvas::Canvas::desktop()?;
+    assert_eq!((canvas.width, canvas.height), (854, 480));
     scene.render(assets, font, &mut canvas)?;
     if let Some(directory) = std::env::var_os("DNF_WINDOW_FRAMES") {
         canvas.save(&std::path::Path::new(&directory).join(format!("{name}.png")))?;

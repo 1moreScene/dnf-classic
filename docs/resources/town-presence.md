@@ -59,4 +59,4 @@
 按[城镇区域构建步骤](town-areas.md)准备后运行 `python -X utf8 -m unittest discover -s tests -p "test_town*.py" -v`。可通过 `DNF_TEST_CLIENT`、`DNF_TEST_SERVER`、`PEER_PROBE` 指向独立构建目录的程序。设置 `DNF_TOWN_CAPTURE` 可保存离屏图和检查点。
 
 - [协议测试](../../tests/test_town_movement_protocol.py)独立构造名单，包括低字节相同的 ActorId、重复行、缺少本人、截断和区域不符。
-- [城镇视野测试](../../tests/test_town_presence.py)使用临时 TLS、SQLite 和真实 Rust 服务端。两台离屏客户端按键走出房间，分别验证既有玩家和新人的视角。独立 Python 连接检查三人跨区、半包期间推送、离场、断线、换角和等级更新。六职业用例由一台离屏客户端和五条 Python 连接检查脚底排序、朝向和房间往返。未做高并发压测。
+- [城镇视野测试](../../tests/test_town_presence.py)使用临时 TLS、[MySQL](mysql.md#回归与复测) 和真实 Rust 服务端。两台离屏客户端按键走出房间，分别验证既有玩家和新人的视角。独立 Python 连接检查三人跨区、半包期间推送、离场、断线、换角和等级更新。六职业用例由一台离屏客户端和五条 Python 连接检查脚底排序、朝向和房间往返。未做高并发压测。

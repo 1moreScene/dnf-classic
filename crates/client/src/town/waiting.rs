@@ -175,10 +175,16 @@ impl TownScene {
             let Some(details) = data.details.iter().find(|d| d.actor_id == id) else {
                 continue;
             };
+            let alive = if mine {
+                data.active_creature().is_some_and(|record| record.alive())
+            } else {
+                assets.title_overrides.creature_alive(details)
+            };
             if let Some(f) = self.waiting.get_mut(&id) {
                 f.side = side;
                 // 待机角色独立于本机 HUD 和战场角色，原地更新武器表、装备属性和技能。
-                if f.equipment != details.equipment {
+                if f.equipment != details.equipment || f.active.creature_alive != alive {
+                    f.active.creature_alive = alive;
                     f.active.install_details(&assets.pvf, who, details, true)?;
                     f.equipment.clone_from(&details.equipment);
                 }
@@ -189,7 +195,9 @@ impl TownScene {
             assets.mount("character-action-resources.json")?;
             let mut character = who.clone();
             character.slot = id;
-            let mut active = ActiveCharacter::from_assets(assets, &character, details, false, now)?;
+            let mut active = ActiveCharacter::from_assets_with_creature(
+                assets, &character, details, false, now, alive,
+            )?;
             active.install_pvp(&assets.pvf, &character, details, mine && data.stats_outdated)?;
             let actor = &mut active.player;
             actor.runtime.controlling = mine;

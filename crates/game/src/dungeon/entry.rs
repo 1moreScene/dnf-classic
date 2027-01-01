@@ -1,6 +1,6 @@
 //! 首次加载时的角色资料、起始点和通道附加通行表。
 use crate::global::animation::CurrentAnimationProc;
-use crate::global::object::{GetMap, GetMapIndex, IsMyControlObject};
+use crate::global::object::{GetMap, GetMapIndex, IsAiCharacter, IsMyControlObject, IsTowerDungeon};
 use super::{Direction, Room};
 use crate::{
     random::SeededRandom,
@@ -58,9 +58,9 @@ impl LoadingValues {
 impl crate::jobs::player::PlayerCharacter {
     /// 跨房间的玩家和 APC 重新绑定物件世界、地图种子和动作时钟。
     pub fn place_in_room(&mut self, room: &Room, now: i32, point: [i32; 2]) -> Result<()> {
-        // 550736…550826 只对死亡之塔的存活角色执行 +35C。
-        if room.monster_difficulty.tower && !self.runtime.hp.dead {
-            self.leave_driver_scene(true)?;
+        // 550736…550826 对塔内的存活队员执行 +35C。随行 APC 有独立的移交入口。
+        if IsTowerDungeon(room) && !self.runtime.hp.dead && !IsAiCharacter(&self.skill_environment) {
+            self.reset_tower_actor(now)?;
         }
         self.runtime.resources.surface = room.movement_surface();
         self.place_in_scene(room.start.map_random_seed, now, point)?;
@@ -146,12 +146,20 @@ impl Room {
     pub fn spawn_seeded(&self, seed:u32, footprint:[i32;2],start_area:[i32;4])->Result<[i32;2]>{
         self.collision.spawn_seeded(seed,footprint,start_area)
     }
+
+    /// B1D739 传入练习席位的出场种子、足迹和对应矩形，通行检查保留各自组号。
+    pub fn practice_spawn(
+        &self, seed: u32, footprint: [i32; 2], area: [i32; 4], group: u16,
+    ) -> Result<[i32; 2]> {
+        self.collision.getPVPStartPos(seed, footprint, area, group)
+    }
 }
 
 impl CNRDMap {
-    /// 48F550 在通道或战场矩形内按种子选点，再按角色足迹校正。待机地图没有地下城 Room。
-    pub fn spawn_seeded(&self, seed:u32, footprint:[i32;2],start_area:[i32;4])->Result<[i32;2]>{
-        let mut random = SeededRandom {seed};
+    /// 48F550 依次抽取两个维度的偏移量，容不下角色的维度取零且不消耗随机数。
+    fn sample_start_area(
+        random: &mut SeededRandom, footprint: [i32; 2], start_area: [i32; 4], team: i32,
+    ) -> Result<CollisionFootprint> {
         let mut position = [0; 2];
         for (i, size) in footprint.into_iter().enumerate() {
             ensure!(size >= 0, "negative character footprint");
@@ -169,17 +177,58 @@ impl CNRDMap {
                 .all(|&v| (i32::MIN + 200..=i32::MAX - 200).contains(&v)),
             "invalid start area"
         );
-        self.character_spawn_position(
-            CollisionFootprint {
-                position: [position[0], position[1], 0],
-                width: footprint[0],
-                depth: footprint[1],
-                team: 0,
-                bounded_by_map: true,
-            },
-            0,
-        ).context("no passable dungeon start point")
+        Ok(CollisionFootprint {
+            position: [position[0], position[1], 0],
+            width: footprint[0],
+            depth: footprint[1],
+            team,
+            bounded_by_map: true,
+        })
     }
+
+    /// 通道和待机地图在首次落点附近按角色足迹校正。
+    pub fn spawn_seeded(&self, seed:u32, footprint:[i32;2],start_area:[i32;4])->Result<[i32;2]>{
+        let actor = Self::sample_start_area(&mut SeededRandom { seed }, footprint, start_area, 0)?;
+        self.character_spawn_position(actor, 0).context("no passable dungeon start point")
+    }
+
+    /// 48F820 每次失败继续在原矩形内取样，计数耗尽时返回最后一次结果。
+    #[allow(non_snake_case)]
+    pub fn getPVPStartPos(
+        &self, seed: u32, footprint: [i32; 2], area: [i32; 4], group: u16,
+    ) -> Result<[i32; 2]> {
+        let mut random = SeededRandom { seed };
+        let mut remaining = 1000;
+        loop {
+            let actor = Self::sample_start_area(&mut random, footprint, area, group.into())?;
+            remaining -= 1;
+            if crate::global::motion::IsMovablePosCollisionObject(self, &actor, 0, &[])
+                || remaining == 0
+            {
+                let [x, y, _] = actor.position;
+                return Ok([x, y]);
+            }
+        }
+    }
+}
+
+/// 用十四列整数的摘要匹配经过宽屏修改的 TIL。生成阶段排除与原档重名的摘要。
+fn original_gate(tile: &Tile) -> Option<&'static [[i32; 14]]> {
+    use sha2::{Digest, Sha256};
+    use std::{collections::BTreeMap, sync::LazyLock};
+    #[derive(serde::Deserialize)]
+    struct Gate {
+        original: Vec<[i32; 14]>,
+    }
+    static GATES: LazyLock<BTreeMap<String, Gate>> = LazyLock::new(|| {
+        serde_json::from_slice(include_bytes!("../../../../dnf-client/native/wide-gate-tiles.json"))
+            .expect("invalid wide gate tiles")
+    });
+    let mut hash = Sha256::new();
+    for cell in tile.pass_type.as_flattened() {
+        hash.update(cell.to_le_bytes());
+    }
+    GATES.get(&format!("{:x}", hash.finalize())).map(|g| g.original.as_slice())
 }
 
 impl CNRDMap {
@@ -195,13 +244,16 @@ impl CNRDMap {
         let top = y / 12 - oy;
         let columns = self.columns() as i32;
         let base = self.base_rows();
-        for (j, row) in tile.pass_type.iter().enumerate() {
+        let original = original_gate(tile).unwrap_or(&tile.pass_type);
+        for j in 0..tile.pass_type.len().max(original.len()) {
             let y = top + i32::try_from(j)?;
             if !(0..self.rows() as i32).contains(&y) {
                 continue;
             }
             let y = y as usize;
-            for (i, &value) in row.iter().enumerate() {
+            for i in 0..14 {
+                let value = tile.pass_type.get(j).map_or(0, |row| row[i]);
+                let old_value = original.get(j).map_or(0, |row| row[i]);
                 let x = left + i as i32;
                 if !(0..columns).contains(&x) {
                     continue;
@@ -226,7 +278,18 @@ impl CNRDMap {
                         self.extended_tiles[index].get_mut(r % 10)
                     }
                     .context("missing gate pass row")?;
-                    line[col % 14] = line[col % 14].max(value);
+                    // 每次叠门都在各自的旧值上取最大，后装入的门可能再次封住同一格。
+                    let cell = [col, y];
+                    let before = line[col % 14];
+                    let old = self.original_gate_cells.get(&cell).copied();
+                    let original = old.unwrap_or(before).max(old_value);
+                    let wide = before.max(value);
+                    line[col % 14] = wide;
+                    if original != wide {
+                        std::sync::Arc::make_mut(&mut self.original_gate_cells).insert(cell, original);
+                    } else if old.is_some() {
+                        std::sync::Arc::make_mut(&mut self.original_gate_cells).remove(&cell);
+                    }
                 }
             }
         }

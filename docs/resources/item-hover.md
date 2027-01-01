@@ -160,7 +160,7 @@
 - 计件时 9D3A40 遍历 23 个槽位，9D3ACA 比较部位套装索引，9D3B44 查编号表。这两段没有调用损坏判定。成员亮色与达标数量不能共用一个计数器。同索引的额外部位可以影响悬停计数，但不在 ETC 中凭空增加成员行。9D6910 依次查找 1 到成员数之间的奖励键，9D696C 比较件数。标题由 D245DC、十进制件数、D245D8 和词条 4A6C 拼成。激活的标题与正文分别用 FF1EFF96 和 FFEDD568，未激活用 FF808080。
 - 8D718A、9D6678 和 9C76DB 对应光环声明与两处格式化调用。8D751D 将 `hit recovery` 写成 1E，9D2690 的跳表将它分到 9D27FA，使用 CC9 的中文词条。即使词条与英文属性名看起来不一致，也保留原分发表。城镇速度 8D7B62 写 +35C，9D6845 读取、乘 D1F8E0 的 100，使用 4E36。
 
-[Python 独立扫描及原指令测试](../../tests/test_item_sets.py)读取 equipment.lst、EQU、equipmentpartset.etc、中文词条和原类型表。原指令测试以数组替代角色穿戴查询，以固定节点模拟键 0 命中与未命中，替代受保护整数读取和主件类型查询。它执行原计数、耐久、整套成员遍历、实例标志、档位颜色比较和本版本整套光环文本索引选择。[Rust 对照](../../crates/client/src/game_ui/item_info/content/sets/verification.rs)核对交给绘制器的记录。
+[Python 独立扫描及原指令测试](../../tests/test_item_sets.py)读取 equipment.lst、EQU、equipmentpartset.etc、中文词条和原类型表。原指令测试以数组替代角色穿戴查询，以固定节点模拟键 0 命中与未命中，替代受保护整数读取和主件类型查询。它执行原计数、耐久、整套成员遍历、实例标志、档位颜色比较和本版本整套光环文本索引选择。[Rust 对照](../../crates/client/src/game_ui/item_info/content/sets/verification_test.rs)核对交给绘制器的记录。
 
 | 本版检查范围 | 数量 |
 | --- | ---: |
@@ -176,7 +176,7 @@
 
 ### 复核
 
-先按仓库说明准备 UI、角色和游戏资源，再执行以下命令。生成脚本仅在已核验的本地 Citris 来源内选择缺少的 IMG，重建小包并写入客户端目录。原客户端未找到物品 10314572 引用的 `sprite/item/stackable/cash_2.img`。称号 26495 引用 title.img 第 546 帧，原始 IMG 只有 181 帧。清单记录这两个引用，保留格子命中和说明，不补画其它图标。
+先按仓库说明准备 UI、角色和游戏资源，再执行以下命令。生成脚本仅在已核验的本地 Citris 来源内选择缺少的 IMG，重建小包并写入客户端目录。原客户端未找到物品 10314572 引用的 `sprite/item/stackable/cash_2.img`。称号 26495 引用 title.img 第 546 帧，原始 IMG 只有 181 帧。清单记录这两个引用，均保留格子命中和说明。26495 的图集存在，越界图像按[原版 GetImage](../pvf-script/evidence/title-native.md)取 Base.img 第 91 帧。
 
 ```powershell
 python -X utf8 tools/avatar_resources.py --pack

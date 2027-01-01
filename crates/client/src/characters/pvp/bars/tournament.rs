@@ -185,36 +185,31 @@ impl Slot {
         scene.set_image_clip(id, Some([left, 0, extent, height]))
     }
 
-    /// 触发点对应当前 HP 减去该阶段剩余可承受伤害。倒地和浮空并存时分上下两侧，位置独立。
+    /// 按各保护点的血槽比例定位。倒地固定在下沿，单独重置浮空时也不换边。
     fn markers(
         &self,
         scene: &mut Scene,
         assets: &mut Assets,
         key: &str,
         actor: u16,
-        hp: GaugeValue,
     ) -> Result<()> {
-        let Some(&remaining) = scene.pvp_protection.get(&actor) else {
+        let Some(&markers) = scene.pvp_protection.get(&actor) else {
             return Ok(());
         };
         let [x, y, width, height] = self.hp;
         let fill = assets.sprite(ROSTER, MAIN_HP[usize::from(self.right)])?;
-        for ((name, frame), amount) in [("air", 9), ("down", 8), ("standing", 7)]
+        for ((name, frame), point) in [("air", 9), ("down", 8), ("standing", 7)]
             .into_iter()
-            .zip(remaining)
+            .zip(markers)
         {
-            let Some(amount) = amount else { continue };
+            let Some(point) = point else { continue };
             // 与血槽使用同一个像素截断入口，避免由比例倒算和二次取整带来的偏移。
-            let extent = GaugeValue {
-                current: hp.current - amount,
-                ..hp
-            }
-            .extent(width);
+            let extent = point.extent(width);
             let tip = if self.right { width - extent } else { extent };
             let sprite = assets.sprite(REVISION, frame)?;
             // 沿实际血槽轮廓找上沿，跨过阶梯时三角尖端仍对齐同一列。
             let col = tip.min(width - 1) as usize * fill.width / width as usize;
-            let top = if frame == 8 && remaining[0].is_some() {
+            let top = if frame == 8 {
                 y + height
             } else {
                 y + fill
@@ -320,7 +315,7 @@ impl Slot {
                 (w - 2 * inset) as u16,
                 if self.right { 2 } else { 0 },
             )?;
-            return self.markers(scene, assets, key, f.seat.actor, f.gauges[0]);
+            return self.markers(scene, assets, key, f.seat.actor);
         }
         let name_y = y - 16;
         let badge = if let Some(rank) = f.rank {
@@ -377,7 +372,7 @@ impl DungeonScene {
         let mut sides = [Vec::new(), Vec::new()];
         // 擂台所有视角只画当轮出战席。多人组队按入场名册判断，死亡和观察者都不改变布局。
         let relay = room.state.mode == 2;
-        let main_pair = relay
+        let main_pair = room.practice() || relay
             || room
                 .seats
                 .changes
@@ -420,9 +415,26 @@ impl DungeonScene {
                 focus: focus == Some(seat.actor),
             });
         }
+        // B1D5EE 的一号席为本地虚拟用户，不加入频道用户表，头像和槽值直接读该 APC。
+        if let Some((apc, view)) = self.practice_fighter() {
+            let r = &apc.player.runtime;
+            sides[1].push(Fighter {
+                seat: PvpSeatInfo { seat: 1, team: 2, actor: apc.identity()[1] },
+                who: &view.character,
+                gauges: [
+                    GaugeValue { current: r.hp.value, maximum: r.attributes.integer("[hp max]")? },
+                    GaugeValue { current: apc.player.usage.mp.value, maximum: r.attributes.integer("[mp max]")? },
+                ],
+                dead: r.hp.dead,
+                rank: None,
+                focus: false,
+            });
+        }
         let view = scene.screen_view();
         let main = assets.sprite(ROSTER, 0)?;
-        let half = (view.width / 2).min(main.canvas[0] / 2);
+        // 练习场右边保留原训练菜单的点击区。按 VS 中线收拢，避免遮挡陪练的头像与血槽。
+        let margin = if room.practice() { practice::TAB_WIDTH } else { 0 };
+        let half = (view.width / 2 - margin).min(main.canvas[0] / 2);
         // 触屏的三个入口随比赛时钟下移后，顶部与桌面同样从第一排血条开始。
         let top = Positions::FIRST_Y;
         let inset = (main.trim[0] * half + 200) / 400;
@@ -463,8 +475,8 @@ impl DungeonScene {
         }
         for (side, members) in sides.into_iter().enumerate() {
             let right = side != 0;
-            let left = if scene.touch_controls {
-                (crate::town::VIEW_WIDTH - 2 * half) / 2
+            let left = if scene.touch_controls || room.practice() {
+                center - half
             } else if right {
                 view.left + view.width - 2 * half
             } else {

@@ -42,6 +42,8 @@ MAP 的 8647 至 8650 是有状态的 ACT 对象。ObjectAction::map_layers 检�
 
 ## 6804 骷髅凯恩
 
+8671 的子物件出场、同帧销毁和接触判定见[地下城物件的攻击与回收](dungeon-field-attacks.md)。8664、8642 的 ATK 声明与下述 Magic.act 直接施加的眩晕分别处理。
+
 - 56117、61147、61146、61143、61149 的[工厂表](evidence/monster-behavior.tsv)都指向 CNAIMonster，构造 7ACF30，虚表 DF48A4。1066、1067、1068 的[工厂表](evidence/dungeon-objects.tsv)均为 CNSirocoScream，60D3F0，DAC96C +194 → 62F2F0。6804、6805 使用 1066 的 8000 ms，6806 使用 1068 的 15000 ms。未将旧版 CNBabyNugol、CNKingNugol 分支套用到同名的新怪物。
 - 8667、8671 走 5EDFF0 的 CNRDPooledPassiveObject，+194 → 4AAE90。两者都没有自身攻击框。加载器检查角色选择之后调用的创建行为，把这类 ACT 安装为独立的地图实例。KaneRebirthReady.act 检查角色队伍距离不大于 1500，创建高度 400 的 8668 后销毁自身。离屏回放依次观察到 8668、8669、8640。
 - 8671 的 MagicDummy.act 在第 0 帧随机选择一个角色，在其 X 偏移 −300 到 300、Z 偏移 1 处创建 8665，13000 ms 后重新开放触发器。Magic2.act 第 5 帧由 Magic.ptl 发射 8664，回收 8665。4AAF80…4AB28B、4ADDB8 负责追踪。AEBA74、AEBAED 选择创建者，4FA519 → 4FA7E2 通过 15h → 944CEE 建立子对象。托管子对象保留地图来源，异常状态不借用房主智力。
@@ -106,7 +108,7 @@ MAP 的 8647 至 8650 是有状态的 ACT 对象。ObjectAction::map_layers 检�
 
 - 窗口采样的主要长帧在 `Battle::create_summons`。先前只对连续同来源的召唤复用模板，变身时 40 个来源不同，各自解析 Monster.lst、MOB 和攻击动作引用的 OBJ。现在地图、箱子和召唤共用目录，在房间内按怪物编号、等级、继承值、技能等级和 APC 的最终伤害倍率复用不可变模板。登记、队伍、控制权、坐标、生命和动作仍由每个实例独立持有。
 - 已注销来源与活动来源共享活动表。末动作和未消失物件首次需要该来源时才展开私有列表。保留已回收物件的释放请求，空队列不再逐受体分派。图形身份和层均未变时沿用上一帧次序，按新纵深稳定排序，新增、离场、调层或输入顺序改变仍检查引用。
-- 运行 `cargo build --locked --offline -p dnf-server --bin dnf-server` 和 `cargo build --locked --offline -p dnf-client --bin dnf-client --features probe`，再运行 `.venv/bin/python tools/benchmark_screaming_cave_window.py 新目录 --frames 10000`。使用临时 TLS、SQLite 和频道，通过角色登录、王者级入口、前四房频道清场和方向键过图到达第五图。可加 `--natural` 用常规客户端保留自然 AI，或用 `--steps` 在启动窗口前向左移动。压测同时要求 `probe_attack=61147,3,40` 和单次 `probe_spawn=61146,40`，并检查 IOSurface 回读。
+- 运行 `cargo build --locked --offline -p dnf-server --bin dnf-server` 和 `cargo build --locked --offline -p dnf-client --bin dnf-client --features probe`，再运行 `.venv/bin/python tools/benchmark_screaming_cave_window.py 新目录 --frames 10000`。使用临时 TLS、独立 MySQL 测试库和频道，通过角色登录、王者级入口、前四房频道清场和方向键过图到达第五图。可加 `--natural` 用常规客户端保留自然 AI，或用 `--steps` 在启动窗口前向左移动。压测同时要求 `probe_attack=61147,3,40` 和单次 `probe_spawn=61146,40`，并检查 IOSurface 回读。
 - 本机 Apple M3，1280×960 Metal 窗口，640×480 逻辑画布，关闭垂直同步。相同临时 60 级角色站在入口，保留被击、HUD、网络和音频。每轮 10000 帧，修改前后各三轮中位数。原始日志及程序摘要在 `artifacts/screaming-cave/window-6805/`。before 为仅加入探针，after 为模板及指令优化的两轮中间验证，final 为包含退场和绘制优化的三轮最终结果。
 
 | 指标 | 修改前 | 修改后 |

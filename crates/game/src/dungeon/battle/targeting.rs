@@ -4,6 +4,8 @@ use crate::global::object::{GetState, IsInCategory};
 use crate::global::status::IsValidActiveStatus;
 use super::*;
 mod revenge;
+mod script;
+mod kinol;
 pub(super) use revenge::Alert;
 use crate::action::Key;
 use crate::character::active_status::ActiveStatus;
@@ -247,6 +249,7 @@ impl Monster {
 
     /// +2430 按完整身份读取现时坐标，目标已离场时跳过本次攻击。
     pub(super) fn live_target(&self, player: &PlayerCharacter, party: &PartyFrame<'_>, apcs: &[Apc]) -> Option<([u16; 2], [i32; 3])> {
+        if let Some(focus)=self.creature_focus(){return Some(focus);}
         match self.control.target? {
             Key::Character(id) => std::iter::once(player).chain(party.others.iter().copied())
                 .chain(apcs.iter().filter(|a| !a.acknowledged && !a.unsummoning()).map(|a| &a.player))
@@ -384,6 +387,7 @@ impl Monster {
         now: i32,
     ) -> Result<()> {
         if self.hp <= 0 || self.acknowledged || self.data.doll.is_some() || nonblocking_monster(self.info.monster_index) { return Ok(()); }
+        if self.creature_focus().is_some(){return Ok(())}
         if self.air_healer() || self.info.monster_index==60025 || self.tracking_prey(party,now)? {return Ok(());}
         let actors = Self::active_targets(player, party, apcs);
         if let Some(key)=self.golem.as_ref().and_then(|g|g.focus) {
@@ -419,7 +423,6 @@ impl Monster {
             if selected.assigned {self.assign_ai_target(selected.index.and_then(|i|actors[i].key()), now, selected.changed);}
             return Ok(());
         }
-        let focus = self.command_focus(now);
         let allies = party.before.iter().chain(party.after).filter(|m| !m.acknowledged && m.team() == self.team() && self.sees(m.position())).collect::<Vec<_>>();
         let indices = candidates.iter().enumerate().filter_map(|(i,c)|c.participates().then_some(i)).collect::<Vec<_>>();
         let values = indices.iter().map(|&i| {
@@ -454,11 +457,7 @@ impl Monster {
             };
             candidates[index].score = self.targeting.score(&input);
         }
-        let mut selected = crate::global::object::FindEnemyTarget(self.native_ai_mode.mode, allowed, current, &candidates);
-        if let Some(focus) = focus && let Some(index) = actors.iter().enumerate().find_map(|(i,t)| {
-            let same = matches!(t.key(), Some(Key::Character(id) | Key::Monster(id)) if id == focus);
-            (same && candidates[i].participates() && !candidates[i].excluded && !candidates[i].out_of_targetting).then_some(i)
-        }) {selected.index=Some(index); selected.changed=current!=Some(index);}
+        let selected = crate::global::object::FindEnemyTarget(self.native_ai_mode.mode, allowed, current, &candidates);
         if selected.assigned {self.assign_ai_target(selected.index.and_then(|i|actors[i].key()), now, selected.changed);}
         Ok(())
     }
@@ -526,6 +525,7 @@ impl Battle {
                 if let Key::Character(id) | Key::Monster(id) = *key {m.forget_damage_source(id);}
             }
             // 505D10 的移除通知直接清引用，不调用 +654，不更改目标时钟或发布 20h。
+            m.retain_script_targets(|key| present.contains(&key));
             m.control.target = m.control.target.filter(|key|present.contains(key));
             m.control.recent_attacker = m.control.recent_attacker.filter(|key|present.contains(key));
             m.target_order = self.target_registry.ranks.clone();

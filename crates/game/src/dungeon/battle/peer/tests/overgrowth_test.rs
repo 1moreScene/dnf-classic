@@ -171,7 +171,7 @@ fn noirpera_succubus_original_ai_modes()->Result<()> {
     for row in evidence()?["original_succubus_ai_modes"].as_array().context("missing succubus AI oracle")? {
         let mut info=info.clone();info.monster_type=row["role"].as_u64().unwrap() as u8;
         let mut m=Monster::spawn(data.clone(),info,[321,230,0],true,0)?;
-        assert!(m.native.sounds.contains(&"SUCCUBUS_01"));
+        assert!(m.object_audio().any(|event| event == (-1, Some("SUCCUBUS_01"))));
         m.native_ai_mode.mode=row["mode"].as_i64().unwrap() as i32;
         m.native_ai_mode.pattern=row["pattern"].as_i64().unwrap() as i32;
         m.advance_factory_pursuit(row["target"].as_bool().unwrap(),0,||panic!())?;

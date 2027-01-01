@@ -29,13 +29,14 @@ use std::{
 };
 
 const TITLE: &str = "物品自助领取";
-const TABS: [(ClaimCategory, &str); 6] = [
-    (ClaimCategory::Equipment, "装备"),
-    (ClaimCategory::Consumable, "消耗品"),
-    (ClaimCategory::Material, "材料"),
-    (ClaimCategory::ExpertMaterial, "副职材料"),
-    (ClaimCategory::Avatar, "装扮"),
-    (ClaimCategory::Emblem, "徽章"),
+const TABS: [(ClaimCategory, i32); 7] = [
+    (ClaimCategory::Equipment, 0x5406),
+    (ClaimCategory::Consumable, 0x5407),
+    (ClaimCategory::Material, 0x5408),
+    (ClaimCategory::ExpertMaterial, 0x5409),
+    (ClaimCategory::Avatar, 0xa445),
+    (ClaimCategory::Emblem, 0xa446),
+    (ClaimCategory::Creature, 0x525f),
 ];
 const CELLS: [i32; 2] = [30, 28];
 const WIDTH: i32 = CELLS[0] * 12;
@@ -86,6 +87,7 @@ struct Preview {
 #[derive(Debug)]
 struct Entry {
     id: u32,
+    category: ClaimCategory,
     name: String,
     search: String,
     deadline: Option<i32>,
@@ -138,7 +140,12 @@ impl ItemClaim {
             else {
                 continue;
             };
-            let Some(index) = TABS.iter().position(|t| t.0 == category) else {
+            // 本体、蛋、装备与消耗品在一个宠物目录下检索，数量输入仍按单件的实际类别决定。
+            let tab = match category {
+                ClaimCategory::CreatureConsumable => ClaimCategory::Creature,
+                other => other,
+            };
+            let Some(index) = TABS.iter().position(|t| t.0 == tab) else {
                 continue;
             };
             let (name, deadline) = if let Some(equ) = catalog.0.get(&id) {
@@ -152,11 +159,14 @@ impl ItemClaim {
                 let stk = &catalog.1.stackables[&id];
                 (
                     stk.name.as_ref(),
-                    (stk.material.is_some() || stk.booster.is_some()).then_some(stk.expiration_date).flatten(),
+                    (stk.material.is_some() || stk.booster.is_some() || category == ClaimCategory::CreatureConsumable)
+                        .then_some(stk.expiration_date).flatten(),
                 )
             };
             // 部分礼包 STK 直写英文，原版 stackable.txt 另有同编号中文名，保留两种检索。
-            let localized = if matches!(name, Some(dnf_pvf::character::TextValue::Literal { .. }))
+            let localized = if category == ClaimCategory::CreatureConsumable {
+                item_info::creature_text(assets, id, "name")?
+            } else if matches!(name, Some(dnf_pvf::character::TextValue::Literal { .. }))
                 && catalog.1.stackables.get(&id).is_some_and(|s| s.booster.is_some())
             {
                 assets.optional_script_text(&dnf_pvf::character::TextValue::Reference {
@@ -181,6 +191,7 @@ impl ItemClaim {
             };
             pages[index].push(Entry {
                 id,
+                category,
                 name,
                 search,
                 deadline,
@@ -303,7 +314,9 @@ impl ItemClaim {
                     assets,
                 )?;
                 scene.set_items(combo, items)?;
-                SetEnableControl(scene, combo, !(options.is_empty()))?;
+                // 没有下级分类时沿用道场的灰色箭头和文字，避免禁用时显示按下帧。
+                scene.states[combo.index()].grey_disabled_combo = true;
+                SetEnableControl(scene, combo, !options.is_empty())?;
                 offset += width + 3;
             }
         }
@@ -368,21 +381,27 @@ impl ItemClaim {
             },
             focused,
         )?;
-        // WindowCommon.img 的六个 60 像素页签恰好铺满内框，列表和搜索框沿用原边距。
-        let tab_frame = 29;
-        let tab_width = assets.sprite(layout::COMMON, tab_frame)?.canvas[0];
-        let tab_left = x + (WIDTH - TABS.len() as i32 * tab_width) / 2;
+        // 四字页签沿用宽框，其他页签使用宠物栏的窄框，列表和搜索框沿用原边距。
+        let wide = assets.sprite(layout::COMMON, 29)?.canvas[0];
+        let narrow = assets.sprite(layout::COMMON, 110)?.canvas[0];
+        let mut tab_left = x + (WIDTH - wide - (TABS.len() as i32 - 1) * narrow) / 2;
         let mut tabs = Vec::new();
-        for (page, &(_, label)) in TABS.iter().enumerate() {
-            let button = layout::button(
+        for (page, &(category, label)) in TABS.iter().enumerate() {
+            let (tab_frame, width) = if category == ClaimCategory::ExpertMaterial {
+                (29, wide)
+            } else {
+                (110, narrow)
+            };
+            let button = layout::numbered_button(
                 scene,
                 assets,
                 font,
                 &format!("claim:tab:{page}"),
                 label,
-                [tab_left + page as i32 * tab_width, y + 15],
+                [tab_left, y + 15],
                 tab_frame,
             )?;
+            tab_left += width;
             tabs.push(Tab {
                 button,
                 controls: Vec::new(),
@@ -615,7 +634,9 @@ impl GameUi {
                     let maximum = dest.remaining_capacity(id, items);
                     if maximum == 0 {
                         self.inventory_notice(assets, 6222)?;
-                    } else if TABS[self.item_claim.page].0.allows_quantity() {
+                    } else if self.item_claim.directory.as_ref().is_some_and(|pages|
+                        pages[self.item_claim.page].iter().any(|e| e.id == id && e.category.allows_quantity()))
+                    {
                         self.inventory.stack_number = Some(CNRDStackNumberSet {
                             action: StackAction::Claim(id),
                             pointer: scene.pointer.unwrap_or_default(),

@@ -18,7 +18,8 @@ def dependencies(root: Path) -> tuple[set, list]:
     """只收集已核实构造和绘制引用以及当前默认装备的图标，不按目录全量复制。"""
     images = {'sprite/interface/' + name + '.img' for name in (
         'mainhud', 'iteminventorywindow', 'newiteminventory', 'statuswindow', 'statusillust',
-        'newwindowui/titleaccessory')}
+        # 4408B6 登记 60 号图集，A04740 取其 0..10 帧绘制可强化袖珍罐。
+        'danjin_gambling_window', 'newwindowui/titleaccessory')}
     archive = Archive.open(root / 'Script.pvf')
     listing = archive.read('equipment/equipment.lst')
     paths = {int(number): path.replace('\\', '/').lower() for number, path in
@@ -47,7 +48,8 @@ def main() -> None:
     """使用技能重打包并保存来源摘要；不覆盖原客户端或完整 PVF。"""
     root = ROOT / 'dnf-client'
     images, scripts = dependencies(root)
-    report = build(load_sources()['client'], root, images, 'game-ui-resources.json', scripts, prefix='game_ui')
+    report = build(load_sources()['client'], root, images, 'game-ui-resources.json', scripts,
+                   prefix='game_ui', refresh_manifest=True, extend_packages=True)
     current = build(load_sources()['client'], root, {
         'sprite/interface/newwindowui/profile.img',
         'sprite/interface/newwindowui/profile_icon.img',

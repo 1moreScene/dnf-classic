@@ -289,6 +289,42 @@ fn check_factory_recovery(assets: &mut Assets) -> Result<()> {
     Ok(())
 }
 
+/// 5AAEF0 解除高等级异常和加速。普通消耗只启动组冷却，恶毒药剂抵消四抗直至到期。
+#[test]
+fn tower_consumable_factory() -> Result<()> {
+    use ActiveStatus::{Haste, Poison};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut room, mut a) = room_fixture_test::setup(&mut assets, 0)?;
+    let mut times = StackableCoolTimes::default();
+    inflict(&mut a, Poison, 55)?;
+    inflict(&mut a, Haste, 1)?;
+    room.used_stackable(&mut a, &assets.pvf, 6512, 0, &mut times)?;
+    assert!(!a.player.runtime.has_active_status(Poison));
+    assert!(!a.player.runtime.has_active_status(Haste));
+    for id in 6507..=6510 {
+        let now = (id as i32 - 6506) * 10000;
+        let rule = a.catalog.1.stackables[&id].cool_time;
+        assert!(!times.cooling(id, rule, now));
+        room.used_stackable(&mut a, &assets.pvf, id, now, &mut times)?;
+        assert!(times.cooling(id, rule, now + 9999));
+        assert_eq!(a.projection.status_icons(0).count(), 0);
+    }
+    let tags = &dnf_pvf::character::ATTRIBUTE_TAGS[6..10];
+    for name in tags {
+        a.player.runtime.attributes.set_base(name, 38)?;
+    }
+    let now = a.player.runtime.resources.now_ms;
+    room.used_stackable(&mut a, &assets.pvf, 6513, 50000, &mut times)?;
+    for (dt, expected) in [(29999, 0), (30000, 38)] {
+        a.projection.expire_stats(&mut a.player.runtime.attributes, now + dt)?;
+        for name in tags {
+            assert_eq!(a.player.runtime.attributes.integer(name)?, expected);
+        }
+    }
+    Ok(())
+}
+
 /// 独立清单与 Rust 注册集合按编号比较，测试结束帧、等级门、组队和重放。
 #[test]
 #[ignore]

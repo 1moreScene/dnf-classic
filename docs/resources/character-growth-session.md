@@ -2,7 +2,7 @@
 
 ## 角色资料来源
 
-服务端从已选角色的 `characters.level` 和 `characters.grow_type` 取数。选择成功后按背包、USERINFO 子类型 0、PROGRESS、USERINFO 子类型 1 的顺序发送。管理端直接调整等级或转职时仍按后三项的顺序同步。[经验结算](experience.md)单独遵循通知 37 在前的顺序。三个通知使用同一个 SQLite 事务中的数据，完整属性由 [AttributeRecord::for_level](../../crates/game/src/character/attribute_record.rs) 读取本职业 CHR 生成。服务端不接受客户端指定等级、转职或属性。
+服务端从已选角色的 `characters.level` 和 `characters.grow_type` 取数。选择成功后按背包、USERINFO 子类型 0、PROGRESS、USERINFO 子类型 1 的顺序发送。管理端直接调整等级或转职时仍按后三项的顺序同步。[经验结算](experience.md)单独遵循通知 37 在前的顺序。三个通知使用同一个 MySQL 事务中的数据，完整属性由 [AttributeRecord::for_level](../../crates/game/src/character/attribute_record.rs) 读取本职业 CHR 生成。服务端不接受客户端指定等级、转职或属性。
 
 [参考服务端](../../references/Citris60-Server/src/Citris60.Server/Handlers/Core/CharacterHandlers.cs) 的选角流程及 `sendUpdatedStats` 在城镇先发身份再发详情。字段布局核对 [BuildCurrentCharacterInfo、BuildCharacterDetails、BuildProgressUpdate](../../references/Citris60-Server/src/Citris60.Server/Rules/World/WorldAndPvpPackets.cs) 及 [AdaptUserInfo](../../references/Citris60-Server/src/Citris60.Server/Proto/Core/CitrisCompat.cs)。子类型 0 在当前版本的单角色包长为 72 字节加角色名、宠物名、公会名的字节数和每行 14 字节外观。服务端只写已有的角色和穿戴资料，其余尚未接入的字段使用空记录。
 
@@ -31,7 +31,7 @@
 ## 复验
 
 - `.venv/Scripts/python.exe -X utf8 tools/character_growth_session_evidence.py` 复核原指令、虚表和引用文件。
-- 构建默认 `dnf-server`、`dnf-client` 和 `pvf-tool` 后运行 `.venv/Scripts/python.exe -X utf8 tests/test_growth_session.py -v`。使用隔离 SQLite、真实频道及离屏正式客户端。除专门验证旧详情之后收到新身份的用例外，代理只按命令时序修改测试库，服务器通知原样转发。各检查点将 36 项基础值与隔离执行的原指令逐项比较，并检查实际 HUD、城镇头顶、M 窗口文字和重进后的数值。
+- 构建默认 `dnf-server`、`dnf-client` 和 `pvf-tool` 后运行 `.venv/Scripts/python.exe -X utf8 tests/test_growth_session.py -v`。使用隔离 MySQL、真实频道及离屏正式客户端。除专门验证旧详情之后收到新身份的用例外，代理只按命令时序修改测试库，服务器通知原样转发。各检查点将 36 项基础值与隔离执行的原指令逐项比较，并检查实际 HUD、城镇头顶、M 窗口文字和重进后的数值。
 - [协议回归](../../tests/test_player_data.py)覆盖同低字节不同 ActorId、远端更新、重复身份、非法成长、截断和尾部多余字节。成长与正式会话检查已纳入 [verify_character_session.py](../../tools/verify_character_session.py)。
 
 本页的原始会话验证使用鬼剑士。经验、SP 和在线升级见[后续验证](experience.md)。此处的转职资料替换不包含转职任务或觉醒流程。未运行原客户端整机联机比较。

@@ -141,6 +141,7 @@ impl Overlay {
                 && self.geo.circles.iter()
                     .chain(self.context.commands.iter().flatten().map(|(_, p)| p))
                     .chain(self.context.recovery.iter().map(|p| &p.circle))
+                    .chain(self.creature.iter().map(|b| &b.circle))
                     .all(|&[u, v, size]| size <= 0 || !super::hit(
                         [u.clamp(x, x + width), v.clamp(y, y + 30)], [u, v], size,
                     ))
@@ -432,7 +433,7 @@ impl Overlay {
         if self.editing() {
             DrawBox(c, geo.left, 0, geo.right - geo.left, 480, [7, 5, 8, 116])
         }
-        if !matches!(self.layout.mode, super::Mode::Reserve(_)) {
+        if !matches!(self.layout.mode, super::Mode::Reserve(_) | super::Mode::Revive(_)) {
             self.art.stick(
                 c,
                 self.layout.center,
@@ -491,6 +492,9 @@ impl Overlay {
                 c, [ax, (ay + d / 3).min(bottom - d / 5)], [x, bottom],
                 d * 3 / 4, self.context.now.saturating_sub(p.since), alpha,
             );
+        }
+        if let Some(button) = self.creature {
+            self.draw_creature(c, a, button)?;
         }
         if let Some(commands) = self.context.commands {
             for (i, (cmd, [x, y, d])) in commands.into_iter().enumerate() {
@@ -559,6 +563,23 @@ impl Overlay {
             &self.art.wheels[if pressed { 2 } else { 0 }], [x, y], [-256; 2],
             d as f32 / 416., TouchImage::Ring(0), crate::global::draw::ALPHA(i32::from(alpha)).to_le_bytes(),
         );
+    }
+
+    /// 触屏以原版种类头像区分宠物。蓄力槽在键内按同一比例缩放，保留两段各自的颜色。
+    fn draw_creature(&self, c: &mut Canvas, a: &mut Assets, button: super::creature::Button) -> Result<()> {
+        let [x, y, d] = button.circle;
+        let pressed = button.finger.is_some();
+        let alpha = if pressed { 255 } else { self.geo.alpha[3] };
+        self.prompt_base(c, button.circle, pressed, alpha);
+        let head = ("interface/creatureheadicon.img", i32::try_from(button.key.species)? - 1);
+        icon(c, a, &head, [x, y], d * 2 / 3, if button.key.ready { alpha } else { alpha / 2 })?;
+        if let Some((frame, width)) = button.key.charge {
+            let ring = self.art.creature_charge.image(a, frame, width)?;
+            let radius = ring.width as i32 / 2;
+            let tint = crate::global::draw::ALPHA(i32::from(alpha)).to_le_bytes();
+            c.touch_sprite(&ring, [x, y], [-radius; 2], d as f32 / ring.width as f32, TouchImage::Icon, tint);
+        }
+        Ok(())
     }
 }
 

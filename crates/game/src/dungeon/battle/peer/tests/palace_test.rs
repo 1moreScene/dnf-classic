@@ -98,7 +98,16 @@ fn palace_lord_clocks() -> Result<()> {
     }
     for actor in [m, observer] {
         actor.confirm_death()?;
-        assert_eq!(actor.object_audio().collect::<Vec<_>>(), [(0xb1fe,None), (0xb1ff,None), (0xb200,None)]);
+        // 城主停止三个动作组后，构造器登记的死亡语音走独立组。重复确认不得再次播放。
+        assert_eq!(
+            actor.object_audio().collect::<Vec<_>>(),
+            [
+                (0xb1fe, None),
+                (0xb1ff, None),
+                (0xb200, None),
+                (-1, Some("ZIEG_DIE_VOICE")),
+            ]
+        );
         actor.confirm_death()?;
         assert!(actor.object_audio().next().is_none());
     }

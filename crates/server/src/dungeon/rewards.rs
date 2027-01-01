@@ -1,9 +1,12 @@
 //! 复用 Citris60-Server 的怪物经验参考表、经验倍率、普通金币表和免费翻牌的金币计算。
 mod buildings;
 mod tower;
+mod warroom;
 mod cards;
+mod clear_experience;
 pub(super) mod loot;
 pub(super) use cards::ClearCards;
+pub(super) use clear_experience::{ClearBonuses, ClearEvents};
 use super::*;
 use dnf_protocol::{
     dungeon::{GroundItem, MapMonster},
@@ -123,24 +126,6 @@ pub(super) struct Settlement {
     pub(super) paid_max: u32,
 }
 
-impl Settlement {
-    /// CalculateCitrisBaseClearExp 的频道和装扮分项分别取整。达到等级上限时不再发经验。
-    pub(super) fn apply_bonuses(&mut self, level: u8, percent: u32, avatar: bool, members: usize) {
-        if level >= dnf_game::character::experience::CHARACTER_LEVEL_LIMIT {
-            return;
-        }
-        let base = self.reward.base;
-        if percent != 0 {
-            self.reward.channel =
-                ((f64::from(base) * f64::from(percent as f32 / 100.)) as u32).max(1);
-        }
-        if avatar {
-            let rate = if members > 1 { 5 } else { 2 };
-            self.reward.avatar = (u64::from(base) * rate / 100).max(1) as u32;
-        }
-    }
-}
-
 /// 从已解析的标签读取某一列的倍率。
 fn rate(doc: &Doc, field: &str, n: usize) -> Result<f64> {
     Ok(doc
@@ -202,7 +187,8 @@ impl RewardRules {
         monster: Option<&MapMonster>,
         count: u32,
     ) -> Result<u32> {
-        if hero >= dnf_game::character::experience::CHARACTER_LEVEL_LIMIT {
+        // 满级击杀不产生增量。通关仍需为通知 35 生成完整的评分明细，入账另行封顶。
+        if monster.is_some() && hero >= dnf_game::character::experience::CHARACTER_LEVEL_LIMIT {
             return Ok(0);
         }
         let base = EXPERIENCE
@@ -401,7 +387,8 @@ impl RewardRules {
         let base = self.experience(entry, hero, members, level, None, kills.iter().sum())?;
         let extra = (f64::from(base) * bonus) as u32;
         let (unit, spread) = self.gold(level)?;
-        let mult = rate(&self.clear, "[dungeon difficulty gold drop bonusrate]", 0)?
+        // GenerateClearCards 按本次请求的难度查表，免费牌金额和黄金牌上限使用相同基数。
+        let mult = rate(&self.clear, "[dungeon difficulty gold drop bonusrate]", usize::from(entry.difficulty()))?
             * rate(&self.clear, "[party member drop bonusrate]", members - 1)?
             * (1. + bonus);
         let weighted = kills[0] + kills[2] + 2 * kills[1] + 4 * kills[3];
@@ -418,7 +405,8 @@ impl RewardRules {
             base,
             rank: extra,
             party: self.party_bonus(base, members)?,
-            cost: cost.integer(i + 1)?.try_into()?,
+            // AA6ACA 不允许选第二排时，发牌、扣费及全员已选检查均复用仅免费牌的分支。
+            cost: if entry.script().gold_card_use() { cost.integer(i + 1)?.try_into()? } else { 0 },
             ..Default::default()
         };
         Ok(Settlement {
@@ -550,7 +538,7 @@ pub(super) fn plan_instance(
         for item in plan.iter().filter(|_|write) {
             tx.execute(
                 "INSERT INTO character_items(character_id,space,slot,item_id,additional,expires_at,acquired_at) VALUES(?1,?7,?2,?3,?4,?5,?6)
-                 ON CONFLICT(character_id,space,slot) DO UPDATE SET additional=excluded.additional",
+                 ON DUPLICATE KEY UPDATE additional=VALUES(additional)",
                 params![id, item.slot, index, item.additional, end, acquired, dest.space],
             )?;
         }

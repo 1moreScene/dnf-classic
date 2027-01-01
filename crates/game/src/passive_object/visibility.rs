@@ -7,6 +7,8 @@ use serde::Serialize;
 pub struct ObjectScene {
     pub event: Option<i32>,
     pub mode: Option<i32>,
+    /// 429EEB 写入的本层编号。没有收到塔层通知的场景不构造层数附层。
+    pub tower_floor: Option<u16>,
     pub observer: bool,
     pub room: Option<u16>,
     pub local_seat: Option<u8>,

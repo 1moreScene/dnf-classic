@@ -448,6 +448,7 @@ fn gunner_punisher_lifecycle() -> Result<()> {
 fn gunner_punisher_release() -> Result<()> {
     let a = crate::test_archive()?;
     let map = CNRDMap {
+        original_gate_cells: Default::default(),
         tiles: vec![vec![[0; 14]; 80]; 30],
         extended_tiles: vec![],
         virtual_movable_area: vec![],

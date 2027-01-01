@@ -15,17 +15,28 @@ fn paid_card_atomic() -> Result<()> {
     let fixture = crate::db::TestDatabase::new()?;
     let db = fixture.connect(&[1])?;
     db.execute_batch("INSERT INTO character_progress(character_id,gold) VALUES(1,99)")?;
+    let world = crate::world::World::default();
     let p = ClearCards {
         cost: 100,
         rows: [vec![], vec![(0, 50), (index, seed)]],
         ..Default::default()
     };
-    assert!(p.claim(&db, 1, &rules, 1)?.is_none());
+    let mut free_only = p.clone();
+    free_only.cost = 0;
+    assert!(!free_only.finished());
+    assert!(free_only.claim(&db, &world, 1, &rules, 1)?.is_none());
+    free_only.selected[0] = Some((0, 0));
+    assert!(free_only.finished());
+    free_only.cost = p.cost;
+    assert!(!free_only.finished());
+    free_only.selected[1] = Some((0, 2));
+    assert!(free_only.finished());
+    assert!(p.claim(&db, &world, 1, &rules, 1)?.is_none());
     db.execute_batch("UPDATE character_progress SET gold=100;")?;
     for slot in 9..=40 {
         db.execute("INSERT INTO character_items(character_id,space,slot,item_id,additional) VALUES(1,0,?1,?2,0)",params![slot,index])?;
     }
-    assert_eq!(p.claim(&db, 1, &rules, 1)?.unwrap().len(), 1);
+    assert_eq!(p.claim(&db, &world, 1, &rules, 1)?.unwrap().len(), 1);
     assert_eq!(
         db.query_row(
             "SELECT item_id, additional FROM character_mail",
@@ -42,7 +53,7 @@ fn paid_card_atomic() -> Result<()> {
     assert_eq!(gold()?, 50);
     db.execute_batch("UPDATE character_progress SET gold=100;")?;
     db.execute_batch("DELETE FROM character_items WHERE slot=40")?;
-    assert_eq!(p.claim(&db, 1, &rules, 1)?.unwrap().len(), 2);
+    assert_eq!(p.claim(&db, &world, 1, &rules, 1)?.unwrap().len(), 2);
     assert_eq!(gold()?, 50);
     assert_eq!(
         db.query_row(
@@ -60,9 +71,9 @@ fn paid_card_atomic() -> Result<()> {
         amplify: [0, dnf_game::inventory::UNPURIFIED],
         ..Default::default()
     };
-    assert!(marked.claim(&db, 1, &rules, 1)?.is_none());
+    assert!(marked.claim(&db, &world, 1, &rules, 1)?.is_none());
     db.execute_batch("UPDATE character_progress SET gold=100;")?;
-    assert!(marked.claim(&db, 1, &rules, 1)?.unwrap().is_empty());
+    assert!(marked.claim(&db, &world, 1, &rules, 1)?.unwrap().is_empty());
     assert_eq!(
         db.query_row(
             "SELECT enhance_type FROM character_mail WHERE item_id=27106 ORDER BY id DESC LIMIT 1",
@@ -74,7 +85,7 @@ fn paid_card_atomic() -> Result<()> {
     db.execute("DELETE FROM character_items WHERE slot=40", [])?;
     db.execute("UPDATE character_progress SET gold=100", [])?;
     let frames = marked
-        .claim(&db, 1, &rules, 1)?
+        .claim(&db, &world, 1, &rules, 1)?
         .context("missing marked equipment")?;
     assert!(frames.iter().any(|f| {
         dnf_protocol::inventory::ItemList::parse(&f.body, false).is_ok_and(|list| {

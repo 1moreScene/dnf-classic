@@ -1,6 +1,6 @@
 //! CNExplosiveOil、CNOlreksExplosiveOil、CNBentinckExplosiveOil 共用 6B8340、6B83A0 和 6B7FC0。
-use crate::global::animation::IsEnd;
 use super::*;
+use crate::global::animation::IsEnd;
 use crate::{action::Key, combat::damage::AttackerDamageProperties};
 use dnf_protocol::peer::{ObjectDirection, StationaryObjectPacket};
 
@@ -71,21 +71,35 @@ impl Definition {
 }
 
 impl factory::Class {
-    /// 两个派生类使用同一个受击、绘制、计时和移除回调。
+    /// 基类和两个派生类使用同一个受击、绘制、计时和移除回调。
     fn explosive_oil(&self) -> Option<&Definition> {
         match self {
-            Self::CNOlreksExplosiveOil(def) | Self::CNBentinckExplosiveOil(def) => Some(def),
+            Self::CNExplosiveOil(def)
+            | Self::CNOlreksExplosiveOil(def)
+            | Self::CNBentinckExplosiveOil(def) => Some(def),
             _ => None,
         }
     }
 }
 #[derive(Default)]
 pub(super) struct State {
+    /// 4AA360 建立时保存直接父对象是否为无投放者的油迹，油迹注销后仍按场地攻击判交。
+    pub(super) field: bool,
     creator: Option<Identity>,
     master: Option<Key>,
     stats: Option<AttackerDamageProperties>,
     pending: bool,
     accepted: usize,
+}
+impl State {
+    /// 6B83E0 清除投放者之后由油迹直接创建的爆炸和地火，不再算作投手的攻击。
+    pub(super) fn from_parent(parent: Option<&PassiveObject>) -> Self {
+        Self {
+            field: parent
+                .is_some_and(|o| matches!(o.definition.class, factory::Class::CNExplosiveOil(_))),
+            ..Default::default()
+        }
+    }
 }
 impl PassiveObject {
     /// 6B8480、6B8540 保存原创建者，6B7F90 在其注销后清引用，点火者不能替代投放者。
@@ -125,13 +139,16 @@ impl PassiveObject {
         }
         Some(())
     }
-    /// 6B8480 保留当前创建者并切队伍 100，6B8540 清当前创建者并切队伍 201。显示 ANI 独立于受击主体。
+    /// 6B83E0 不写 +89C，两个派生类 6B8480、6B8540 才保存投放者。显示 ANI 独立于受击主体。
     pub(super) fn start_explosive_oil(&mut self, now: i32) -> Result<()> {
         let Some(p) = self.definition.class.explosive_oil() else {
             return Ok(());
         };
-        self.oil.master = self.master;
-        self.oil.creator = self.master.and_then(|key| match key {
+        self.oil.master = match self.definition.class {
+            factory::Class::CNExplosiveOil(_) => None,
+            _ => self.master,
+        };
+        self.oil.creator = self.oil.master.and_then(|key| match key {
             Key::Character(id) | Key::Monster(id) => Some(id),
             _ => self
                 .scene
@@ -139,7 +156,9 @@ impl PassiveObject {
                 .find(|c| c.key == key)
                 .and_then(|c| c.network),
         });
-        self.attached.push(p.clip.start(now, 0.)?);
+        // 51C602 先遍历全场的 +1C。油迹的 +190（6B82A0）在这一遍绘制 +880，
+        // 51C629 才画角色和物件主体。保留 OBJ 的普通层与 Dummy 的受击框。
+        p.clip.addCustomAnimation(&mut self.attached, now, true)?;
         if matches!(
             self.definition.class,
             factory::Class::CNBentinckExplosiveOil(_)
@@ -148,12 +167,35 @@ impl PassiveObject {
         } else {
             self.team = Some(201);
             self.master = None;
-            self.owner = None;
+            // 普通油迹清 +528 后仍保留对象表所属角色，供后继按实例键继承队伍。
+            if matches!(
+                self.definition.class,
+                factory::Class::CNOlreksExplosiveOil(_)
+            ) {
+                self.owner = None;
+            }
         }
         self.attack_enabled = false;
         self.damage_box_enabled = true;
         Ok(())
     }
+
+    /// 6B820E 通过本体 +2CC 调用 4FA8F0。4FA927 将方向 4 换成当前朝向，并在 4FA973 翻转 X。
+    fn oil_direction(&self) -> ObjectDirection {
+        if matches!(self.definition.class, factory::Class::CNExplosiveOil(_)) {
+            self.motion.right.into()
+        } else {
+            ObjectDirection::Neutral
+        }
+    }
+    /// 4A771B 再调一次 +190。6B82A0 忽略阶段，重用 4A7513 已绘制的 +880，淡出时两次混合均可见。
+    pub fn ground_overlay(&self) -> Option<&AttachedAnimation> {
+        let oil = self.definition.class.explosive_oil()?;
+        self.attached
+            .iter()
+            .find(|a| a.ground && oil.clip.owns(&a.clock))
+    }
+
     /// 6B82E0 在显示 ANI 结束时移除；远端等待原 17，以保留到包前的点燃来源。
     pub(super) fn advance_explosive_oil(&mut self) -> Result<()> {
         if self.is_explosive_oil()
@@ -183,6 +225,7 @@ impl ObjectWorld {
             let [x, y, z] = o.position();
             let creator = o.oil.creator.or(o.peer_id);
             let master = o.oil.master.unwrap_or(o.candidate().key);
+            let direction = o.oil_direction();
             let mut draw = || {
                 crate::random::next_time_random(
                     None,
@@ -197,7 +240,16 @@ impl ObjectWorld {
                     o.peer_id,
                     child.clone(),
                     *level,
-                    [x + dx, y + dy, z],
+                    [
+                        x + if direction == ObjectDirection::Left {
+                            -dx
+                        } else {
+                            dx
+                        },
+                        y + dy,
+                        z,
+                    ],
+                    direction,
                     o.oil.stats.clone(),
                 ));
             };
@@ -219,10 +271,12 @@ impl ObjectWorld {
             }
             o.destroy()?;
         }
-        for (creator, master, controller, definition, level, position, stats) in children {
+        for (creator, master, controller, definition, level, position, direction, stats) in children
+        {
             let master = Some(master);
             let id = if let (Some(parent), Some(control)) = (creator, controller) {
-                crate::global::projectile::SendCreatePassiveObjectPacketFromPassivePos(self,
+                crate::global::projectile::SendCreatePassiveObjectPacketFromPassivePos(
+                    self,
                     parent,
                     control[0],
                     ObjectSpawn {
@@ -231,11 +285,21 @@ impl ObjectWorld {
                         master,
                     },
                     position,
-                    ObjectDirection::Neutral,
+                    direction,
                     now,
                 )?
             } else {
-                self.create_at_level(definition, position.map(|v| v as f32), false, now, level)?
+                self.stationary_with_binding(
+                    ObjectSpawn {
+                        definition,
+                        level,
+                        master,
+                    },
+                    position,
+                    direction == ObjectDirection::Right,
+                    now,
+                    None,
+                )?
             };
             if let Some(stats) = stats {
                 self.instances
@@ -255,7 +319,6 @@ impl ObjectWorld {
     ) -> Result<bool> {
         if !self.remote
             || p.identity[1] == u16::MAX
-            || p.direction != ObjectDirection::Neutral
             || self.instances.iter().any(|o| o.peer_id == Some(p.identity))
         {
             return Ok(false);
@@ -265,13 +328,19 @@ impl ObjectWorld {
             if o.dead
                 || !o.remote
                 || o.oil.creator.or(o.peer_id) != p.owner
+                || o.oil_direction() != p.direction
                 || o.peer_id.is_none_or(|id| id[0] != p.identity[0])
             {
                 return None;
             }
             let [x, y, z] = o.position();
             let [px, py, pz] = p.position.map(i32::from);
-            if !(-40..40).contains(&(px - x)) || !(-30..30).contains(&(py - y)) || pz != z {
+            let dx = if p.direction == ObjectDirection::Left {
+                x - px
+            } else {
+                px - x
+            };
+            if !(-40..40).contains(&dx) || !(-30..30).contains(&(py - y)) || pz != z {
                 return None;
             }
             let d = &o.definition.document.int_data;
@@ -293,7 +362,7 @@ impl ObjectWorld {
                 master: Some(master),
             },
             p.position.map(i32::from),
-            false,
+            p.direction == ObjectDirection::Right,
             now,
             p.identity[0],
             Some(p.identity[1]),

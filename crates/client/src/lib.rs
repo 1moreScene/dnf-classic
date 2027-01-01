@@ -26,6 +26,7 @@ pub mod canvas;
 pub mod characters;
 mod control_windows;
 mod controls;
+mod creature;
 pub mod cursor;
 pub mod dialog;
 mod dungeon;

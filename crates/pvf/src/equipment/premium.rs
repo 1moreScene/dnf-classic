@@ -1,6 +1,8 @@
 //! premiumlist.etc 的期限与效果分别索引，不能从商品名推断天数。
 use super::*;
 
+pub const PRIVATE_STORE: u8 = 8;
+pub const AUCTION_COUPON: u8 = 29;
 pub const MONARCH: u8 = 22;
 pub const EXPERT: u8 = 27;
 pub const LETHE: u8 = 33;
@@ -8,6 +10,8 @@ pub const LETHE_CONFIRM: u32 = 195;
 
 // Citris60-Server PremiumRules.Bindings 的物品、期限、功能三元组。
 const CONTRACTS: &[(u32, u8, u8)] = &[
+    (137, 30, AUCTION_COUPON),
+    (193, 30, AUCTION_COUPON),
     (30, 17, MONARCH),
     (31, 18, MONARCH),
     (32, 19, MONARCH),
@@ -36,6 +40,7 @@ const CONTRACTS: &[(u32, u8, u8)] = &[
 pub struct PremiumRules {
     contracts: BTreeMap<u32, (u8, u32)>,
     equipment: BTreeMap<u8, u8>,
+    experience: BTreeMap<u8, u16>,
     pub skill_allowance: u8,
 }
 impl PremiumRules {
@@ -79,6 +84,11 @@ impl PremiumRules {
                 "[term]" => {
                     terms.insert(kind, u32::try_from(row.integer(0)?)?);
                 }
+                "[exp]" => {
+                    let percent = u16::try_from(row.integer(0)?)?;
+                    ensure!(kind != 0 && percent <= 3650, "invalid premium experience");
+                    rules.experience.insert(kind, percent);
+                }
                 "[over skill]" if kind == EXPERT => {
                     rules.skill_allowance = row.integer(0)?.try_into()?
                 }
@@ -114,6 +124,10 @@ impl PremiumRules {
             rules.contracts.insert(item, (effect, days * 86400));
         }
         Ok(rules)
+    }
+    /// ReadPremiumDefinitions 将通关经验百分比绑定到当前 [type]，不能借用其他服务的数值。
+    pub fn experience_percent(&self, kind: u8) -> Option<u16> {
+        self.experience.get(&kind).copied()
     }
     /// 返回生效权益编号与单件秒数。
     pub fn contract(&self, item: u32) -> Option<(u8, u32)> {

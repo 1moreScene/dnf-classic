@@ -836,10 +836,11 @@ impl CNRDOptionWindow {
         #[cfg(not(mobile_platform))]
         let save_x = {
             let (start, end) = hud_scale::track(assets)?;
-            let button = x + start + end + hud_scale::THUMB_WIDTH;
+            let button = x + start + end + THUMB_WIDTH;
             let gap = (x + dx + 197 - button - width).max(0) / 2;
             let height = assets.sprite(layout::COMMON, 12)?.canvas[1];
-            self.hud_scale.build(scene, assets, font, x, save_y + (height - hud_scale::THUMB_HEIGHT) / 2)?;
+            self.hud_scale
+                .build(scene, assets, font, x, save_y + (height - THUMB_HEIGHT) / 2)?;
             button + gap
         };
         #[cfg(mobile_platform)]
@@ -999,4 +1000,54 @@ impl CNRDOptionWindow {
         }
         Ok(())
     }
+}
+
+// newoptionwindow.img 的 11 号帧画布与实际像素均为 10×15。
+pub(crate) const THUMB_WIDTH: i32 = 10;
+pub(crate) const THUMB_HEIGHT: i32 = 15;
+
+/// 通用设置滑杆沿用原音量轨道、填充和滑块。调用方按自己的数值范围换算位置。
+pub(crate) fn draw_slider(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    key: &str,
+    [x, y]: [i32; 2],
+    width: i32,
+    offset: i32,
+) -> Result<()> {
+    let top = y + 6;
+    // 原背景位于 (-1,19)，取轨道及上下各一像素描边，避开左侧原音效字形。
+    let sx = assets.option_sd.int("volume l edge")? + 1;
+    let sy = assets.option_sd.int("sound volume y")? - 19;
+    let rail = layout::image(
+        scene,
+        assets,
+        &format!("{key}-rail"),
+        IMAGE,
+        36,
+        [x - sx, top - sy],
+    )?;
+    scene.set_image_clip(rail, Some([sx, sy, width + THUMB_WIDTH, 5]))?;
+    let fill = layout::image(scene, assets, &format!("{key}-bar"), IMAGE, 10, [x, top])?;
+    scene.set_image_clip(fill, Some([0, 0, offset, 3]))?;
+    layout::image(
+        scene,
+        assets,
+        &format!("{key}-thumb"),
+        IMAGE,
+        11,
+        [x + offset, y],
+    )?;
+    let slider = scene.add_control(
+        Control::new(
+            key,
+            [x, y],
+            P::Button(Button {
+                path: IMAGE.into(),
+                frames: [-1; 4],
+            }),
+        )?,
+        assets,
+    )?;
+    scene.set_size(slider, [width + THUMB_WIDTH, THUMB_HEIGHT])
 }

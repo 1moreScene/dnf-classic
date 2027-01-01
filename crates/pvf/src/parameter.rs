@@ -116,9 +116,41 @@ pub struct PvpEqualization {
     rows: Vec<[f32; 13]>,
     pub skill_damage_rate: f32,
     pub reference_level: i32,
+    /// 441A70 不含场景 3。地下城只共享列换算，562760 不执行决斗场的成长重算。
+    pub dungeon_revision: bool,
 }
 
 impl PvpEqualization {
+    /// 5879C0、44A0D0 取 character 分表。场景 3 未登记决斗场基准行和技能伤害倍率。
+    pub fn for_revision(table: &crate::town::dungeon::RevisionTable) -> Result<Self> {
+        ensure!(!table.character.is_empty(), "missing character revision rows");
+        Ok(Self {
+            rows: table.character.clone(),
+            skill_damage_rate: 1.,
+            reference_level: -1,
+            dungeon_revision: true,
+        })
+    }
+
+    /// B27FE0 按战场档位取等级行。56294E…56296E 的模式 6 使用 44C813 装入的技能伤害倍率。
+    pub fn for_war_room(
+        archive: &crate::Archive,
+        level: &crate::town::dungeon::WarRoomLevel,
+    ) -> Result<Self> {
+        let etc = EtcParameterDocument::parse(&archive.read("etc/etcparameter.etc")?)?;
+        let [skill_damage_rate] = etc.declarations.iter().rev()
+            .find(|p|p.tag == "[PVP skill damage equalization rate]")
+            .context("missing skill damage equalization rate")?.floats()?;
+        ensure!(level.rows.len() == 99 && (1..=99).contains(&level.basis),
+            "invalid war room equalization");
+        Ok(Self {
+            rows: level.rows.clone(),
+            reference_level: level.basis.into(),
+            skill_damage_rate,
+            dungeon_revision: false,
+        })
+    }
+
     /// B1AF30 的未登记对象取单位倍率，已登记等级限制在表内。
     pub fn row(&self, level: i32) -> [f32; 13] {
         if level == -1 {
@@ -221,6 +253,24 @@ fn upgrade_rows(field: &ParameterDeclaration, season2: bool) -> Result<(Vec<i32>
 }
 
 impl EtcParameterDocument {
+    /// 44C919..44C99F 先清空再逐个登记名称。A22BA1 按完整字符串比对，4 号表对应 etc.txt。
+    pub fn prohibited_names(
+        &self,
+        table: &std::collections::BTreeMap<String, String>,
+    ) -> Result<std::collections::BTreeSet<String>> {
+        let Some(row) = self.declarations.iter().rev().find(|d| d.tag == "[prohibited name]") else {
+            return Ok(Default::default());
+        };
+        row.values.iter().map(|value| match value {
+            ParameterValue::Text(TextValue::Literal { text }) => Ok(text.clone()),
+            ParameterValue::Text(TextValue::Reference { table: 4, key }) => table
+                .get(key)
+                .cloned()
+                .with_context(|| format!("missing [prohibited name] text {key}")),
+            _ => bail!("invalid [prohibited name] entry"),
+        }).collect()
+    }
+
     /// 108DFA8 与 108DFB8 分别保存普通强化和带异次元选项的光晕。
     pub fn upgrade_effects(&self) -> Result<UpgradeEffects> {
         let field = |tag: &str| {
@@ -265,6 +315,7 @@ impl EtcParameterDocument {
             rows,
             reference_level: reference_level.try_into()?,
             skill_damage_rate,
+            dungeon_revision: false,
         })
     }
 
@@ -468,6 +519,7 @@ impl TowerEqualization {
                 rows,
                 skill_damage_rate,
                 reference_level,
+                dungeon_revision: false,
             }),
             apcs: table("[tower apc equalization]")?,
             monsters: table("[tower monster equalization]")?,

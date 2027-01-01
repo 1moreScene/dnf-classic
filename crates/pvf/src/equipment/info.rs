@@ -41,6 +41,36 @@ pub struct Stackable {
     pub projectile: Option<Box<ThrowItem>>,
 }
 
+/// CreatureRules.ReadCreatureFeedRule 的三列依次为持续秒数、技能蓄力时间的百分比修正和回复点数。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CreatureFeed {
+    pub minimum_level: u8,
+    pub seconds: u32,
+    pub charge_rate: i32,
+    pub restore: u8,
+    pub cooldown_ms: u32,
+}
+
+impl ItemFields {
+    /// 仅解释顶层饲料 STK，改名卡等共用宠物栏的物品不能当作饲料。
+    pub fn creature_feed(&self) -> Result<Option<CreatureFeed>> {
+        if self.value("[stackable type]") != "[feed]" {
+            return Ok(None);
+        }
+        let field = self.field("[int data]").context("missing creature feed data")?;
+        let mut data = field.reader();
+        let seconds = u32::try_from(data.integer()?)?;
+        let charge_rate = data.integer()?;
+        let restore = u8::try_from(data.integer()?)?;
+        let minimum_level = u8::try_from(self.number("[creature minimum level]").unwrap_or_default())?;
+        let cooldown_ms = u32::try_from(self.number("[cool time]").unwrap_or_default())?;
+        ensure!(field.closed && !data.more() && seconds <= 86400 && restore > 0
+            && (-100..=1000).contains(&charge_rate) && cooldown_ms <= 86_400_000,
+            "invalid creature feed data");
+        Ok(Some(CreatureFeed { minimum_level, seconds, charge_rate, restore, cooldown_ms }))
+    }
+}
+
 /// CNDisguiseStackable 的目标来自 npc.lst 或 monster.lst，时长单位为秒。
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
 pub struct DisguiseItem {
@@ -238,6 +268,17 @@ pub struct ItemField {
     pub children: ItemFields,
 }
 impl ItemFields {
+    /// 8D9AF0..8D9B20 读取礼包预览 IMG 路径与帧号，9EBCD0 在实际悬停时加载。
+    pub fn avatar_package_preview(&self) -> Result<Option<Icon>> {
+        let Some(field) = self.field("[avatar package preview info]") else {
+            return Ok(None);
+        };
+        let mut r = field.reader();
+        let preview = icon(&mut r)?;
+        ensure!(!field.closed && !r.more(), "invalid avatar package preview");
+        Ok(Some(preview))
+    }
+
     /// 488370 对应窗口 72h 的条件，装备和堆叠物品使用同一判定。
     pub fn loot_choice(&self) -> bool {
         matches!(self.number("[rarity]"), Some(4 | 5)) || self.number("[epic routing]") == Some(1)

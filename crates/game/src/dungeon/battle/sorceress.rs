@@ -5,6 +5,7 @@ use dnf_protocol::peer::WarningData;
 
 pub(super) struct Parameters {
     pub child: u16,
+    fire_cast_rate: u32,
     flame: Option<Arc<Definition>>,
 }
 
@@ -18,6 +19,10 @@ impl Parameters {
         // 83C8CC → 5E76A0，+7C 是攻击力，+80 是间隔。5E740A 从 +70 子对象取两者。
         Ok(Some(Self {
             child: mob.field("[int data]")?.integer(2)?.try_into()?,
+            // 83CE97 的 +1D8 读 D3。悬空城两份三项表没有这项。
+            fire_cast_rate: if fire && mob.field("[int data]")?.values.len() > 3 {
+                mob.field("[int data]")?.integer(3)?.max(0) as u32
+            } else { 0 },
             flame: if fire {
                 Some(Definition::load(pvf, 180, 25, 3000)?)
             } else {
@@ -42,6 +47,7 @@ pub(super) struct Instance {
     pub summoned: u8,
     cross: bool,
     pub receive_spike: bool,
+    spoken: bool,
     pub received_cross: u8,
 }
 
@@ -89,6 +95,11 @@ impl Monster {
                 let mut next = None;
                 // 83CEA5 即使槽 3 缺失仍消耗一次抽样。悬空城的 CNVinoshu 没有该槽。
                 let roll = draw() % 100;
+                if !ice && roll < self.data.sorceress.as_ref().unwrap().fire_cast_rate {
+                    // 83CEE6 同样写 +3014 = 2，后续附魔或召唤仍可覆盖。
+                    next = Some(Spell::Spike);
+                    self.native.sounds.push("VINO_CAST");
+                }
                 if ice && roll < 10 {
                     next = Some(Spell::Spike);
                     if draw() % 100 < 30 {
@@ -126,6 +137,27 @@ impl Monster {
         Ok(false)
     }
 
+    /// 83A54C、83C81E 在 50EF20 前消费上一次施法，火系下标零和一另由帧回调提交。
+    pub(super) fn leave_sorceress_speech(&mut self) {
+        match self.sorceress.as_ref().and_then(|s| s.cast) {
+            Some(Spell::Summon) => self.request_speech(24, Some(3), true), // 83A5A2、83C834
+            Some(Spell::Spike) if native_rtti::keraha(self.info.monster_index) =>
+                self.request_etc_choice(0, 2, None, true), // 83A589
+            _ => {}
+        }
+    }
+
+    /// 83CBB8…83CC02 的控制端在施法第八帧之后一次性抽句。退招后不能再补发。
+    pub(super) fn vinoshu_cast_speech(&mut self) {
+        if self.state == State::Custom(0)
+            && crate::global::animation::GetAnimationFrameIndex(&self.animation).is_some_and(|f| f > 8)
+            && let Some(caster) = self.sorceress.as_mut()
+            && caster.cast == Some(Spell::Spike) && !caster.spoken {
+            caster.spoken = true;
+            self.request_etc_choice(0, 2, None, true);
+        }
+    }
+
     /// 83C81E 和 83A54C 在公共换动作前读取旧状态，受击打断也消费一次。
     pub(super) fn enter_sorceress(&mut self, previous: State, now: i32) {
         let ice = native_rtti::keraha(self.info.monster_index);
@@ -133,13 +165,18 @@ impl Monster {
         let caster = self.sorceress.as_mut().unwrap();
         if previous == State::Custom(0) {
             // 839692、83AEA2 将 +3014 初始化为零，状态 17 的空参数不会重写该字段。
-            caster.pending = Some(caster.cast.unwrap_or(Spell::Enchant));
+            // 83C842 只兑现类型零。火系类型二在 83CC09 有独立入口，不能落入冰针创建。
+            caster.pending = match caster.cast {
+                Some(Spell::Spike) if !ice => None,
+                cast => Some(cast.unwrap_or(Spell::Enchant)),
+            };
             caster.receive_spike = ice;
         }
         match self.state {
             State::Custom(0) => {
                 self.walking_velocity = [0.; 2];
                 caster.receive_spike = false;
+                caster.spoken = false;
             }
             State::Attack(i) => self
                 .native
@@ -153,6 +190,7 @@ impl Monster {
                 if let Some(definition) = self.data.sorceress.as_ref().and_then(|v| v.flame.clone())
                 {
                     self.act_effects.flame = Some(act_effects::Flame::new(definition, now));
+                    self.request_speech(24, Some(2), true); // 83C905
                     self.native.sounds.push("AURA_FURY");
                 }
             }

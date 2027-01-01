@@ -190,7 +190,7 @@ class Swordman(unittest.TestCase):
         self.assertEqual(set(manifest['roots']), {'SM_OVERDRIVE', 'BUFF_OVERDRIVE', 'AUTO_GUARD',
                       'CHASERP_HIT', 'R_DRAWING_SWORD_HIT',
                       'SM_BLOOD_RAVE_ATK', 'W_MOVING_ATK_FIN', 'W_WEAPON_DRIVE',
-                      'SKYRADE_SWING', 'SAJAHU_SPREAD', 'SM_TRIPLE1', 'SM_TRIPLE2', 'SM_TRIPLE3',
+                      'SKYRADE_SWING', 'SAJAHU_SPREAD', 'THRUST_BEAMS', 'SM_TRIPLE1', 'SM_TRIPLE2', 'SM_TRIPLE3',
                       'SWD_GUARD', 'SM_GUARD', 'SWD_GUARDED', 'SM_UPPERSLASH_ADD',
                       'SM_BAL_READY', 'SM_BAL_SHOT', 'SM_CHARGE_CRASH', 'SM_CHARGE_CRASH_UP',
                       'SM_CHARGE_CRASH_DOWN', 'CCRASH_MOVING', 'CCRASH_GET', 'CCRASH_CRASH', 'JAKYEOL_SWING',
@@ -237,6 +237,13 @@ class Swordman(unittest.TestCase):
         self.assertEqual(manifest['missing_roots'], ['FLENSE_CHARGE', 'SACRIFICE_CURED', 'UPPER_SLASH01'])
         for package in manifest['packages']:
             self.assertEqual(sha((ROOT/'dnf-client'/package['path']).read_bytes()), package['sha256'])
+
+    def test_thrust_audio(self):
+        """五类武器分别空挥和命中，独立混音武器、剑气与受击请求。"""
+        output = subprocess.check_output(
+            ['cargo', 'test', '--offline', '--locked', '-p', 'dnf-client', '--lib', 'swordman_thrust_audio'],
+            cwd=ROOT, text=True, encoding='utf8')
+        self.assertIn('swordman_thrust_audio ... ok', output)
 
     def test_render(self):
         """用正式角色层和本地 NPK 离屏绘制，不打开游戏窗口。"""

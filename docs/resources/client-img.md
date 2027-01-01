@@ -30,14 +30,17 @@
 
 | 读取方式 | NPK 数 | IMG 条目数 | 读取位置 |
 | --- | ---: | ---: | --- |
-| 普通挂载 | 601 | 6,016 | `Assets::open`、`PreparedManifest::parse` 从 NPK 实际目录登记 |
+| 普通挂载 | 624 | 6,288 | `Assets::open`、`PreparedManifest::parse` 从 NPK 实际目录登记 |
 | 装扮和装备按需读取 | 154 | 21,179 | `Assets::load_avatar_image` 使用两份 `*-runtime.json` 的路径和摘要 |
 | 内嵌补图 | 3 | 24 | [assets.rs](../../crates/client/src/assets.rs) 的 `include_bytes!`，与同名原图分开 |
 
-196 份图包清单提供 26,966 个不同的外部 IMG 路径。224 个路径有多个提供者，同名正文全部一致。内嵌图的 24 个路径与原图重叠，安装时无需再复制这三个 NPK。总表共 27,219 条。同名外部 IMG 必须同正文，同一普通清单内或两份按需清单之间出现重复路径仍报错。虚拟路径只折叠斜杠和 ASCII 大小写。
+214 份图包清单提供 27,200 个不同的外部 IMG 路径。256 个路径有多个提供者，同名正文全部一致。内嵌图的 24 个路径与原图重叠，安装时无需再复制这三个 NPK。总表共 27,491 条。同名外部 IMG 必须同正文，同一普通清单内或两份按需清单之间出现重复路径仍报错。虚拟路径只折叠斜杠和 ASCII 大小写。
+
+[EX多尼尔](../pvf-script/zepplin-cannon.md) 的弹体和两种机体的离场特效补入 1 个包、5 个 IMG，共 39 帧。[商城礼包预览](../pvf-script/cash-shop.md#商品图标与礼包说明) 从两个原包补入 1 个包、7 个 IMG，共 442 帧。称号和表情补入 2 个包、67 个 IMG，共 555 帧。[可强化袖珍罐](../pvf-script/consumable-uses.md#两类袖珍罐)从 `sprite_interface.NPK` 的第 43 项补入 `danjin_gambling_window.img` 共 11 帧，沿用 `game-ui-resources.json` 和原有图包。下列首次发行暂存和全量扫描的数字均为补入前的结果。
 
 ### 修复及验证
 
+- **合并后复核。** 交易、个人商店、公会勋章、势力战和决斗练习的 9 份清单已经被客户端引用，原总表缺少其 12 个包、22 条 IMG 记录，导致空目录重建和发行暂存报错。补齐后用 `npk-tool scan` 扫描实际暂存的 778 个外部图包，27,467 个 IMG、4,060,438 帧元数据和 1,354 个像素样本全部通过。未逐帧比对画面。
 - **整组遗失。** 旧检查遍历已有 JSON，固定必需列表未覆盖其中 108 份图包清单。隔离目录同时省略 `character-resources.json`、`avatar-equipment-runtime.json`、`equipment-runtime.json`、`dungeon-tower.json` 及其 157 个 NPK，旧检查通过。现在以仓库总表独立核对每个提供者，还校验整包、实际目录和逐项正文。上述故障及单独移走 `premium_sprite_interface.npk` 都会在启动前报告。
 - **直接进决斗场。** 原决斗场自带 MAP，绕过了地下城装图。无魔道学者的房间用驱魔师斗志技能 89 可复现 `IMG not packaged: sprite/character/common/customui/frame.img`。现在 [战斗公共清单](../../crates/client/src/dungeon.rs) 挂载计数表盘，[决斗场](../../crates/client/src/dungeon/pvp.rs)、地下城和修炼场共用地图物件及技能所需图包。黑洞的持续层和女机械 G-0 的导弹落地层共用 `dungeon-death-actions`，精灵发光装备、斩击及破片还用到 `dungeon-event`、`dungeon-gbl`、`dungeon-special-rooms` 和 `dungeon-underfoot`。首次调整相对原决斗场无条件加载组，多核对 9 个现有图包，共 18,255,908 字节。未复制第二套素材。
 - **先读装备再挂场景。** `sprite/item/fieldimage.img`、`sprite/item/weapon/swordman/sswd.img` 和 `sprite/character/mage/equipment/weapon/spear/mg_spear0301d.img` 同时存在于装备和场景图包。原先倒换加载次序会报 `ambiguous mounted IMG`。现在保留已核验的按需图摘要，缓存淘汰后仍按同一规则比较。测试还改动了待挂载图的摘要，确认不同内容继续被拒绝。
@@ -46,13 +49,13 @@
 
 ### 来源与可达性
 
-本次读取本机 Citris-60 的 703 个 ImagePacks2 归档，按[版本记录](../versions/README.md)校验原包或已登记的维护版本。原包中同名的多条记录按包名和索引分别比较。26,964 个外部 IMG 的正文摘要与来源一致。另 2 张 `pvp_tournament02.img` 和 `revision.img` 由仓库已有的 `pvp_90cn.npk` 提供，Citris-60 无对应路径，本次没有引入其他版本的新素材。
+本次读取本机 Citris-60 的 703 个 ImagePacks2 归档，按[版本记录](../versions/README.md)校验原包或已登记的维护版本。原包中同名的多条记录按包名和索引分别比较。27,198 个外部 IMG 的正文摘要与来源一致。另 2 张 `pvp_tournament02.img` 和 `revision.img` 由仓库已有的 `pvp_90cn.npk` 提供，Citris-60 无对应路径，本次没有引入其他版本的新素材。
 
 - 固定 EXE 的 SHA-256 为 `93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a`。NPK 读取依据见 [0x00B81BB0、0x00B82430](npk-img.md)。
 - 项目宽屏 `Script.pvf` 的 SHA-256 为 `a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697`，共 140,175 条。按二进制 ANI 路径表和脚本文本扫描，另用 CHR、LAY、EQU 展开装备变化。13 份空 ANI 与 22 份文本样例无法按二进制表解析，均未在当前采集清单登记。文本样例另按文本扫描。`stringtable.bin` 没有作为脚本解析。`ChannelScript.pvf` 是独立频道表。
-- Rust 字面路径及开场漫画、导航菜单、四向施法头像框、MOB 死亡图集共 177 种，全部有提供者。普通装备展开 2,420 种，全部具备。装扮展开 19,079 种，其中 202 种在原包也不存在，与 `avatar-equipment-runtime.json` 登记的缺失项相符。
+- Rust 字面路径及开场漫画、导航菜单、四向施法头像框、MOB 死亡图集共 198 种，全部有提供者。普通装备展开 2,420 种，全部具备。装扮展开 19,079 种，其中 202 种在原包也不存在，与 `avatar-equipment-runtime.json` 登记的缺失项相符。
 - 首轮全 PVF 有 1,092 个字面 IMG 路径在原包存在、在当时的图包未登记。新增 33 个后，重新扫描剩余 1,059 个。其中直接见于现有图包清单所列脚本的有 11 个。10 个为 [技能预加载](../../crates/game/src/skill.rs)字段，当前未找到由这些字段请求绘制的路径。另一个是 `npcface03.img` 的小、大头像，商店和任务手册取 `faces[2]` 的弹出头像。清单已登记的 ANI 未发现原包有图而项目缺图的字面路径。556 种含变化参数的模板单列，不能按字面当作文件。
-- 原包也缺少的已登记引用涉及称号 26032 的 `limit_breakthrough.img`、[怪物的两个图集](../pvf-script/evidence/monster-missing-assets.tsv) `engineer_light.img`、`silverman.img`。另有[两份装备动作的无扩展名路径](../pvf-script/hellparty-resources.md) `Monster/CosmoFiend/v`。这些路径不计入已打包数。
+- 原包也缺少的已登记引用涉及[怪物的两个图集](../pvf-script/evidence/monster-missing-assets.tsv) `engineer_light.img`、`silverman.img`。另有[两份装备动作的无扩展名路径](../pvf-script/hellparty-resources.md) `Monster/CosmoFiend/v`。这些路径不计入已打包数。
 
 首轮 1,092 个候选按 IMG 在 `sprite/` 下的首级目录分组。每个路径只计一次，同一图集可供多份脚本引用。
 
@@ -78,9 +81,24 @@
 
 APC 链沿 [地狱派对分组](../../crates/pvf/src/town/hellparty.rs)、[战斗更新](../../crates/client/src/dungeon/combat.rs) 和 [spawn_key、create_object](../../crates/game/src/dungeon/battle/apc/creation.rs) 到 `ObjectDefinition::load`，核对 AIC 的 `[limit passiveobject]` 及已有 APC 回放的请求。地图和战斗对象经 [MapObject::create](../../crates/client/src/map_objects.rs)、[物件工厂](../../crates/game/src/passive_object/factory.rs) 和 [销毁处理](../../crates/game/src/passive_object/lifecycle.rs) 核对。19 张图已有独立分支，可在指定物件或换装测试中使用，仍未证实普通游戏中的自然生成。
 
-**余下 1,059 张。** 其中 1,038 张当前没有使用该图的消费者。例如 23 张塔楼插图只保留在 MAP 的 `map_loading_image_path` 字段，过场读取 DGN 指定的 `cutscene_image`。附魔保留卡片大图名称，窗口取材料名称和控件。商城展开礼包后绘制试衣模型。称号按 EQU 的首条自定义动作取图。另有 18 张仅可在通用物件示例中指定编号，未找到游戏内的创建者。OBJ 8850 的 3 张 Queen_Soul 自定义动作图，强制推进到 4,980 毫秒仍未切入该动作。这 21 张保留为未确认入口，暂不打包。
+**首轮余下 1,059 张。** 当时其中 1,038 张没有使用该图的消费者。例如 23 张塔楼插图只保留在 MAP 的 `map_loading_image_path` 字段，过场读取 DGN 指定的 `cutscene_image`。附魔保留卡片大图名称，窗口取材料名称和控件。首次审查只跟踪了商城的试穿模型，后续已核实并接入礼包预览窗。后续经独立入口确认了 66 张称号与表情图，现已更新审查表。另有 18 张仅可在通用物件示例中指定编号，未找到游戏内的创建者。OBJ 8850 的 3 张 Queen_Soul 自定义动作图，强制推进到 4,980 毫秒仍未切入该动作。这 21 张保留为未确认入口，暂不打包。
 
 **发行和迁移。** [公共地图挂载组](../../crates/client/src/dungeon.rs) 新增 `dungeon-object-layers-resources.json`。新 NPK 共 450,073 字节，文件名里的 SHA-256 为 `ccaebd6bf454caebda145963877a3f91d534ae9ad441d51dceed89de6fc83421`。生成目录按项目规则被 Git 忽略，换机需要一同迁移清单和图包，或用上方采集器重建。发布校验同时核对 138 个脚本的摘要和实际挂载组。移走整份清单及 NPK 的故障模拟已被拦截。
+
+### 称号、气球与聊天表情
+
+按 [201 个称号的逐项记录](../pvf-script/evidence/title-resources.tsv) 核对 EQU、主动画、图标、气球与表情。主动画和图标沿用现有装备清单。两份增量清单由[原包核对工具](../../tools/title_resources_audit.py)从本机 Citris-60 选择条目。IMG 沿用原始名称与正文，脚本仍直接读取 PVF。
+
+| 清单 | 原包与选择 | 调用位置 |
+| --- | --- | --- |
+| `title-extra-resources.json` | `sprite_item_title.NPK` 中 57 张，545 帧。气球 52 张，GradeB、GradeC、GradeD、PowerUpParty 各 1 张，突破极限 1 张 | [角色称号与气球](../../crates/client/src/appearance/title.rs) |
+| `emoticon-resources.json` | `sprite_interface_emoticon.NPK` 中 10 张，10 帧。表情 31 至 39 各一张，另有共用底图 | [称号聊天表情](../../crates/client/src/game_ui/emoticon.rs) |
+
+- 26032「突破极限」的原词条为 Limit Breakthrough。ANI 写 `limit_breakthrough.img`，原包第 98 项实际为 `limit_breakthoguh.img`，正文 SHA-256 为 `ea3c8466f057e14a67b07b06af390c616dd40601c55364295a054fad538c1e08`。首帧字形可辨「己の限界を超えた者」。图集画布 86×16，0 至 15 帧逐一吻合脚本请求，末帧为空帧。项目在增量清单 `image_aliases` 明确登记这一对拼写，仅指向同包已校验的原图。未证实原版程序也会修正该拼写。该项不属于首轮 1,092 个同路径候选。
+- `etc/titleballooninfo.etc` 共 47 行，54 个编号。50 个注册称号引用 73 份不同 ANI。未注册的 26096 至 26099 共用另外四份 ANI，原包缺少 `warrior_arad_jp_neko.img` 和 `warrior_arad_jp_daruma.img`。保留原表，不生成对应装备。
+- 主动画越界的 26067、26119、26149 沿用原始帧号和延时，运行时越界图像使用 `town-player-resources.json` 已提供的 `sprite/interface/base.img` 第 91 帧。该帧为 24×24 红叉。26495 的两份同名 ANI 正文均与本版头布局不符，原包未发现 `welcome_of_seria.img`，图标 `title.img` 第 546 帧也超出原图集 181 帧。另八份 EQU 未声明主动画。
+
+使用 `python tools/title_resources_audit.py --check` 对照原档及项目副本。仅有重建目录时，`python tests/test_title_resources.py` 核查项目脚本、所有增量帧、已挂载音效和审查记录。
 
 ### 1086 的换装和符文柱
 

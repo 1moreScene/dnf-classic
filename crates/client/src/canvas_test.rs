@@ -1,5 +1,52 @@
 use super::{Canvas, Sprite, SpriteStyle};
 
+/// BC6902 的 28×28 图标先旋转再压缩纵轴。切换投影、移动及移除时局部重绘须清掉旧边缘。
+#[test]
+fn screen_scale_projection_replay() -> anyhow::Result<()> {
+    let sprite = Sprite {
+        width: 28,
+        height: 28,
+        trim: [0; 2],
+        canvas: [28; 2],
+        pixels: std::sync::Arc::new(
+            (0..28 * 28).map(|n| [(n % 28) as u8, (n / 28) as u8, 255, 255]).collect(),
+        ),
+        additive: Default::default(),
+        raster: Default::default(),
+    };
+    let style = SpriteStyle {
+        rotation: 0.05,
+        scale: [1., 0.25],
+        screen_scale: true,
+        ..Default::default()
+    };
+    let offset = [-14; 2];
+    let local = style.local_corners(&sprite, offset);
+    let (x, y) = style.project_corners(local, [121, 114], style.rotation_basis())[0];
+    assert!((x - 106.318).abs() < 0.001 && (y - 110.679).abs() < 0.001);
+    let mut cached = Canvas::desktop()?;
+    let mut direct = Canvas::desktop()?;
+    direct.clip(Some([130, 109, 1, 1]));
+    assert!(!direct.sprite_submission_visible(&sprite, [121, 114], offset, style));
+    direct.clip(None);
+    for frame in [Some((121, false)), Some((121, true)), Some((136, true)), None] {
+        cached.begin_frame();
+        let origin = cached.origin_x();
+        cached.clear(0);
+        direct.clear(0);
+        if let Some((x, screen_scale)) = frame {
+            let style = SpriteStyle { screen_scale, ..style };
+            cached.sprite_anchored(&sprite, [x, 114], offset, style);
+            direct.sprite_anchored(&sprite, [x + origin, 114], offset, style);
+            let pixel = direct.pixels[111 * direct.width + (x + origin - 15) as usize];
+            assert_eq!(pixel, if screen_scale { 0x0003ff } else { 0 });
+        }
+        cached.finish_frame();
+        assert!(cached.pixels == direct.pixels, "{frame:?}");
+    }
+    Ok(())
+}
+
 /// 局部重绘、移动视野和解除时不得重复压暗上一帧，裁剪外与上方 UI 保持原色。
 #[test]
 fn vignette_replay() -> anyhow::Result<()> {
@@ -35,7 +82,7 @@ fn vignette_replay() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// 整数二倍取样用独立像素复制构造期望，覆盖半透明、加法、负比例和区域裁剪。
+/// 二倍缩放时，像素中心距离相邻纹素为 1/4 或 3/4。独立计算四点颜色与 Alpha，再按原方式混合。
 #[test]
 fn scaled_rows_match_expanded_pixels() {
     let sprite = Sprite {
@@ -64,38 +111,38 @@ fn scaled_rows_match_expanded_pixels() {
                     expected.clear(0x5173a9);
                     actual.clip(clip);
                     expected.clip(clip);
-                    for sy in 0..2 {
-                        for sx in 0..3 {
-                            let mut color = sprite.pixels[sy * 3 + sx];
-                            color[3] =
-                                ((u32::from(color[3]) * u32::from(alpha) + 127) / 255) as u8;
-                            for dy in 0..2 {
-                                for dx in 0..2 {
-                                    let x = 3 + if mirror {
-                                        5 - (sx * 2 + dx) as i32
-                                    } else {
-                                        (sx * 2 + dx) as i32
-                                    };
-                                    let y = 2 + (sy * 2 + dy) as i32;
-                                    if clip.is_some_and(|[l, t, w, h]| {
-                                        x < l || y < t || x >= l + w || y >= t + h
-                                    }) {
-                                        continue;
-                                    }
-                                    if effect == 0 {
-                                        expected.blend(x, y, color);
-                                    } else {
-                                        super::add_rgb(
-                                            &mut expected.pixels[y as usize * 13 + x as usize],
-                                            [0, 1, 2].map(|i| {
-                                                ((u32::from(color[i]) * u32::from(color[3])
-                                                    + 127)
-                                                    / 255)
-                                                    as u8
-                                            }),
-                                        );
-                                    }
-                                }
+                    for y in 0..4usize {
+                        for x in 0..6usize {
+                            let px = 3 + if mirror { 5 - x as i32 } else { x as i32 };
+                            let py = 2 + y as i32;
+                            if clip.is_some_and(|[l, t, w, h]| {
+                                px < l || py < t || px >= l + w || py >= t + h
+                            }) {
+                                continue;
+                            }
+                            let i = (y / 2) * 3 + x / 2;
+                            let u = [0, 1, 0, 2, 1, 2][x];
+                            let v = [0, 1, 0, 1][y];
+                            let mut color = std::array::from_fn(|k| {
+                                let p = |j: usize| u32::from(sprite.pixels[j][k]);
+                                ((9 * p(i)
+                                    + 3 * p(y / 2 * 3 + u)
+                                    + 3 * p(v * 3 + x / 2)
+                                    + p(v * 3 + u)
+                                    + 8)
+                                    / 16) as u8
+                            });
+                            color[3] = ((u32::from(color[3]) * u32::from(alpha) + 127) / 255) as u8;
+                            if effect == 0 {
+                                expected.blend(px, py, color);
+                            } else {
+                                super::add_rgb(
+                                    &mut expected.pixels[py as usize * 13 + px as usize],
+                                    [0, 1, 2].map(|k| {
+                                        ((u32::from(color[k]) * u32::from(color[3]) + 127) / 255)
+                                            as u8
+                                    }),
+                                );
                             }
                         }
                     }
@@ -500,7 +547,7 @@ fn check_outline_pixels(distance: u8) {
                     effect: 2,
                     effect_rgb: Some([255, 173, 0]),
                     rgba: [255, 255, 255, 150],
-                    alpha_ref: 0,
+                    ..Default::default()
                 };
                 expected.clear(0x123456);
                 actual.clear(0x123456);

@@ -474,7 +474,7 @@ class DungeonSession(unittest.TestCase):
             self.assertEqual(db.execute('SELECT town,area FROM character_area').fetchone(), (1,2))
 
     def loading_peer(self, inventory=False, channel=None, avatar=False, materials=(), level=None, last_point=False,
-                     belt=False):
+                     belt=False, creature=False, creature_food=False):
         """独立发包到达首房，使用与 Rust 分离的原指令计算确认值。"""
         p = self.peer()
         if channel is not None:
@@ -488,6 +488,15 @@ class DungeonSession(unittest.TestCase):
             with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
                 db.execute('INSERT INTO character_items(character_id,space,slot,item_id) '
                            'SELECT character_id,3,0,39000 FROM characters WHERE name=?', ('加载校验',))
+        if creature:
+            # 由选角流程为第 19 槽建立宠物实例，后续逐房获得宠物经验。
+            with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
+                db.execute('INSERT INTO character_items(character_id,space,slot,item_id) '
+                           'SELECT character_id,3,19,63003 FROM characters WHERE name=?', ('加载校验',))
+        if creature_food:
+            with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
+                db.execute('INSERT INTO character_items(character_id,space,slot,item_id,additional) '
+                           'SELECT character_id,7,189,24,1 FROM characters WHERE name=?', ('加载校验',))
         if inventory:
             # 末格使用足以使乘十结果跨过有符号边界的正天数，检查截断和高字算术右移。
             # 两件 27000 用已登记的武器卡片，沿用 test_enchant.py 的非零附魔样本。

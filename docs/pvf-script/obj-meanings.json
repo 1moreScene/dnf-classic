@@ -52,7 +52,7 @@
   "[is hp by difficulty]": "难度与生命值关联声明。该版 OBJ 分派未安装，保留原文",
   "[last action]": "本体移出场景时按移除位置和朝向创建独立 ACT。主体动画结束后回收，帧触发的召唤沿用原来源身份。详见 [末动作](../../last-action.md)。",
   "[layer level]": "同层排序声明。该版 OBJ 分派未安装，保留原文",
-  "[layer]": "地图绘制层",
+  "[layer]": "物件的地图绘制层，90DBAE 默认为 [normal]。4AC846 把模板 +14 复制到实例 +C4。带运动 PTL 的物件也按 OBJ 的层登记，见[斯卡萨](../../scasa.md)。",
   "[max rotation]": "每秒最大转角，零时在检查点直接对准",
   "[name]": "名称或本地化引用",
   "[object destroy condition]": "反引号子指令表，含条件、时限、销毁与命中生成表",

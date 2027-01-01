@@ -398,6 +398,9 @@ impl PlayerCharacter {
             a.used(&mut self.runtime, &mut self.skill_environment, &mut self.effects, index, kind)?;
         }
         self.effects.body.receive_skill(&self.runtime, kind);
+        if let Profession::Swordman(swordman) = &self.profession {
+            swordman.after_skill_use(index, &mut self.effects);
+        }
         if !IsAiCharacter(&self.skill_environment) {
             self.effects
                 .skill_cutscenes

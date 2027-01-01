@@ -79,7 +79,7 @@ fn jungle_plant_friend_death() -> Result<()> {
 /// 按正式静止对象创建路径登记地火并推进原 ANI。检查玩家受击历史与旧投射物分支互斥。
 #[test]
 fn jungle_earthfire_contact() -> Result<()> {
-    for index in [30051, 30052, 40003, 40006] {
+    for index in [30048, 30051, 30052, 40003, 40006] {
         let (pvf, room, mut battle, party) = placement_fixture(3251, 6, 32)?;
         battle.install_control(11, Some(party), 0);
         let m = &mut battle.monsters[0];

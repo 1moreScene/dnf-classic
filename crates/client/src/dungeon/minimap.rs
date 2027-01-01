@@ -136,13 +136,13 @@ impl DungeonScene {
         value: u32,
     ) -> Result<()> {
         let Some((maze, path)) = self.minimap_data() else {
-            if self.training() {
-                // 第 2 帧把标题和圆形外框合在一起。只保留地图开关上方的横幅。
+            if self.training() || self.entry.tower_floor().is_some() {
+                // 两塔按项目要求沿用单房横幅。第 2 帧含圆框，只保留地图开关上方的标题。
                 let first = scene.states.len();
                 let title = title_banner(scene, assets)?;
                 let width = assets.sprite(UI, 2)?.canvas[0];
                 scene.set_image_clip(title, Some([0, 0, width, MAP_TOGGLE[1]]))?;
-                scene.align_right_from(first);
+                scene.align_hud_right_from(first);
             }
             return Ok(());
         };

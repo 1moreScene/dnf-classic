@@ -117,6 +117,7 @@ fn deliver(p: &mut PlayerCharacter, remote: &mut PlayerCharacter) -> Result<()> 
     let mut messages = Vec::new();
     p.apply_notifications(Some(&mut messages))?;
     let map = crate::world::CNRDMap {
+        original_gate_cells: Default::default(),
         tiles: vec![],
         extended_tiles: vec![],
         virtual_movable_area: vec![],

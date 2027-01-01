@@ -124,7 +124,6 @@ impl Battle {
 impl Monster {
     /// 7EAFD0 的两次 AD9230 在普通绘制的外侧。保留 ETC 动画实例，换招不撤下也不重播。
     pub(super) fn init_nugol(&mut self, now: i32) -> Result<()> {
-        self.native.sounds.push("R_B_IMAGO");
         let s = self.nugol.as_mut().unwrap();
         for (slot, layer) in [(9, -100), (8, 100)] {
             let motion = self.data.extra_motion(slot).context("CNKingNugol stones")?;

@@ -28,7 +28,8 @@ fn purgatory_zombie_target() -> Result<()> {
     let m = &mut b.monsters[0];
     assert_eq!(m.native_multipliers.get(&11), Some(&1.3));
     assert_eq!(m.condition_chance(1, initial), initial * 1.3);
-    assert!(m.take_speech(|| 99).is_some());
+    // 8387D8 调 501530，百分位上界不包含 15。
+    assert!(m.take_speech(|| 14).is_some());
     assert!(
         m.objects
             .effects

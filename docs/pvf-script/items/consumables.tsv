@@ -174,29 +174,29 @@
 5537	彩虹色希望  设计图	其他消耗品	Recipe: Bouquet of Rainbow-colored Balloons	[waste] 0	1			[int data] 7 3195 2 3196 2 3197 2 3198 2 3199 2 3200 2 3201 2 1 3202 1 0 [string data] [weaving]	stackable/recipe/rcp_rainbow_hope.stk	67dc786effc3bb24ccb0f3a295f58aaf783d7bbeab6c17285f447a13d47a43a4
 6500	生命药剂	派生恢复 死亡之塔	Life Potion	[waste] 1	1	10000	1	[finish point price] 30	stackable/fp/compptn_health.stk	247ca66955f18f220f1e1f0a238c82087abd34ab822cd5eff0a60a1c99733bed
 6501	魔力药剂	派生恢复 死亡之塔	Mana Potion	[waste] 1	1	10000	2	[finish point price] 20	stackable/fp/compptn_mana.stk	bca4790e21a4dd3ff3dd6540222c620cd7d012cf1ad2c3a0a3eb8dc09adb1df9
-6502	迅捷药剂	其他消耗品	Speed Potion	[waste] 1	1	10000	10	[finish point price] 20	stackable/fp/compptn_haste.stk	3d24636389a4ad74c15690b859cd6defcd0d85f773e93e9075f762d7435176a8
-6503	圣护药剂	其他消耗品	Sacred Potion	[waste] 1	1	10000	10	[finish point price] 20	stackable/fp/compptn_sacred.stk	f108bd099b8f4787930210393a88b928b675e32c88963e93b52fed2f095fffd5
-6504	守护圣经	其他消耗品	Protection Scroll	[waste] 1	1	10000	10	[finish point price] 20	stackable/fp/compbible_blue.stk	1aa61105e812da6e1235fa9cb52bdce9018ec9dff0549f84e982d25a9b9ad044
-6505	七彩符咒	其他消耗品	Rainbow Charm	[waste] 1	1	10000	10	[finish point price] 20	stackable/fp/compcharm_middleocean.stk	aa295b2c2ed6b87b4509c09adf669cfe6b6cf21518baa4a2180ef84d8bcf0ee8
-6506	暴龙的咆哮	其他消耗品	Violent Dragon Roar	[waste] 1	1	10000	11	[finish point price] 5	stackable/fp/compcrying_hismar.stk	233f9d245211fb951ea6d565fefaa96a6709d9e6195ee755f0e653cb114dde23
-6507	食人魔药水	其他消耗品	Ogre Power Flask	[waste] 1	1	10000	10		stackable/fp/compflask_ogrepower.stk	b5ee8068c37cb1d2af0426555873edc481fb5931a7283969ca640535211a2060
-6508	锐眼药水	其他消耗品	Sharp-Eye Flask	[waste] 1	1	10000	10		stackable/fp/compflask_seye.stk	222d9c99bda7caf5c3a2fe7550eb20745f4902320bb5e5931fde738baa4fca18
-6509	圣杯	其他消耗品	The Blue Grail	[waste] 1	1	10000	10		stackable/fp/compgrail_blue.stk	0d491586df045b8e37299c31d146741f0c2c533d79b8f29d7581704d0a798196
-6510	食人魔药剂	其他消耗品	Ogre Power Potion	[waste] 1	1	10000	10		stackable/fp/comppotion_ogrepower.stk	152bbcd51b6c89f3fc1f9b6cb4387eaffac8a76b369c7b58abc84b22879b356b
-6511	鹰眼药剂	其他消耗品	Eagle Eye Potion	[waste] 1	1	10000	10	[finish point price] 20	stackable/fp/comppotion_sharpeye.stk	5a58dde74f247db14bd5467b168d7d9c65831cef75426f2e8a2cecd8ef8e9a22
-6512	万能恢复箱	其他消耗品	Almighty Recovery Kit	[waste] 1	1	10000	10	[finish point price] 5	stackable/fp/compsmall_toy.stk	dd9180a0c7c304a2c1c4effd20f941c4a4304ba76a24bd21561c42cb5a28c4c6
-6513	恶毒药剂	其他消耗品	Vicious Water	[waste] 1	1	10000	10	[finish point price] 50	stackable/fp/compwater_wicked.stk	13852c7d2b41a7de844474e8c0021cd96464c095a15545a5ffef15ce6677ac76
-6514	贤人秘方	其他消耗品	Magic Elixir of Wisdom	[waste] 1	1	10000	10	[finish point price] 20	stackable/fp/scmedicine_wisdom.stk	9b51e25674ba47c51142911785bf729c00dbc49fccd0660b6fa52b645a20599a
-6516	(塔) 特级生命药剂	待支持 死亡之塔	Superior Life Potion of the Dead	[waste] 1	1	10000	1	[hp recovery] % 50 1000 myself	stackable/fp/towercompptn_health.stk	8be9e30b3340f71039ae65ed19127dbde91b6a82d27e2bf1c4381b1c94325042
-6517	(塔) 特级魔力药剂	待支持 死亡之塔	Superior Mana Potion of the Dead	[waste] 1	1	10000	2	[mp recovery] % 50 1000 myself	stackable/fp/towercompptn_mana.stk	fa5e212f8b2fb351192517ae4be51729df1fb9cb8c9fb696ec99a142a22d2173
-6518	(塔) 迅捷药剂	其他消耗品	Speed Potion of the Dead	[waste] 1	1	10000			stackable/fp/towercompptn_haste.stk	37ba49f4cc3467709a172a099cb2692257f849ffbbfd4d776c79033cf4af6323
-6519	(塔) 圣护药剂	其他消耗品	Sacred Potion of the Dead	[waste] 1	1	10000			stackable/fp/towercompptn_sacred.stk	055b3dc39960f1fb48bc430441b326c2ec756cd95463f57dbcc85dcb6bd42cd5
-6520	(塔) 上级生命药剂	待支持 死亡之塔	Exceptional Life Potion of the Dead	[waste] 1	1	10000	1	[hp recovery] % 35 1000 myself	stackable/fp/towercompptn_health_upper.stk	73e8fcd4d557d781d089281b9a9d4923c5f76ab4c76be57ede64079a48e664e9
-6521	(塔) 中级生命药剂	待支持 死亡之塔	Ordinary Life Potion of the Dead	[waste] 1	1	10000	1	[hp recovery] % 25 1000 myself	stackable/fp/towercompptn_health_itmediate.stk	5bad005bbd27bb7012ca19e343d04946ce3f65f41c85b60c40e8092080438042
-6522	(塔) 下级生命药剂	待支持 死亡之塔	Inferior Life Potion of the Dead	[waste] 1	1	10000	1	[hp recovery] % 10 1000 myself	stackable/fp/towercompptn_health_low.stk	ca111e48b80560437022d15819a2d855d1a5078d5f11b0e05bbb06b8a3d7d3dd
-6523	(塔) 上级魔力药剂	待支持 死亡之塔	Exceptional Mana Potion of the Dead	[waste] 1	1	10000	2	[mp recovery] % 35 1000 myself	stackable/fp/towercompptn_mana_upper.stk	1e48bab5a27f939f6202e4a13ff15432737c86a794751c4006f0262be42515d6
-6524	(塔) 中级魔力药剂	待支持 死亡之塔	Ordinary Mana Potion of the Dead	[waste] 1	1	10000	2	[mp recovery] % 25 1000 myself	stackable/fp/towercompptn_mana_itmediate.stk	e8ba02032a72d32a987b73ac857c8aa74017130e4f139fc1489c325e406c7653
-6525	(塔) 下级魔力药剂	待支持 死亡之塔	Inferior Mana Potion of the Dead	[waste] 1	1	10000	2	[mp recovery] % 10 1000 myself	stackable/fp/towercompptn_mana_low.stk	01b8ad3872b9b0b256b2e8431b9fb6512af7e5f6ff735510259e5b3bc33e0a7c
+6502	迅捷药剂	派生属性变化 死亡之塔	Speed Potion	[waste] 1	1	10000	10	[finish point price] 20	stackable/fp/compptn_haste.stk	3d24636389a4ad74c15690b859cd6defcd0d85f773e93e9075f762d7435176a8
+6503	圣护药剂	派生属性变化 死亡之塔	Sacred Potion	[waste] 1	1	10000	10	[finish point price] 20	stackable/fp/compptn_sacred.stk	f108bd099b8f4787930210393a88b928b675e32c88963e93b52fed2f095fffd5
+6504	守护圣经	派生属性变化 死亡之塔	Protection Scroll	[waste] 1	1	10000	10	[finish point price] 20	stackable/fp/compbible_blue.stk	1aa61105e812da6e1235fa9cb52bdce9018ec9dff0549f84e982d25a9b9ad044
+6505	七彩符咒	派生属性变化 死亡之塔	Rainbow Charm	[waste] 1	1	10000	10	[finish point price] 20	stackable/fp/compcharm_middleocean.stk	aa295b2c2ed6b87b4509c09adf669cfe6b6cf21518baa4a2180ef84d8bcf0ee8
+6506	暴龙的咆哮	冲击波 死亡之塔	Violent Dragon Roar	[waste] 1	1	10000	11	[finish point price] 5	stackable/fp/compcrying_hismar.stk	233f9d245211fb951ea6d565fefaa96a6709d9e6195ee755f0e653cb114dde23
+6507	食人魔药水	普通消耗 死亡之塔	Ogre Power Flask	[waste] 1	1	10000	10		stackable/fp/compflask_ogrepower.stk	b5ee8068c37cb1d2af0426555873edc481fb5931a7283969ca640535211a2060
+6508	锐眼药水	普通消耗 死亡之塔	Sharp-Eye Flask	[waste] 1	1	10000	10		stackable/fp/compflask_seye.stk	222d9c99bda7caf5c3a2fe7550eb20745f4902320bb5e5931fde738baa4fca18
+6509	圣杯	普通消耗 死亡之塔	The Blue Grail	[waste] 1	1	10000	10		stackable/fp/compgrail_blue.stk	0d491586df045b8e37299c31d146741f0c2c533d79b8f29d7581704d0a798196
+6510	食人魔药剂	普通消耗 死亡之塔	Ogre Power Potion	[waste] 1	1	10000	10		stackable/fp/comppotion_ogrepower.stk	152bbcd51b6c89f3fc1f9b6cb4387eaffac8a76b369c7b58abc84b22879b356b
+6511	鹰眼药剂	派生属性变化 死亡之塔	Eagle Eye Potion	[waste] 1	1	10000	10	[finish point price] 20	stackable/fp/comppotion_sharpeye.stk	5a58dde74f247db14bd5467b168d7d9c65831cef75426f2e8a2cecd8ef8e9a22
+6512	万能恢复箱	全解除 死亡之塔	Almighty Recovery Kit	[waste] 1	1	10000	10	[finish point price] 5	stackable/fp/compsmall_toy.stk	dd9180a0c7c304a2c1c4effd20f941c4a4304ba76a24bd21561c42cb5a28c4c6
+6513	恶毒药剂	派生属性变化 死亡之塔	Vicious Water	[waste] 1	1	10000	10	[finish point price] 50	stackable/fp/compwater_wicked.stk	13852c7d2b41a7de844474e8c0021cd96464c095a15545a5ffef15ce6677ac76
+6514	贤人秘方	派生属性变化 死亡之塔	Magic Elixir of Wisdom	[waste] 1	1	10000	10	[finish point price] 20	stackable/fp/scmedicine_wisdom.stk	9b51e25674ba47c51142911785bf729c00dbc49fccd0660b6fa52b645a20599a
+6516	(塔) 特级生命药剂	恢复 死亡之塔	Superior Life Potion of the Dead	[waste] 1	1	10000	1	[hp recovery] % 50 1000 myself	stackable/fp/towercompptn_health.stk	8be9e30b3340f71039ae65ed19127dbde91b6a82d27e2bf1c4381b1c94325042
+6517	(塔) 特级魔力药剂	恢复 死亡之塔	Superior Mana Potion of the Dead	[waste] 1	1	10000	2	[mp recovery] % 50 1000 myself	stackable/fp/towercompptn_mana.stk	fa5e212f8b2fb351192517ae4be51729df1fb9cb8c9fb696ec99a142a22d2173
+6518	(塔) 迅捷药剂	派生属性变化 死亡之塔	Speed Potion of the Dead	[waste] 1	1	10000			stackable/fp/towercompptn_haste.stk	37ba49f4cc3467709a172a099cb2692257f849ffbbfd4d776c79033cf4af6323
+6519	(塔) 圣护药剂	派生属性变化 死亡之塔	Sacred Potion of the Dead	[waste] 1	1	10000			stackable/fp/towercompptn_sacred.stk	055b3dc39960f1fb48bc430441b326c2ec756cd95463f57dbcc85dcb6bd42cd5
+6520	(塔) 上级生命药剂	恢复 死亡之塔	Exceptional Life Potion of the Dead	[waste] 1	1	10000	1	[hp recovery] % 35 1000 myself	stackable/fp/towercompptn_health_upper.stk	73e8fcd4d557d781d089281b9a9d4923c5f76ab4c76be57ede64079a48e664e9
+6521	(塔) 中级生命药剂	恢复 死亡之塔	Ordinary Life Potion of the Dead	[waste] 1	1	10000	1	[hp recovery] % 25 1000 myself	stackable/fp/towercompptn_health_itmediate.stk	5bad005bbd27bb7012ca19e343d04946ce3f65f41c85b60c40e8092080438042
+6522	(塔) 下级生命药剂	恢复 死亡之塔	Inferior Life Potion of the Dead	[waste] 1	1	10000	1	[hp recovery] % 10 1000 myself	stackable/fp/towercompptn_health_low.stk	ca111e48b80560437022d15819a2d855d1a5078d5f11b0e05bbb06b8a3d7d3dd
+6523	(塔) 上级魔力药剂	恢复 死亡之塔	Exceptional Mana Potion of the Dead	[waste] 1	1	10000	2	[mp recovery] % 35 1000 myself	stackable/fp/towercompptn_mana_upper.stk	1e48bab5a27f939f6202e4a13ff15432737c86a794751c4006f0262be42515d6
+6524	(塔) 中级魔力药剂	恢复 死亡之塔	Ordinary Mana Potion of the Dead	[waste] 1	1	10000	2	[mp recovery] % 25 1000 myself	stackable/fp/towercompptn_mana_itmediate.stk	e8ba02032a72d32a987b73ac857c8aa74017130e4f139fc1489c325e406c7653
+6525	(塔) 下级魔力药剂	恢复 死亡之塔	Inferior Mana Potion of the Dead	[waste] 1	1	10000	2	[mp recovery] % 10 1000 myself	stackable/fp/towercompptn_mana_low.stk	01b8ad3872b9b0b256b2e8431b9fb6512af7e5f6ff735510259e5b3bc33e0a7c
 7099	力量之巧克力	派生属性变化	Strength Chocolate	[waste] 0	1	10000	10		stackable/event/valentine/choco_strength.stk	9fad78ebd5ffffd16081d7b50f31b10dc464bbd1338003fe1af8128e73c6fc7f
 7100	智慧之巧克力	派生属性变化	Chocolate of Intelligence	[waste] 0	1	10000	10		stackable/event/valentine/choco_intelligence.stk	b45bced40242d0d2a6058a9c86ad93d79ffe739cf601eb7922d07e71c63e9d12
 7102	恢复饮料 - 可乐	派生恢复	Healing Drink: Coca Cola	[waste] 1		10000			stackable/event/coke/drink_hiringcoke.stk	f2a33afc576047d9f07a492860cd8b31828078bf374be00c279ff8ce3f38e239

@@ -138,17 +138,28 @@ class MasteryActions(unittest.TestCase):
         self.assertEqual(m.read(m.obj + 0x33f4) & 255, 1)
 
     def test_ashen_fork_sound(self):
-        """从 639DF3 取原字符串参数，隔离执行 4AAE9F 的首次更新和再次更新。"""
+        """银光落刃冲击波由 639DF3 写入首次更新的音效。"""
+        self.check_object_sound(0x639df3, 0x639e0c, 'SAJAHU_SPREAD')
+
+    def test_thrust_beams_sound(self):
+        """连突刺的 20020 在 5ECCF8 写入剑气音，走与银光落刃相同的首次更新。"""
+        self.check_object_sound(0x5eccf8, 0x5ecd13, 'THRUST_BEAMS')
+
+    def check_object_sound(self, start, assign, expected):
+        """提取原版构造器传给字符串赋值的实参，隔离执行 4AAE9F 的首次和再次更新。"""
         m = OriginalPhysics()
         cpu = m.cpu
         cpu.reg_write(UC_X86_REG_ESI, m.obj)
         cpu.reg_write(UC_X86_REG_ESP, m.vector)
-        cpu.emu_start(0x639df3, 0x639e0c, count=100)
+        # 5ECCFD 写回的攻击加成使用独立存储，不参与音效选择。
+        cpu.reg_write(UC_X86_REG_EAX, m.owner)
+        cpu.emu_start(start, assign, count=100)
+        self.assertEqual(cpu.reg_read(UC_X86_REG_EIP), assign)
         self.assertEqual(cpu.reg_read(UC_X86_REG_ECX), m.obj + 0x7c8)
         stack = cpu.reg_read(UC_X86_REG_ESP)
         source, length = m.read_i(stack), m.read_i(stack + 4)
         tag = cpu.mem_read(source, 2 * length).decode('utf-16-le')
-        self.assertEqual(tag, 'SAJAHU_SPREAD')
+        self.assertEqual(tag, expected)
         manifest = json.loads((ROOT / 'dnf-client/swordman-skill-audio.json').read_bytes())
         self.assertIn(tag, manifest['tags'])
         # 仅提供长字符串存储和播放虚函数，保留原版已播放标记及分支。
@@ -235,6 +246,7 @@ class MasteryActions(unittest.TestCase):
                              (skill, stage, limit, frame))
         for name in ('mastery_actions_triple_command', 'mastery_actions_rapid_command',
                      'mastery_actions_alternate', 'mastery_actions_upper_input',
+                     'mastery_actions_objects',
                      'mastery_actions_upper_gate', 'mastery_actions_great_sword_draw',
                      'mastery_actions_ashen', 'mastery_actions_jump_light', 'mastery_actions_landing',
                      'mastery_actions_blunt_battle'):

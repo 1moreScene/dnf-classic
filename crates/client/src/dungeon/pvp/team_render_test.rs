@@ -19,6 +19,12 @@ mod at_spitfire_reinforcement;
 mod ranger;
 #[path = "team_render/exorcist_test.rs"]
 mod exorcist;
+#[path = "team_render/attack_cancel_test.rs"]
+mod attack_cancel;
+#[path = "team_render/storm_test.rs"]
+mod storm;
+#[path = "team_render/queued_object_test.rs"]
+mod queued_object;
 #[path = "team_render/witch_test.rs"]
 mod witch;
 
@@ -457,6 +463,118 @@ fn protection_gauges() -> Result<()> {
     Ok(())
 }
 
+/// 练习对手先收到挑起的 14h，再进入浮空。追击越线后蓝点仍在原列，重置浮空保护才重新定位。
+#[test]
+fn practice_air_marker() -> Result<()> {
+    use dnf_game::character::{StateRequest, state::CharacterState};
+    use dnf_protocol::{peer::HpDamagePacket, pvp::PRACTICE};
+
+    let mut canvas = Canvas::desktop()?;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    assets.mount("option-resources.json")?;
+    let mut font = Font::new(assets.font()?)?;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    let mut roster = [(EMPTY, OPEN); 8];
+    roster[1] = (11, 1);
+    let (mut room, mut local, characters) =
+        setup_players(&mut assets, roster, &maps, 50025, 11, None)?;
+    let info = &mut room.pvp.as_mut().unwrap().info;
+    info.state.mode = PRACTICE;
+    // 常规测试房由 1 号席创建，练习房真人在 0 号席，1 号席专供本地对手。
+    info.state.host = 0;
+    info.seats.mode = PRACTICE;
+    info.seats.changes[0] = PvpSeatInfo {
+        seat: 0,
+        team: 1,
+        actor: 11,
+    };
+    info.seats.changes[1] = PvpSeatInfo {
+        seat: 1,
+        team: CLOSED,
+        actor: EMPTY,
+    };
+    room.install_practice(&mut assets, &maps, &mut local, 5301, false, 0)?;
+    let apc = room.combat.battle.practice_apc_mut().unwrap();
+    let target = apc.identity();
+    let r = &mut apc.player.runtime;
+    r.regeneration_scene.pvp_elapsed_ms = Some(0);
+    let maximum = r.attributes.integer("[hp max]")?;
+    let start = maximum - maximum / 10;
+    r.assign_hp(start, true);
+    let mut samples = Vec::new();
+    let mut total = 0;
+    for percent in [5, 15, 20, 24, 30, 35] {
+        if percent == 35 {
+            room.practice_settings(&mut local, [false, true, true, true, true], 0)?;
+            room.practice_settings(&mut local, [true; 5], 0)?;
+        }
+        let player = &mut room.combat.battle.practice_apc_mut().unwrap().player;
+        let next = maximum * percent / 100;
+        let applied = next - total;
+        let hp = start - next;
+        player.runtime.assign_hp(hp, true);
+        player.runtime.record_damage_report(HpDamagePacket {
+            attacker: local.player.runtime.network_identity.unwrap(),
+            target,
+            contact_x_bits: 0,
+            contact_remaining: [0; 5],
+            damage: applied,
+            applied,
+            hp,
+            critical: false,
+            additional: 0,
+            response: 0,
+        })?;
+        if total == 0 {
+            player.receive_state(&StateRequest {
+                state: CharacterState::Damage,
+                arguments: vec![1, 0, 0, 0, 80],
+                priority: 3,
+                sent: true,
+            })?;
+        }
+        total = next;
+        player.runtime.physics.axes[2].position = 75.;
+        let mut scene = room.scene(&mut assets, &mut font, &local)?;
+        room.draw_pvp_bars(
+            &mut scene,
+            &mut assets,
+            &mut font,
+            &local.status(),
+            &characters,
+            None,
+            0,
+        )?;
+        let (frame, _, pos) = image_frame(&scene, "party-bar-1-protection-air");
+        assert_eq!(frame, 9);
+        let bar = scene.find("party-bar-1-hp")?.index();
+        let row = scene
+            .find(&format!("actor-{}-protection-air", target[1]))?
+            .index();
+        samples.push((
+            pos,
+            scene.visual_clips[&bar][2],
+            scene.visual_clips[&row][2],
+        ));
+        scene.render(&mut assets, &mut font, &mut canvas)?;
+        if let Some(dir) = std::env::var_os("DNF_PVP_SCREENSHOTS") {
+            canvas
+                .save(&std::path::PathBuf::from(dir).join(format!("practice-air-{percent}.png")))?;
+        }
+    }
+    assert!(samples.windows(2).all(|p| p[0].1 > p[1].1), "{samples:?}");
+    assert_eq!(
+        samples.iter().map(|s| s.2).collect::<Vec<_>>(),
+        [69, 23, 1, 0, 0, 69]
+    );
+    let first = samples[0].0;
+    assert!(samples[..5].iter().all(|s| s.0 == first), "{samples:?}");
+    // 右侧血条向右缩短，重置后从上一击结束时的血量开始计算。
+    assert!(samples[5].0[0] > first[0], "{samples:?}");
+    Ok(())
+}
+
 /// 各模式都核对 90cn 头顶图像，只有组队和擂台额外核对血槽指示点。
 fn protection_gauge_mode(mode: u8) -> Result<()> {
     use dnf_game::character::{StateRequest, state::CharacterState};
@@ -507,7 +625,7 @@ fn protection_gauge_mode(mode: u8) -> Result<()> {
     }
     let large = matches!(mode, 1 | 2);
     room.world.follow_world([650, 250]);
-    let mut retained = Canvas::mobile()?;
+    let mut retained = Canvas::desktop()?;
     let view = room.world.screen_view();
     let end = view.left + view.width;
     let center = view.left + view.width / 2;
@@ -613,21 +731,17 @@ fn protection_gauge_mode(mode: u8) -> Result<()> {
                 let anchor = scene.states[hp].position[0];
                 let px = if right { anchor + 292 - x - 4 } else { x + 4 - anchor };
                 let hp_width = scene.visual_clips[&hp][2];
-                assert!((0..=hp_width).contains(&px));
-                if stage == 5 {
-                    assert_eq!(px, hp_width);
+                // 两个点各自固定在首击对应的列，越线后仍留在已扣除的区间。
+                assert_eq!(px > hp_width, stage == 5);
+                let threshold = if index == 9 {
+                    max_hp - max_hp / 5 - 1
                 } else {
-                    // 两条按各自起始血量减去首次严格越线所需的整数实扣，独立核对两侧镜像和取整。
-                    let threshold = if index == 9 {
-                        max_hp - max_hp / 5 - 1
-                    } else {
-                        max_hp - max_hp / if right { 10 } else { 20 } - max_hp * 15 / 100 - 1
-                    };
-                    assert_eq!(px, threshold * 292 / max_hp, "{actor} {kind}");
-                }
+                    max_hp - max_hp / if right { 10 } else { 20 } - max_hp * 15 / 100 - 1
+                };
+                assert_eq!(px, threshold * 292 / max_hp, "{actor} {kind}");
             }
         }
-        let mut full = Canvas::mobile()?;
+        let mut full = Canvas::desktop()?;
         scene.render(&mut assets, &mut font, &mut full)?;
         let mut tops = Vec::new();
         for (id, x) in [(11, 215), (21, 425)] {
@@ -691,6 +805,30 @@ fn protection_gauge_mode(mode: u8) -> Result<()> {
             };
             full.save(&std::path::PathBuf::from(dir).join(format!("{prefix}-{stage}.png")))?;
         }
+        if large && stage == 5 {
+            // 左侧只重置浮空，右侧只重置倒地，另一种三角的横纵坐标都应保持原值。
+            let left = local.player.runtime.pvp_protection();
+            let right = room.others[0].active.player.runtime.pvp_protection();
+            let mut down_only = left;
+            let mut air_only = right;
+            down_only[0] = false;
+            air_only[1] = false;
+            local.player.runtime.set_pvp_protection(down_only)?;
+            room.others[0].active.player.runtime.set_pvp_protection(air_only)?;
+            let mut after = room.scene(&mut assets, &mut font, &local)?;
+            room.draw_pvp_bars(&mut after, &mut assets, &mut font, &local.status(), &characters, None, 0)?;
+            assert!(after.find("party-bar-1-protection-air").is_err());
+            assert!(after.find("party-bar-2-protection-down").is_err());
+            for key in ["party-bar-1-protection-down", "party-bar-2-protection-air"] {
+                assert_eq!(image_frame(&after, key), image_frame(&scene, key));
+            }
+            if let Some(dir) = std::env::var_os("DNF_PVP_SCREENSHOTS") {
+                after.render(&mut assets, &mut font, &mut full)?;
+                full.save(&std::path::PathBuf::from(dir).join(format!("independent-{mode}.png")))?;
+            }
+            local.player.runtime.set_pvp_protection(left)?;
+            room.others[0].active.player.runtime.set_pvp_protection(right)?;
+        }
     }
     // 从真实地面普攻进入硬直。各模式只在头顶使用相同的橙色量表，粗槽另有触发点。
     let attacker = &mut room.others[0].active.player;
@@ -728,7 +866,7 @@ fn protection_gauge_mode(mode: u8) -> Result<()> {
         let target = r.hp.value - ((max_hp + 3) / 4 - total);
         assert_eq!(x + 4 - (view.left + 57), target * 292 / max_hp);
     }
-    let mut full = Canvas::mobile()?;
+    let mut full = Canvas::desktop()?;
     scene.render(&mut assets, &mut font, &mut full)?;
     check_label(&scene, &mut assets, &full, key, 0)?;
     retained.begin_frame();
@@ -737,6 +875,23 @@ fn protection_gauge_mode(mode: u8) -> Result<()> {
     assert!(full.pixels == retained.pixels);
     if let Some(dir) = std::env::var_os("DNF_PVP_SCREENSHOTS") {
         full.save(&std::path::PathBuf::from(dir).join(format!("standing-{mode}.png")))?;
+    }
+    if large {
+        // 独立 HP 同步不改变站立连击。血槽末端应移动，橙色指示点和头顶额度均保持不变。
+        let before = image_frame(&scene, point);
+        let hp = "party-bar-1-hp";
+        let filled = scene.visual_clips[&scene.find(hp)?.index()][2];
+        let r = &mut local.player.runtime;
+        r.assign_hp(r.hp.value / 2, true);
+        let mut after = room.scene(&mut assets, &mut font, &local)?;
+        room.draw_pvp_bars(&mut after, &mut assets, &mut font, &local.status(), &characters, None, 0)?;
+        assert!(after.visual_clips[&after.find(hp)?.index()][2] < filled);
+        assert_eq!(image_frame(&after, point), before);
+        assert_eq!(after.visual_clips[&after.find(key)?.index()][2], width);
+        after.render(&mut assets, &mut font, &mut full)?;
+        if let Some(dir) = std::env::var_os("DNF_PVP_SCREENSHOTS") {
+            full.save(&std::path::PathBuf::from(dir).join(format!("standing-sync-{mode}.png")))?;
+        }
     }
     Ok(())
 }
@@ -1385,6 +1540,85 @@ fn equipment_duel_replay() -> Result<()> {
                 }
             }
         }
+    }
+    Ok(())
+}
+
+/// 以远端席位实际换装，核对称号、主体前气球、段位显示和伪装共用的决斗场绘制路径。
+#[test]
+fn equipment_title_pvp() -> Result<()> {
+    let mut assets =
+        Assets::open(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client"))?;
+    let mut font = Font::new(assets.font()?)?;
+    let mut roster = [(EMPTY, OPEN); 8];
+    roster[0] = (21, 2);
+    roster[1] = (11, 1);
+    let (mut room, local, _) = setup(&mut assets, roster)?;
+    room.pvp.as_mut().unwrap().opening.age = START_MS;
+    let mut canvas = Canvas::desktop()?;
+    let [wx, wy] = room.world.ground_position([335, 310]);
+    let mut previous = None;
+    for (worn, rank, hidden, alpha) in [
+        (true, false, false, 255),
+        (true, true, false, 100),
+        (true, false, true, 0),
+        (true, false, false, 255),
+        (false, false, false, 255),
+    ] {
+        let member = room
+            .others
+            .iter_mut()
+            .find(|m| m.active.actor_id == 21)
+            .unwrap();
+        let mut ch = member.view.character.clone();
+        ch.appearance.clear();
+        if worn {
+            ch.appearance.push(dnf_protocol::Appearance {
+                slot: 10,
+                item: 26070,
+                look: 0,
+                attribute: 0,
+                enchant: 0,
+            });
+        }
+        let player = &mut member.active.player;
+        member.view.refresh_appearance(&mut assets, player, &ch)?;
+        for (axis, n) in player.runtime.physics.axes.iter_mut().zip([wx, wy, 30]) {
+            axis.position = n as f32;
+        }
+        player.effects.camouflaged = hidden;
+        player.effects.equipment_alpha = Some(alpha);
+        assets.show_rank = rank;
+        let mut scene = room.scene(&mut assets, &mut font, &local)?;
+        if let Some(old) = &previous {
+            scene.inherit_animations(old)?;
+        }
+        let title = scene.find("actor-21-title-26070");
+        assert_eq!(title.is_ok(), worn && !hidden);
+        assert!(scene.find("actor-11-title-26070").is_err());
+        if let Ok(id) = title {
+            assert_eq!(scene.state(id)?.visible, !rank);
+            let name = scene.find("actor-21-name")?;
+            assert!(scene.state(id)?.position[1] < scene.state(name)?.position[1]);
+            assert_eq!(scene.find("actor-21-rank").is_ok(), rank);
+        }
+        let balloon = scene.find("actor-21-title-balloon-6");
+        assert_eq!(balloon.is_ok(), worn);
+        if let Ok(id) = balloon {
+            assert_eq!(scene.states[id.index()].animation_alpha, Some(alpha));
+            assert_eq!(scene.state(id)?.visible, alpha != 0);
+        }
+        canvas.begin_frame();
+        scene.render(&mut assets, &mut font, &mut canvas)?;
+        canvas.finish_frame();
+        if let Ok(id) = scene.find("actor-21-title-26070") {
+            assert_eq!(
+                scene.state(id)?.animation.as_ref().unwrap().elapsed_ms,
+                scene.elapsed_ms()
+            );
+        }
+        scene.advance(115);
+        previous = Some(scene);
     }
     Ok(())
 }

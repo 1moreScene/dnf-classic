@@ -18,7 +18,8 @@ from reference_dungeon_exe import DungeonMachine, loading_data
 import test_dungeon_session as dungeon
 from test_fighter_brawler import Archive, CLIENT, OUT, TARGET, cargo
 
-SERVER = TARGET / 'debug' / ('dnf-server.exe' if os.name == 'nt' else 'dnf-server')
+SERVER = (dungeon.characters.SERVER if os.getenv('DNF_TEST_SERVER') else
+          TARGET / 'debug' / ('dnf-server.exe' if os.name == 'nt' else 'dnf-server'))
 DENIED = (1, 47, bytes([0, 19, 0]))
 
 
@@ -134,7 +135,8 @@ class DoubleThrowChannel(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """构建本次工作区的独立频道，不连接常用数据库和正在运行的其他频道。"""
-        cargo('build', '--profile', 'test', '--locked', '--offline', '-p', 'dnf-server')
+        if not os.getenv('DNF_TEST_SERVER'):
+            cargo('build', '--profile', 'test', '--locked', '--offline', '-p', 'dnf-server')
         assert SERVER.exists(), SERVER
 
     def setUp(self):
@@ -216,6 +218,20 @@ class DoubleThrowChannel(unittest.TestCase):
         """只保存本次校验过的匿名物品行和选槽信息。"""
         OUT.mkdir(parents=True, exist_ok=True)
         (OUT / f'channel-{name}.json').write_text(json.dumps(self.events, indent=2), encoding='utf8')
+
+    def test_actual_debit(self):
+        """原参考用例的两堆飞盘在隔离 MySQL 逐笔核对，未学双重投掷时同编号共用三秒冷却。"""
+        self.learned = False
+        self.begin([(3, 6001, 1), (41, 6001, 2)])
+        self.use(6001, False, stale=inventory(self.currency, [(3, 6001, 2), (41, 6001, 2)], 6001)[0])
+        self.use(6001, True, slot=3)
+        self.use(6001, False, slot=41)
+        self.assertEqual(self.bag(), [(41, 6001, 2)])
+        time.sleep(3)
+        self.use(6001, True, slot=41)
+        self.assertEqual(self.bag(), [(41, 6001, 1)])
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM character_timed_items').fetchone()[0], 0)
 
     def test_split_and_replay(self):
         """第一堆末件删除，第二次必须重查剩余槽。无效请求不能花掉额度，第三件仍受冷却限制。"""

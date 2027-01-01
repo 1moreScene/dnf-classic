@@ -41,6 +41,36 @@ pub fn gate_entry(archive: &Archive, town: u8, actor_id: u16) -> Result<AreaStat
     })
 }
 
+/// 57F930/57FA70 向命令 38 写入的势力战出生点与赫顿玛尔返回点。
+/// 转正后才有正式的势力编号。待加入的 3、4 不可直接作为目的地。
+pub fn power_war_entry(actor_id: u16, side: u8) -> Option<AreaState> {
+    let (town, area, position) = match side {
+        1 => (7, 0, [597, 400]),
+        2 => (7, 4, [313, 384]),
+        0 => (2, 0, [272, 272]),
+        _ => return None,
+    };
+    Some(AreaState { actor_id, town, area, position, direction: 5 })
+}
+
+/// Warfare.twn 以受限的敌方为标签名。禁止对手越过对方出生区的门。
+pub fn power_war_gate(archive: &Archive, area: u8, side: u8) -> Result<bool> {
+    let map = Town::load(archive, 7)?;
+    Ok(matches!((map.area(area)?.kind.as_str(), side),
+        ("[normal]", 1 | 2) | ("[safe zone against b]", 1) | ("[safe zone against a]", 2)))
+}
+
+/// 57F4D0 和 B1EAB0 在个人战点前先核实正式归属。417524、41266F 共用错误码。
+pub fn power_dungeon_error(winner: u8, side: u8, points: u16, minimum: u16) -> Option<u8> {
+    if !matches!(side, 1 | 2) || side != winner {
+        Some(0xbb)
+    } else if points < minimum {
+        Some(0xb2)
+    } else {
+        None
+    }
+}
+
 /// 48FDA0 按声明顺序取第一个包含角色原点的半开矩形，停留时以记录序号去重。
 pub fn gate_at(map: &Map, [x, y]: [i32; 2]) -> Option<usize> {
     map.town_movable_area
@@ -140,12 +170,31 @@ pub fn deleted_agit_exit(
     let Some([town, area]) = origin.filter(|_| source.town == 8) else {
         return Ok(None);
     };
+    first_gate_arrival(archive, source.actor_id, town, area)
+}
+
+/// 437ABE..437B03 只在基地内且当前区域对应时，第二或第四阶段通知才强制换层。
+pub fn upgraded_agit_destination(
+    archive: &Archive, source: &AreaState, stage: u8,
+) -> Result<Option<AreaState>> {
+    let area = match (source.town, source.area, stage) {
+        (8, 0, 2) => 1,
+        (8, 1, 4) => 2,
+        _ => return Ok(None),
+    };
+    first_gate_arrival(archive, source.actor_id, 8, area)
+}
+
+/// B20410 强制换图时，读取目标区域的首个通路中心，朝向沿用方向五。
+fn first_gate_arrival(
+    archive: &Archive, actor_id: u16, town: u8, area: u8,
+) -> Result<Option<AreaState>> {
     let (_, map) = Map::load(archive, Town::load(archive, town)?.area(area)?)?;
     let Some(&[x, y, w, h, _, _]) = map.town_movable_area.first() else {
         return Ok(None);
     };
     Ok(Some(AreaState {
-        actor_id: source.actor_id,
+        actor_id,
         town,
         area,
         position: gate_center([x, y, w, h])?,
@@ -207,13 +256,39 @@ pub fn gate_tutorial(town: u8, level: u8) -> Option<i32> {
     }
 }
 
-/// B1EF60 在无任务资料的单人会话只允许达到最低等级的无任务条件地下城打开选图。
-pub fn minimum_level(archive: &Archive, map: &WorldMap) -> Result<Option<i32>> {
-    Ok(map
+#[derive(Debug, PartialEq, Eq)]
+pub enum WorldMapGate {
+    /// 由无任务条件的地下城开放时，频道还要用同一等级检查队员。
+    Open { minimum: Option<i32> },
+    RequiresLevel(i32),
+    RequiresQuest,
+}
+
+/// B1F000…B1F0C0 中任务行命中即可打开选图，只有无任务条件的行在门前比较 DGN 等级。
+/// 选图后仍按选中的地下城复核等级。普通入口已满足时无需再查询可选的隐藏图任务。
+pub fn worldmap_gate(
+    archive: &Archive,
+    map: &WorldMap,
+    level: u8,
+    mut has_quest: impl FnMut(i32) -> Result<bool>,
+) -> Result<WorldMapGate> {
+    let minimum = map
         .visible_dungeons(archive, |_| false)?
         .iter()
         .map(|d| d.minimum_required_level)
-        .min())
+        .min();
+    if minimum.is_some_and(|min| i32::from(level) >= min) {
+        return Ok(WorldMapGate::Open { minimum });
+    }
+    for &[_, condition] in &map.dungeons {
+        if condition != -1 && has_quest(condition)? {
+            return Ok(WorldMapGate::Open { minimum: None });
+        }
+    }
+    Ok(match minimum {
+        Some(min) => WorldMapGate::RequiresLevel(min),
+        None => WorldMapGate::RequiresQuest,
+    })
 }
 
 /// 4B338E 按当前城镇和区域选择虚拟角色移动音，斯顿雪域的区域 1 仍用石地。

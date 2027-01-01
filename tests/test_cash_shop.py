@@ -36,6 +36,9 @@ class CashMaterials(unittest.TestCase):
         name = raw[start:start+128].decode('utf-16le', errors='replace').split('\0')[0]
         self.assertEqual(name.lower().replace('\\','/'), 'interface/digit/small_nonstroke.img')
         self.assertEqual(read(0xA8B623, 'BB'), (0x6A, 4))
+        for code, string in [(1, 264), (20, 253)]:
+            target, = read(0xA88398 + (code - 1) * 4, 'I')
+            self.assertEqual(read(target, 'BI'), (0x68, string))
         for va, target in [(0x8DE0A0, 0x8CFD70), (0xA8B62A, 0xA8A750)]:
             self.assertEqual(read(va, 'Bi'), (0xE8, target-va-5))
 
@@ -45,7 +48,7 @@ class CashMaterials(unittest.TestCase):
         expected, resource = language(load_sources()['client'])
         self.assertEqual(list(resource), [10, 205, 1033])
         actual = json.loads((ROOT / 'dnf-client/native/cash-shop-zh.json').read_bytes())
-        for kind in ('exact', 'prefixes', 'suffixes'):
+        for kind in ('exact', 'prefixes', 'suffixes', 'previews'):
             self.assertTrue(expected[kind] == actual[kind], kind)
 
 
@@ -100,7 +103,11 @@ class CashShop(unittest.TestCase):
         self.buy(p,120000,option=0,period=1)
         with closing(mysql_database.Session(self.db)) as db,db:
             self.assertEqual(db.execute('SELECT revival_coins,cargo_capacity FROM character_progress WHERE character_id=1').fetchone(),(10,24))
-            self.assertEqual(db.execute('SELECT item_id,durability,(expires_at-acquired_at+5)/86400 FROM character_items WHERE space=1').fetchone(),(39000,0,7))
+            # MySQL 的 / 返回小数。直接校验秒数，保留发货与入库之间原有的五秒误差。
+            item, durability, seconds = db.execute(
+                'SELECT item_id,durability,expires_at-acquired_at FROM character_items WHERE space=1').fetchone()
+            self.assertEqual((item, durability), (39000, 0))
+            self.assertIn(seconds, range(7 * 86400 - 5, 7 * 86400 + 1))
             db.execute('UPDATE account_currency SET cera=0')
         self.buy(p,100001,error=11)
         p.close()
@@ -233,6 +240,111 @@ class CashShop(unittest.TestCase):
         self.assertEqual(p.receive(),(1,67,struct.pack('<BBIIIIIH',1,0,1,100001,1,2,0xffffffff,0)))
         self.assertEqual(p.receive(),(1,67,struct.pack('<BBBIIIII',0,11,0,1,100001,2,2,0xffffffff)))
         p.close()
+
+    def test_nested_package_delivery(self):
+        """对照原始主包、子包、逐件通知、67 奖励回包和最终落库，不根据宣传文案猜测奖励。"""
+        from test_cash_shop_packages import cash_packages
+        packages = cash_packages()
+        p = self.prepare()
+        test_town_presence.TownPresence.select(self, p, 0)
+        received = []
+        balance = 50000
+        for goods in (80001044, 80001089):
+            package = packages[goods]
+            balance -= package.price
+            p.send(67, b'\0\1' + struct.pack('<BBBIBB', 0, 255, 255, goods, 0, 0))
+            for item, count in package.rewards:
+                kind, op, body = p.receive()
+                self.assertEqual((kind, op), (0, 14))
+                self.assertEqual(struct.unpack_from('<BHHI', body), (1, count, len(received), item))
+                received.append((1, item))
+            self.assertEqual(p.receive(), (0, 53, struct.pack('<BI', 1, balance)))
+            kind, op, reply = p.receive()
+            self.assertEqual((kind, op), (1, 67))
+            self.assertEqual(struct.unpack_from('<BBIIIIIH', reply),
+                             (1, 0, 4, goods, 1, 1, 0xffffffff, len(package.rewards)))
+            self.assertEqual(tuple(struct.iter_unpack('<II', reply[24:-8])), package.rewards)
+            self.assertEqual(reply[-8:], struct.pack('<II', 0xffffffff, 0))
+        p.close()
+        with closing(mysql_database.Session(self.db)) as db:
+            self.assertEqual(db.execute('SELECT space,item_id FROM character_items '
+                                        'WHERE character_id=1 ORDER BY space,slot').fetchall(), received)
+            self.assertEqual(db.execute('SELECT cera FROM account_currency').fetchone(), (balance,))
+
+    def test_product_hover(self):
+        """六类商品、购物篮、结算与选装扮共用 42 号窗，只有礼包卡片显示预览附窗。"""
+        self.prepare().close()
+        with closing(mysql_database.Session(self.db)) as db, db:
+            db.execute('UPDATE characters SET job=2')
+        click = test_npc.click
+
+        def hover(name, x=32, y=186):
+            """移动到实际图标，记录当帧的悬停对象和说明。"""
+            return [test_npc.pointer(x, y), dict(type='checkpoint', name=name)]
+
+        events = test_npc.ENTER + click(370, 206) + [dict(type='click', control='npc:cash')]
+        events += hover('coin') + hover('edge', 49, 204) + hover('outside', 50, 204)
+        events += click(96, 111) + hover('item') + hover('kit', 222, 188)
+        events += click(160, 112) + hover('premium') + click(235, 18) + hover('pet')
+        events += click(101, 114) + hover('food') + click(38, 17) + hover('avatar')
+        events += click(318, 16) + hover('package') + click(160, 188) + hover('basket', 430, 100)
+        events += hover('again') + click(160, 224) + hover('part', 180, 85)
+        events += hover('covered') + [dict(type='key', key='Escape')]
+        events += click(126, 18) + hover('coin2') + click(160, 224) + hover('bill', 96, 133)
+        pts = self.ui(events, 'product-hover')[0]['checkpoints']
+
+        def info(name):
+            """预览没有背包实例或已选属性，商品说明应以预览上下文生成。"""
+            self.assertEqual(pts[name]['ui']['item_hover']['context'], 6, name)
+            return pts[name]['ui']['item_info']
+
+        def text(name):
+            """拼合字体换行后的各段，逐件核对真实脚本名称和数量。"""
+            return ''.join(entry['text'] for entry in info(name)['entries'])
+
+        for name in ('coin', 'edge', 'bill', 'coin2'):
+            self.assertEqual(info(name)['id'], 1)
+            self.assertIn('复活币', text(name))
+            self.assertIn('使用后可在地下城死亡时立即复活', text(name))
+        for key in ('outside', 'covered'):
+            self.assertNotIn('item_info', pts[key]['ui'])
+        for name in ('item', 'premium', 'pet', 'food', 'avatar'):
+            state = dict(zip(pts[name]['control_names'], pts[name]['ui']['states']))
+            self.assertIn(state['cash:name:0']['text'], text(name))
+            self.assertGreater(len(info(name)['entries']), 1, name)
+        self.assertIn('增加到24格', text('kit'))
+        for name in ('package', 'basket', 'again'):
+            self.assertEqual(info(name)['id'], 10148576)
+            self.assertIn('套包组成物', text(name))
+            self.assertEqual(text(name).count(']1个'), 9)
+            self.assertIn('[隐秘忍者红色护额 [C款]]1个', text(name))
+        self.assertNotIn('package_preview', info('basket'))
+        for name in ('package', 'again'):
+            self.assertEqual(info(name)['package_preview'],
+                             {'path': 'interface/cashshop/citris_pkg_preview.img', 'frame': 347})
+        self.assertEqual(info('part')['id'], 104551034)
+
+    def test_older_package_hover(self):
+        """鬼剑士末页的嵌套礼包分别走 EXE 帧表及 STK 预览，悬停应展示实际子包明细。"""
+        self.prepare().close()
+        events = test_npc.ENTER + test_npc.click(370, 206) + [dict(type='click', control='npc:cash')]
+        events += test_npc.click(318, 16)
+        for _ in range(8):
+            events += test_npc.click(385, 134)
+        packages = [(163, 266, 9, '2008_choosuk_avatar.img', 4),
+                    (112, 346, 5, '2008childrensdayeventavatar.img', 4),
+                    (746, 426, 9, '2009_wedding_avatar.img', 0)]
+        for item, y, *_ in packages:
+            events += [test_npc.pointer(225, y), dict(type='checkpoint', name=str(item))]
+        pts = self.ui(events, 'older-packages')[0]['checkpoints']
+        for item, _, count, image, frame in packages:
+            info = pts[str(item)]['ui']['item_info']
+            self.assertEqual(info['id'], item)
+            self.assertEqual(info['package_preview']['path'].lower(), 'interface/cashshop/' + image)
+            self.assertEqual(info['package_preview']['frame'], frame)
+            body = ''.join(line['text'] for line in info['entries']).split('套包组成物')[1]
+            self.assertEqual(body.count(']1个'), count)
+            self.assertNotIn('称号', body)
 
     def test_package_full(self):
         """为九件装扮预留八个空位，验证第九件装不下时整包回滚。"""

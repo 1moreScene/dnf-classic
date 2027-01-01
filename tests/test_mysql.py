@@ -1,5 +1,6 @@
 """通过真实频道回归账号契约、城镇落盘、跨队并行、队员回滚与自动清场事务。"""
 import os
+import socket
 import struct
 import unittest
 import time
@@ -167,18 +168,35 @@ class MySQL(unittest.TestCase):
                             "WHERE PROCESSLIST_DB=DATABASE() AND PROCESSLIST_USER='dnf_game' "
                             "AND VARIABLE_NAME='Questions'")
                 return int(cur.fetchone()[0])
-            b.check_online(a)
-            before = statements()
-            for i in range(12):
-                a.send(37, party.position(475+i, 250))
-                a.send(0)
-                b.check_online(a)
-            time.sleep(2.2)
-            b.check_online(a)
-            self.assertEqual(statements(), before)
+
+            def area_io():
+                """等待期间另有频道定时任务，只观测本测试库位置表的实际读写。"""
+                cur.execute("SELECT COUNT_FETCH,COUNT_INSERT,COUNT_UPDATE,COUNT_DELETE "
+                            "FROM performance_schema.table_io_waits_summary_by_table "
+                            "WHERE OBJECT_SCHEMA=DATABASE() AND OBJECT_NAME='character_area'")
+                return cur.fetchone()
+
+            # 8 号查看资料会查询当前势力战余额。使用已有的 SET_IP 应答确认前面所有移动均已处理。
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+                udp.bind(('127.0.0.1', 0))
+                address = socket.inet_aton(udp.getsockname()[0])
+                info = b'\1' + address * 2 + struct.pack('>H', udp.getsockname()[1]) + struct.pack('<II', 740, 0)
+                t.command(a, 2, info)
+                initial = area_io()
+                self.assertIsNotNone(initial)
+                before = statements()
+                for i in range(12):
+                    a.send(37, party.position(475+i, 250))
+                    a.send(0)
+                    t.command(a, 2, info)
+                self.assertEqual(statements(), before)
+                time.sleep(2.2)
+                t.command(a, 2, info)
+            self.assertEqual(area_io(), initial)
             cur.execute("SELECT COUNT(*) FROM positions")
             self.assertEqual(cur.fetchone(), (0,))
             t.command(a, 7, expect=b'\1\0')
+            self.assertEqual(area_io()[2], initial[2]+1)
             cur.execute("SELECT x,y FROM positions")
             self.assertEqual(cur.fetchall(), ((486, 250),))
 

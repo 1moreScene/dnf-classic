@@ -96,6 +96,8 @@ pub(super) struct Movement {
     pub(super) winds: Vec<(dnf_protocol::peer::BehaviorPacket, [i32; 5], i32)>,
     // 13h 成功命中的受体用于核对同一攻击的 33h。一次攻击可以有多个目标，未命中不登记。
     pub(super) confirmed_hits: std::collections::BTreeSet<Identity>,
+    /// 只有当前 ACT 监听本体接触时，才保留异席 13h 需要的判交帧。
+    pub(super) contacts: Option<Box<act_target::Contacts>>,
     pub(super) behaviors_received: std::collections::BTreeSet<(u16, u16, usize)>,
     pub(super) vars: BTreeMap<String, i32>,
     start: i32,
@@ -108,6 +110,8 @@ pub(super) struct Movement {
     pub(super) creations: Vec<(usize, Candidate, Candidate)>,
     // 由 33h 确认的接收端声明，与本机待发布队列隔离，换主时不能重新发射。
     pub(super) received_creations: Vec<(usize, Candidate, Candidate)>,
+    /// 自身 ACT 先进入了创建帧时保留现场时钟。换动作随 Movement 释放，不跨怪物或动作复用。
+    summoner_frames: BTreeMap<usize, i32>,
     casting: Option<(i32, i32)>,
     last_hit: Option<crate::action::Key>,
     pub(super) successes: Vec<(Option<crate::action::Key>, Option<usize>)>,
@@ -135,6 +139,7 @@ impl Movement {
             state: crate::action::State::new(program, start),
             winds: Vec::new(),
             confirmed_hits: Default::default(),
+            contacts: program.observes_attack_success().then(Box::default),
             behaviors_received: Default::default(),
             vars: BTreeMap::new(),
             start,
@@ -145,6 +150,7 @@ impl Movement {
             damage: 0,
             creations: Vec::new(),
             received_creations: Vec::new(),
+            summoner_frames: BTreeMap::new(),
             casting: None,
             last_hit: None,
             successes: Vec::new(),
@@ -175,7 +181,8 @@ impl Monster {
 
     /// 4BACF0、4BAD20 使用活动对象时钟，切换动作时 AE6C90 清除未完成的读条。
     pub fn casting_gauge_width(&self) -> Option<i32> {
-        if let Some(width) = self.tree_gauge().or_else(||self.knight_gauge_width()).or_else(|| self.ritual_gauge()) {
+        if let Some(width) = self.tree_gauge().or_else(||self.knight_gauge_width())
+            .or_else(|| self.ritual_gauge()).or_else(|| self.zepplin_unload_gauge()) {
             return Some(width);
         }
         let (start, duration) = self.act_movement.as_ref()?.casting?;
@@ -440,6 +447,17 @@ impl Monster {
                         exec.creations.push((index, me, me))
                     }
                     Command::MonsterCreation(index) => {
+                        // AEB9B3、AEBB18 在执行 ACT 时创建。若 15h 后到，不能从收包时重算
+                        // 召唤物件的落地、帧号和等待时间。只记录本席实际经过的自身创建指令。
+                        let summoner = motion.creations.get(index).is_some_and(|c|
+                            c.warning.is_none() && c.alternatives.is_empty()
+                            && c.definition.basic_program().is_some_and(|p|
+                                p.declarations().any(|cmd| matches!(cmd, Command::Summon(s) if s.is_monster()))));
+                        if summoner && exec.summoner_frames.insert(index, time).is_none() {
+                            // 15h 可先于本席进入该帧。首次经过只校准时钟，不重开已消费的创建。
+                            // 之后 ACT 实际再次触发同一行时，才按下方的普通规则重置次数。
+                            continue;
+                        }
                         if let Some(used) =
                             self.thrown.get_mut(if let State::Attack(i) = self.state {
                                 self.data.skills[i].throws.len() + index
@@ -619,6 +637,9 @@ impl Monster {
                             self.consumed = false;
                             self.grass_history.reset_for_attack();
                             exec.confirmed_hits.clear();
+                            if let Some(contacts) = &mut exec.contacts {
+                                contacts.reset();
+                            }
                         }
                     }
                     Command::Grabable(value) => crate::global::state::SetGrabable(&mut self.grab_disabled, value),
@@ -698,6 +719,9 @@ impl Monster {
                 let start = skill.throws.len();
                 let end = start + self.attack_body().creations.len();
                 self.thrown[start..end].fill(false);
+                if let Some(exec) = &mut self.act_movement {
+                    exec.summoner_frames.clear();
+                }
             }
         }
         // AEF14A → AE45E0 按主体时间减去挂接帧时间重定位各子动画。已播放完的附件也可再次出现。
@@ -999,7 +1023,7 @@ impl Creation {
             master: Some(me.key),
         };
         let binding = Some((id[0], Some(id[1])));
-        // 同一怪物换主后，早先的物件仍归原发射者。仅给新实例设置接收标志。
+        // 同表可同时包含不同发射席的实例。这里只设置新实例的接收标志。
         let previous = std::mem::replace(&mut world.remote, received.is_some());
         let result = if let Some(motion) = motion {
             crate::global::projectile::AddObject(world,
@@ -1079,7 +1103,7 @@ impl Monster {
 }
 
 impl Battle {
-    /// 946928 的来源为独立物件，召唤怪物换主后仍按物件创建时的控制席位接收。
+    /// 946928 的来源为独立物件，核对该实例适用的控制席位。
     pub fn receive_monster_behavior(
         &mut self,
         sender: u16,
@@ -1117,7 +1141,8 @@ impl Battle {
         let Some(seat) = self.roster.members.iter().position(|v| *v == Some(sender)) else {
             return Ok(false);
         };
-        if sender == self.local_actor() || p.source[0] != passive_network(seat as u8) {
+        if sender == self.local_actor() || !self.monster_projectile_sender(sender, p.source)
+            .unwrap_or(p.source[0] == passive_network(seat as u8)) {
             return Ok(false);
         }
         let Some(m) = self.monsters.iter_mut().find(|m| {
@@ -1126,7 +1151,8 @@ impl Battle {
                 .iter()
                 .any(|o| !o.dead && o.peer_id == Some(p.source))
         }) else {
-            return Ok(false);
+            return Ok(self.summons.last_sources.get_mut(&p.source)
+                .is_some_and(|source| source.receive_landing_behavior(sender, p, &mut self.monsters)));
         };
         // 33h 可以早于本帧 advance_projectiles。按房间最新物件快照核对跨表行为。
         if !scene.is_empty() && p.targets.iter().any(|id| *id != p.source) {
@@ -1265,6 +1291,10 @@ impl Battle {
                             && matches!(a.kind, crate::action::Kind::Character(_)))
             }));
             for target in targets {
+                let start = m.act_movement.as_ref()
+                    .and_then(|exec| exec.summoner_frames.get(&index).copied())
+                    .filter(|&time| now.wrapping_sub(time) >= 0)
+                    .unwrap_or(now);
                 if c.install(
                     &mut m.objects,
                     me,
@@ -1272,7 +1302,7 @@ impl Battle {
                     None,
                     &attack,
                     id,
-                    now,
+                    start,
                     Some(packet),
                 )?
                 .is_some()
@@ -1420,6 +1450,20 @@ impl Battle {
             }));
         }
         for (source, recipient, command) in requests {
+            // AF1169、AF13C3 取 ACT 的 +7C 来源。各席更新自身脚本引用，20h 只同步基类 +2430。
+            if matches!(command, Command::SelectedTarget(_) | Command::PartyTarget(_)) {
+                let crate::action::Key::Monster(owner) = source.key else { continue };
+                let Some(m) = self.monsters.iter_mut().find(|m| m.identity() == owner && !m.acknowledged)
+                else { continue };
+                let scene = player.objects.action_scene();
+                match command {
+                    Command::SelectedTarget(key) => m.set_act_target(key, scene),
+                    Command::PartyTarget(args) => m.set_party_target(args, &self.roster.members, scene),
+                    _ => unreachable!(),
+                }
+                player.objects.update_ai_target(source.key, m.action_target());
+                continue;
+            }
             let Some(id) = recipient.network else {
                 continue;
             };
@@ -1462,27 +1506,6 @@ impl Battle {
                 }
                 continue;
             }
-            if let Command::SelectedTarget(key) = command {
-                if let Some(m) = self.monsters.iter_mut().find(|m| m.identity() == id && m.master() == Some(local) && m.data.action.is_some()) {
-                    m.assign_ai_target(Some(key), now, true);
-                }
-                continue;
-            }
-            if let Command::PartyTarget(args) = command {
-                if let Some(m) = self
-                    .monsters
-                    .iter_mut()
-                    .find(|m| m.identity() == id && m.master() == Some(local))
-                {
-                    m.set_party_target(
-                        args,
-                        &self.roster.members,
-                        player.objects.action_scene(),
-                        now,
-                    );
-                }
-                continue;
-            }
             // AEFFB3 和 AF694C 的操作数在实际受体交付。属性附加独立计时，生命和异常由受体控制席请求。
             if let Some(target) = std::iter::once(&mut *player)
                 .chain(
@@ -1510,13 +1533,7 @@ impl Battle {
                         r.resources.facing = facing(source.right != *reverse);
                     }
                     Command::Flash(parameters) if IsMyControlObject(r) => {
-                        crate::global::effects::addFlashScreen(&mut target.effects.flashes,
-                            crate::character::action_effects::FlashScreen::from_act(
-                                source.position,
-                                now,
-                                *parameters,
-                            ),
-                        );
+                        target.effects.act_flash(source.position, now, *parameters);
                     }
                     Command::Restore(n, percent) if IsMyControlObject(r) => {
                         r.request_hp(

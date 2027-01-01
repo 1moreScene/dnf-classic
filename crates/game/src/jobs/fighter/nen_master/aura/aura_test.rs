@@ -488,6 +488,36 @@ fn fighter_nen_white_tiger_input_chain() -> Result<()> {
     Ok(())
 }
 
+/// 945067 在念气罩读完等级参数后登记耐久，05 接收方按同一战场上限核对首击余量。
+#[test]
+fn war_room_nen_guard() -> Result<()> {
+    let pvf = pvf()?;
+    let table = dnf_pvf::town::dungeon::WarRoomEqualize::load(&pvf)?;
+    let band = &table.levels[0];
+    let (mut p, mut peer) = (actor(&pvf, false)?, actor(&pvf, true)?);
+    for subject in [&mut p, &mut peer] {
+        subject.update_level(band.basis as i8);
+        subject.install_war_room_skills(&pvf, band, &[])?;
+        cast(subject, GUARD)?;
+    }
+    let mut sent = vec![];
+    p.objects.publish_creations(0, &mut sent)?;
+    let packet = StationaryObjectPacket::<0>::decode_body(&sent[0].body)?;
+    assert!(peer.receive_fighter_stationary(packet, 0)?);
+    let hp = (700.0 * f64::from(band.rows[usize::from(band.basis - 1)][2])
+        * f64::from(table.slave_hp_equalization)) as i32;
+    for subject in [&mut p, &mut peer] {
+        assert_eq!(subject.objects.instances[0].hp, Some(hp));
+        subject.objects.advance(1000, [400, 230, 0], true)?;
+    }
+    p.objects.instances[0].damage(1, true, 1000)?;
+    let messages = p.objects.take_messages();
+    let state = SetStatePacket::decode_body(&messages[0].body)?;
+    peer.objects.receive_object_state(&state, 1000)?;
+    assert_eq!(peer.objects.instances[0].hp, Some(hp - 1));
+    Ok(())
+}
+
 /// 21010 使用独立的最大、当前耐久，破损 05 在两端同步，解保护与删除相差 400 毫秒。
 #[test]
 fn fighter_nen_guard_peer_hp_and_tail() -> Result<()> {

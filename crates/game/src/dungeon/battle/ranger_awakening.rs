@@ -2,7 +2,6 @@
 //! 709B20 恢复时只有受体控制席发布 4 或 5。角色和怪物之间不保存相互的强引用。
 use crate::character::damage::FallKind;
 use crate::global::animation::IsEnd;
-use crate::global::object::IsBoss;
 mod display;
 use super::*;
 use crate::jobs::gunner::ranger_awakening::Targets;
@@ -107,14 +106,6 @@ impl Monster {
         [0; 2]
     }
 
-    /// 503E40…503EDF。CNAIMonster 的 +38 查模板编号，非空末动作先于领主和倒地资源决定状态五。
-    fn desperado_air_death(&self) -> bool {
-        (self.info.monster_index == 0 || !self.data.has_last_action)
-            && IsBoss(self.info.monster_type)
-            && self.data.down.is_some()
-            && !self.dummy_boss
-    }
-
     /// 43514D 先执行清场，435156 再写场景标志。只通知保留目标的本次觉醒，不影响当前施放动作。
     pub(super) fn boss_checked_desperado(&mut self) {
         if self.acknowledged || (self.desperado.is_none() && self.hp == 0) {
@@ -159,7 +150,7 @@ impl Monster {
         {
             return Ok(());
         }
-        if self.desperado_air_death() {
+        if self.boss_falls_on_death() {
             self.enter_reaction(State::Damage, FallKind::Distance.impact(300, 100), now)?;
         } else {
             self.end_desperado(now, 2)?;
@@ -219,7 +210,7 @@ impl Monster {
             return Ok(None);
         }
         match (state, args) {
-            (4, [4, 0, 0, 300, 100]) if self.state == State::Held && self.desperado_air_death() => {
+            (4, [4, 0, 0, 300, 100]) if self.state == State::Held && self.boss_falls_on_death() => {
                 self.enter_reaction(State::Damage, args.to_vec(), now)?;
             }
             (4, _) if self.state == State::Damage && args.len() == 5 => {

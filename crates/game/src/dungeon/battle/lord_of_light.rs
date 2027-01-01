@@ -420,7 +420,6 @@ impl Monster {
             {
                 self.lord_float(self.data.floating_height)?
             }
-            State::Down => self.native.sounds.push("ZIEG_DIE_VOICE"),
             _ => {}
         }
         Ok(())

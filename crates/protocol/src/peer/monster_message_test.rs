@@ -5,6 +5,7 @@ fn monster_message_words() -> Result<()> {
     for (command, arguments) in [
         (2, vec![2, 50, 5000, 0x211, 11, 0x211, 12]),
         (0x0b, vec![0x211, 0xffff]),
+        (0x0d, vec![0x211, 0xffff, 0x111, 0xfffe]),
         (0x11, vec![-123, 456]),
         (0x0f, vec![0x111, 22]),
         (0x0f, vec![]),

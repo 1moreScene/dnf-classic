@@ -5,6 +5,8 @@ use crate::action::{Event, Program};
 mod vapor;
 #[path = "noirpera/ghoul_goliath_test.rs"]
 mod ghoul_goliath;
+#[path = "noirpera/falling_stone_test.rs"]
+mod falling_stone;
 #[path = "noirpera/targeting_test.rs"]
 mod targeting;
 #[path = "noirpera/ador_test.rs"]
@@ -1113,8 +1115,11 @@ fn noirpera_bite_feedback() -> Result<()> {
         &mut crate::random::SeededRandom { seed: 0 },
     )?;
     battle.resolve_act_targets(&mut p, &room.collision, 0)?;
-    assert_eq!(p.effects.flashes.len(), 1);
-    assert_eq!(p.effects.flashes[0].spans, [500, 2500, 100]);
+    let mut flashes = p.effects.visible_flashes(|_| false);
+    let flash = flashes.next().context("牵引受体的底层闪屏")?;
+    assert_eq!(flash.spans, [500, 2500, 100]);
+    assert_eq!(flash.layer, dnf_pvf::town::Layer::Bottom);
+    assert!(flashes.next().is_none());
     assert!(p.runtime.appendages.pulling());
     battle.monsters[0].switch(State::Waiting, 0)?;
     let before = p.runtime.position();

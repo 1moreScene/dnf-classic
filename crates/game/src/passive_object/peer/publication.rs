@@ -116,10 +116,11 @@ impl ObjectWorld {
     }
 
     /// 69F610 的墙体需要等父件取到网络号才写定点创建，首帧即失效的直线弹另在回收表中。
-    pub(crate) fn pending_creations(&self) -> bool {
+    pub fn pending_creations(&self) -> bool {
         !self.retired_shots.is_empty()
             || self.instances.iter().any(|o| {
                 o.rose_state_pending() || o.has_creation() || o.pending_wall_piece(self.remote)
+                    || o.pending_dual_notifications()
             })
     }
 

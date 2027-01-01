@@ -415,7 +415,7 @@ pub(super) fn replay_programs(report: &Value, level: Option<u8>) -> Result<Vec<V
     let catalog = Catalog::load_runtime(&pvf)?;
     let rules = EquipmentRules::load(&pvf)?;
     let values = dnf_pvf::monster::ai::OperatingValues::load(&pvf)?;
-    let map = CNRDMap { tiles: vec![], extended_tiles: vec![], virtual_movable_area: vec![], passive_objects: vec![] };
+    let map = CNRDMap { original_gate_cells: Default::default(), tiles: vec![], extended_tiles: vec![], virtual_movable_area: vec![], passive_objects: vec![] };
     let mut target = PlayerCharacter::load_job(&pvf, 0, [400., 300., 0.], 0, 0, 60, 0)?;
     target.runtime.network_identity = Some([0x111, 11]);
     let mut rows = Vec::new();

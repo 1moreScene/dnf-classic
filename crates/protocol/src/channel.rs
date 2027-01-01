@@ -23,7 +23,7 @@ impl ChannelInfo {
     /// 4236D7 的 CHANNELINFO 前缀，后半部的 NAT 地址由 PeerConfig 消费。
     pub fn read(reader: &mut Reader<'_>) -> Result<Self> {
         reader.take(16)?;
-        let name = reader.string(63)?;
+        let name = reader.gbk_string(63)?;
         reader.take(8)?;
         let group = reader.u8()?;
         let number = reader.u8()?;

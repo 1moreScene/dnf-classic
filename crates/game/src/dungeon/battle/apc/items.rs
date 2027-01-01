@@ -1,5 +1,4 @@
 //! 4D5970 按原顺序建立物品实例。4D1200 的快捷键与 53BE6D 的冷却查询使用相同的格号。
-use dnf_pvf::equipment::change_status as stat;
 use crate::character::state::CastingStyle;
 use crate::global::animation::{GetAnimationFrameIndex, GetCurrentAnimation};
 use crate::global::object::{GetState, IsMyControlObject, getJob};
@@ -41,6 +40,7 @@ struct Stack {
     enchantment: Option<dnf_pvf::equipment::WeaponPotion>,
     stats: Option<dnf_pvf::equipment::ItemStats>,
     clear: bool,
+    dispel_all: bool,
     sound: Option<String>,
 }
 
@@ -113,16 +113,6 @@ impl QuickItems {
             let mut changes = Vec::new();
             let consumable = stk.consumable.as_deref();
             let stats = consumable.and_then(|c| c.stats.clone());
-            // 595D30、595D79 → 4770B0 → 592350。两项独立的百分比附加属性。
-            if id == 6502 {
-                for kind in [stat::MOVE_SPEED, stat::ATTACK_SPEED] {
-                    changes.push((EquipmentEffect::Stat(crate::global::status::CreateChangeStatus(
-                        kind,
-                        true,
-                        10.,
-                    )), 1_800_000));
-                }
-            }
             let sound = stk.use_wav.clone();
             let enchantment = consumable.and_then(|c| c.enchant);
             if stats.is_none() && let Some(row) = doc.get("[buff]") {
@@ -161,6 +151,7 @@ impl QuickItems {
                 restore,
                 changes,
                 clear,
+                dispel_all: consumable.is_some_and(|c| c.dispel_all),
                 enchantment,
                 stats,
                 sound,
@@ -341,7 +332,9 @@ impl QuickItems {
         if let Some(summon) = item.summon {
             self.summon = Some(summon);
         }
-        if item.clear {
+        if item.dispel_all {
+            crate::character::recovery::dispel_all(p)?;
+        } else if item.clear {
             p.runtime.clear_active_statuses(false)?;
         }
         if let Some(dnf_pvf::equipment::WeaponPotion::Direct { element: Some(element), duration_ms, category }) = item.enchantment {
@@ -574,6 +567,9 @@ impl Apc {
             profile,
             self.tower_hp.unwrap_or(1.),
         )?;
+        if let Some(practice) = &self.practice {
+            attributes.register_pvp(&practice.table)?;
+        }
         let (_, doc) = dnf_pvf::character::Document::for_job(pvf, job)?;
         p.change_weapon(pvf, &doc, bonuses.weapon_index()?)?;
         bonuses.install_modifiers(&mut p.skill_environment.modifier);

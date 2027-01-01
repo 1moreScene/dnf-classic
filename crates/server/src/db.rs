@@ -1,12 +1,9 @@
 //! 角色库会话。MySQL 使用二进制预处理，一笔事务只占用一条物理连接。
-//! SQLite 仅供开发模式显式指定的旧文件和历史升级。
-use anyhow::{Context, bail, ensure};
+use anyhow::{Context, ensure};
 use mysql::{
-    OptsBuilder, Pool, PoolConstraints, PoolOpts, PooledConn,
+    OptsBuilder, Pool, PoolConstraints, PoolOpts, PooledConn, Value,
     prelude::{FromValue, Queryable},
 };
-use rusqlite::types::{FromSql, ToSql, ToSqlOutput, Value, ValueRef};
-pub use rusqlite::{Error, TransactionBehavior, params};
 pub type Result<T> = anyhow::Result<T>;
 use std::{
     cell::{Cell, RefCell},
@@ -34,17 +31,12 @@ struct Config {
 }
 
 pub struct Connection {
-    backend: Backend,
+    server: Server,
     active: Cell<bool>,
     events: RefCell<Vec<Event>>,
     mail: RefCell<BTreeMap<i64, i64>>,
     committed_premiums: RefCell<Vec<(i64, u8, i64)>>,
     premiums: std::sync::Arc<std::sync::atomic::AtomicU64>,
-}
-
-enum Backend {
-    Local(rusqlite::Connection),
-    Server(Box<Server>),
 }
 
 struct Server {
@@ -56,6 +48,12 @@ struct Server {
     failed: Cell<bool>,
 }
 
+// 调试连接与全源码预处理测试使用相同的临时表。发布服务端不编译 GM 命令或建表语句。
+#[cfg(any(test, all(debug_assertions, not(feature = "packaged"))))]
+const GM_UPGRADE_TABLE: &str = "CREATE TEMPORARY TABLE IF NOT EXISTS gm_upgrade(
+    character_id BIGINT, amplify BIGINT, success BIGINT,
+    PRIMARY KEY(character_id,amplify)) ENGINE=InnoDB";
+
 enum Event {
     Mail(i64),
     Premium(i64, u8, i64),
@@ -63,9 +61,9 @@ enum Event {
 
 impl Connection {
     /// 投递与续期通知随事务暂存，回滚时一并丢弃。
-    fn new(backend: Backend) -> Self {
+    fn new(server: Server) -> Self {
         Self {
-            backend,
+            server,
             active: Cell::default(),
             events: RefCell::default(),
             mail: RefCell::default(),
@@ -130,96 +128,57 @@ impl Connection {
 
     /// 只有常驻主会话会执行调试 GM 指令，房间和登录连接不创建临时表。
     fn build(pool: Pool, _main: bool) -> Self {
-        Self::new(Backend::Server(Box::new(Server {
+        Self::new(Server {
             pool,
             socket: RefCell::default(),
             last: Cell::new(Instant::now()),
             #[cfg(all(debug_assertions, not(feature = "packaged")))]
             main: _main,
             failed: Cell::default(),
-        })))
+        })
     }
 
     /// 各频道独立持有会话及调试临时表；契约版本覆盖同一账号的跨频道续期。
-    pub fn channel(&self) -> Result<Self> {
-        let mut channel = Self::build(self.pool().context("缺少连接池")?, true);
+    pub fn channel(&self) -> Self {
+        let mut channel = Self::build(self.pool(), true);
         channel.premiums = self.premiums.clone();
-        Ok(channel)
+        channel
     }
     /// 等待公会或账号的业务锁前归还空闲会话，事务中禁止归还。
     pub(crate) fn release(&self) {
         assert!(!self.active.get());
-        if let Backend::Server(server) = &self.backend {
-            if let Some(mut connection) = server.socket.borrow_mut().take() {
-                if server.failed.replace(false) {
-                    connection.reset_connection(true);
-                }
-            }
-        }
-    }
-    /// SQLite 旧文件只从原会话访问。
-    pub fn pool(&self) -> Option<Pool> {
-        match &self.backend {
-            Backend::Server(s) => Some(s.pool.clone()),
-            _ => None,
+        if let Some(mut connection) = self.server.socket.borrow_mut().take()
+            && self.server.failed.replace(false)
+        {
+            connection.reset_connection(true);
         }
     }
 
-    /// 房间独立持有事务，开发模式的旧文件保留外键和原有锁等待。
-    pub fn for_room(&self) -> Result<Self> {
-        if let Some(pool) = self.pool() {
-            let mut worker = Self::from_pool(pool);
-            worker.premiums = self.premiums.clone();
-            return Ok(worker);
-        }
-        let db = Self::open(Path::new(self.local()?.path().context("缺少存档路径")?))?;
-        db.busy_timeout(Duration::from_secs(5))?;
-        db.pragma_update(None, "foreign_keys", true)?;
-        Ok(db)
+    /// 复制同一连接池的句柄，避免为每个房间重复建池。
+    pub fn pool(&self) -> Pool {
+        self.server.pool.clone()
     }
-    /// 打开开发回归用文件。
-    pub fn open(path: &Path) -> Result<Self> {
-        Ok(Self::new(Backend::Local(rusqlite::Connection::open(path)?)))
+
+    /// 房间独立持有事务，复用跨频道的契约版本。
+    pub fn for_room(&self) -> Self {
+        let mut worker = Self::from_pool(self.pool());
+        worker.premiums = self.premiums.clone();
+        worker
     }
-    /// 只允许旧库初始化调用 SQLite 专用接口。
-    fn local(&self) -> Result<&rusqlite::Connection> {
-        match &self.backend {
-            Backend::Local(db) => Ok(db),
-            _ => bail!("非 SQLite 会话"),
-        }
-    }
-    /// 开发库写锁等待时间。
-    pub fn busy_timeout(&self, d: Duration) -> Result<()> {
-        Ok(self.local()?.busy_timeout(d)?)
-    }
-    /// 升级旧表时临时调整外键约束。
-    pub fn pragma_update(
-        &self,
-        schema: Option<rusqlite::DatabaseName<'_>>,
-        name: &str,
-        value: bool,
-    ) -> Result<()> {
-        Ok(self.local()?.pragma_update(schema, name, value)?)
-    }
+
     /// 执行服务端固定的事务控制语句，业务数据只能通过参数绑定传入。
     pub fn execute_batch(&self, sql: &str) -> Result<()> {
-        match &self.backend {
-            Backend::Local(db) => db.execute_batch(sql)?,
-            Backend::Server(s) => s.run(self.active.get(), |c| {
-                c.query_drop(sql.replace(
-                    "RELEASE destroy_rewards",
-                    "RELEASE SAVEPOINT destroy_rewards",
-                ))
-            })?,
-        }
-        Ok(())
+        self.server.run(self.active.get(), |c| c.query_drop(sql))
     }
+
     /// 只取本连接上一次插入的自增主键。
-    pub fn last_insert_rowid(&self) -> i64 {
-        match &self.backend {
-            Backend::Local(db) => db.last_insert_rowid(),
-            Backend::Server(s) => s.socket.borrow().as_ref().unwrap().last_insert_id() as i64,
-        }
+    pub fn last_insert_id(&self) -> i64 {
+        self.server
+            .socket
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .last_insert_id() as i64
     }
     /// 预处理语句按实际连接缓存，动态构造的 SQL 在调用结束前拥有自己的文本。
     pub fn prepare(&self, sql: &str) -> Result<Statement<'_>> {
@@ -232,57 +191,49 @@ impl Connection {
     pub fn prepare_cached(&self, sql: &str) -> Result<Statement<'_>> {
         self.prepare(sql)
     }
-    /// 只接受真正的主键冲突作为重复插入，避免 INSERT IGNORE 吞掉外键和越界错误。
+    /// 常规写入保留所有错误，同一条预处理语句也可供允许重复登记的入口使用。
     pub fn execute(&self, sql: &str, params: impl Bind) -> Result<usize> {
-        let values = params.bind()?;
-        match &self.backend {
-            Backend::Local(db) => Ok(db
-                .prepare_cached(sql)?
-                .execute(rusqlite::params_from_iter(values))?),
-            Backend::Server(s) => {
-                let plan = s.plan(sql)?;
-                let args = plan.args(values)?;
-                s.run(self.active.get(), |c| {
-                    match c.exec_drop(plan.sql.as_str(), args) {
-                        Err(mysql::Error::MySqlError(e)) if e.code == 1062 && plan.duplicate_ok => {
-                            Ok(0)
-                        }
-                        Err(e) => Err(e),
-                        Ok(()) => Ok(if plan.upsert {
-                            c.affected_rows().min(1)
-                        } else {
-                            c.affected_rows()
-                        } as usize),
-                    }
-                })
-                .with_context(|| format!("MySQL 写入失败 {}", plan.sql))
-            }
-        }
+        self.execute_write(sql, params, false)
     }
+
+    /// 已有唯一键时返回零。不能用 INSERT IGNORE 吞掉外键、字段越界或其他约束错误。
+    pub fn insert_if_absent(&self, sql: &str, params: impl Bind) -> Result<usize> {
+        self.execute_write(sql, params, true)
+    }
+
+    /// 重复键策略属于本次调用，与连接池及预处理缓存无关。
+    fn execute_write(&self, sql: &str, params: impl Bind, duplicate_ok: bool) -> Result<usize> {
+        let plan = self.server.plan(sql)?;
+        let args = plan.args(params.bind())?;
+        self.server
+            .run(self.active.get(), |c| {
+                match c.exec_drop(plan.sql.as_str(), args) {
+                    Err(mysql::Error::MySqlError(e)) if e.code == 1062 && duplicate_ok => {
+                        Ok(0)
+                    }
+                    Err(e) => Err(e),
+                    Ok(()) => Ok(if plan.upsert {
+                        c.affected_rows().min(1)
+                    } else {
+                        c.affected_rows()
+                    } as usize),
+                }
+            })
+            .with_context(|| format!("MySQL 写入失败 {}", plan.sql))
+    }
+
     /// 取出结果后释放物理游标，允许处理各行时在同一事务执行后续命令。
     fn rows(&self, sql: &str, params: impl Bind) -> Result<Rows> {
-        let values = params.bind()?;
-        let rows = match &self.backend {
-            Backend::Local(db) => {
-                let mut stmt = db.prepare_cached(sql)?;
-                let n = stmt.column_count();
-                stmt.query_map(rusqlite::params_from_iter(values), |r| {
-                    Ok(Row::Local(
-                        (0..n).map(|i| r.get(i)).collect::<rusqlite::Result<_>>()?,
-                    ))
-                })?
-                .collect::<rusqlite::Result<_>>()?
-            }
-            Backend::Server(s) => {
-                let plan = s.plan(sql)?;
-                let args = plan.args(values)?;
-                let result: Vec<mysql::Row> = s
-                    .run(self.active.get(), |c| c.exec(plan.sql.as_str(), args))
-                    .with_context(|| format!("MySQL 查询失败 {}", plan.sql))?;
-                result.into_iter().map(Row::Server).collect()
-            }
-        };
-        Ok(Rows { rows, index: 0 })
+        let plan = self.server.plan(sql)?;
+        let args = plan.args(params.bind())?;
+        let rows: Vec<mysql::Row> = self
+            .server
+            .run(self.active.get(), |c| c.exec(plan.sql.as_str(), args))
+            .with_context(|| format!("MySQL 查询失败 {}", plan.sql))?;
+        Ok(Rows {
+            rows: rows.into_iter().map(Row).collect(),
+            index: 0,
+        })
     }
     /// 空结果与 SQL 执行失败分开处理。
     pub fn query_row<T>(
@@ -291,10 +242,7 @@ impl Connection {
         params: impl Bind,
         f: impl FnOnce(&Row) -> Result<T>,
     ) -> Result<T> {
-        f(self
-            .rows(sql, params)?
-            .next()?
-            .ok_or(Error::QueryReturnedNoRows)?)
+        f(self.rows(sql, params)?.next()?.ok_or(NoRow)?)
     }
     /// InnoDB 的普通读取可能仍使用本事务先前的快照。对待更新的记录加锁，读取最新提交值。
     pub fn query_row_for_update<T>(
@@ -304,10 +252,7 @@ impl Connection {
         f: impl FnOnce(&Row) -> Result<T>,
     ) -> Result<T> {
         ensure!(self.active.get(), "加锁读取必须在事务内");
-        match &self.backend {
-            Backend::Local(_) => self.query_row(sql, params, f),
-            Backend::Server(_) => self.query_row(&format!("{sql} FOR UPDATE"), params, f),
-        }
+        self.query_row(&format!("{sql} FOR UPDATE"), params, f)
     }
     /// 条件扣减后在同一次事务中读取最终余额，不允许事务外先写后查。
     pub fn update_value<T>(
@@ -320,30 +265,19 @@ impl Connection {
     ) -> Result<T> {
         ensure!(self.active.get(), "余额更新必须在事务内");
         if self.execute(sql, params)? == 0 {
-            return Err(Error::QueryReturnedNoRows.into());
+            return Err(NoRow.into());
         }
         self.query_row_for_update(read, [id], f)
-    }
-    /// 开始角色事务，禁止隐式嵌套提交。
-    pub fn unchecked_transaction(&self) -> Result<Transaction<'_>> {
-        self.transaction_with_behavior(TransactionBehavior::Deferred)
     }
     /// 显式写入入口和只读入口共享事务生命周期。
     pub fn transaction(&mut self) -> Result<Transaction<'_>> {
         self.unchecked_transaction()
     }
-    /// 旧文件保留 IMMEDIATE，InnoDB 在写入时获取行锁。
-    pub fn transaction_with_behavior(&self, mode: TransactionBehavior) -> Result<Transaction<'_>> {
+
+    /// 开始角色事务，禁止隐式嵌套提交。InnoDB 在写入时获取行锁。
+    pub fn unchecked_transaction(&self) -> Result<Transaction<'_>> {
         ensure!(!self.active.get(), "重复开启角色事务");
-        self.execute_batch(
-            if matches!(self.backend, Backend::Local(_))
-                && matches!(mode, TransactionBehavior::Immediate)
-            {
-                "BEGIN IMMEDIATE"
-            } else {
-                "BEGIN"
-            },
-        )?;
+        self.execute_batch("BEGIN")?;
         self.committed_premiums.borrow_mut().clear();
         self.active.set(true);
         Ok(Transaction {
@@ -363,13 +297,6 @@ impl Connection {
     /// 只交付本会话刚提交的契约，其他频道提交的变更仍由契约版本触发同步。
     pub fn take_premium_changes(&self) -> Vec<(i64, u8, i64)> {
         self.committed_premiums.take()
-    }
-    /// 开发回归可直接修改旧文件，仅当其他连接提交后才重新检查成长与契约。
-    pub fn external_version(&self) -> Result<i64> {
-        match &self.backend {
-            Backend::Server(_) => Ok(0),
-            Backend::Local(db) => Ok(db.query_row("PRAGMA data_version", [], |r| r.get(0))?),
-        }
     }
     /// 只统计已提交的变动。
     pub fn premium_version(&self) -> u64 {
@@ -420,7 +347,7 @@ impl Server {
             *socket = Some(self.pool.try_get_conn(Duration::from_secs(5))?);
             #[cfg(all(debug_assertions, not(feature = "packaged")))]
             if self.main {
-                socket.as_mut().unwrap().query_drop("CREATE TEMPORARY TABLE IF NOT EXISTS gm_upgrade(character_id BIGINT,amplify BIGINT,success BIGINT,PRIMARY KEY(character_id,amplify)) ENGINE=InnoDB")?;
+                socket.as_mut().unwrap().query_drop(GM_UPGRADE_TABLE)?;
             }
         }
         self.last.set(Instant::now());
@@ -506,10 +433,8 @@ impl Transaction<'_> {
         } else {
             self.events.borrow_mut().clear();
             let result = self.execute_batch("ROLLBACK");
-            if result.is_err()
-                && let Backend::Server(s) = &self.backend
-            {
-                s.failed.set(true);
+            if result.is_err() {
+                self.server.failed.set(true);
             }
             self.active.set(false);
             result
@@ -580,24 +505,29 @@ impl Rows {
         Ok(r)
     }
 }
-pub enum Row {
-    Local(Vec<Value>),
-    Server(mysql::Row),
-}
+pub struct Row(mysql::Row);
 impl Row {
-    /// 使用两种驱动各自的严格数值范围、文本及二进制转换。
-    pub fn get<I: TryInto<usize>, T: FromSql + FromValue>(&self, index: I) -> Result<T> {
-        let i = index.try_into().map_err(|_| Error::InvalidQuery)?;
-        match self {
-            Self::Local(v) => {
-                T::column_result(ValueRef::from(v.get(i).context("缺少字段")?)).map_err(Into::into)
-            }
-            Self::Server(r) => r.get_opt(i).context("缺少字段")?.map_err(|_| {
-                anyhow::anyhow!("MySQL 第 {i} 列无法读取为 {}", std::any::type_name::<T>())
-            }),
-        }
+    /// 使用 MySQL 驱动的严格数值范围、文本及二进制转换。
+    pub fn get<I: TryInto<usize>, T: FromValue>(&self, index: I) -> Result<T> {
+        let i = index.try_into().map_err(|_| anyhow::anyhow!("列号越界"))?;
+        self.0.get_opt(i).context("缺少字段")?.map_err(|_| {
+            anyhow::anyhow!("MySQL 第 {i} 列无法读取为 {}", std::any::type_name::<T>())
+        })
     }
 }
+
+#[derive(Debug)]
+struct NoRow;
+
+impl std::fmt::Display for NoRow {
+    /// 区分未命中与驱动报错，供必需行查询向调用方解释。
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("没有匹配的记录")
+    }
+}
+
+impl std::error::Error for NoRow {}
+
 pub trait OptionalExtension<T> {
     /// 只把空结果转为 None，保留连接及解码错误。
     fn optional(self) -> Result<Option<T>>;
@@ -606,61 +536,55 @@ impl<T> OptionalExtension<T> for Result<T> {
     /// 匹配明确的空行错误。
     fn optional(self) -> Result<Option<T>> {
         match self {
-            Err(e) if matches!(e.downcast_ref::<Error>(), Some(Error::QueryReturnedNoRows)) => {
-                Ok(None)
-            }
+            Err(e) if e.is::<NoRow>() => Ok(None),
             v => v.map(Some),
         }
     }
 }
 
+/// 混合参数按出现顺序绑定，借用字段以免移走调用方仍在使用的值。
+macro_rules! params {
+    ($($v:expr),+ $(,)?) => { vec![$(mysql::prelude::ToValue::to_value(&$v)),+] };
+}
+pub(crate) use params;
+
 pub trait Bind {
     /// 收集类型化参数，保留 NULL 和二进制内容。
-    fn bind(self) -> Result<Vec<Value>>;
+    fn bind(self) -> Vec<Value>;
 }
-/// 旧调用点共用 ToSql 的整数范围检查和二进制类型。
-fn value(v: impl ToSql) -> Result<Value> {
-    match v.to_sql()? {
-        ToSqlOutput::Borrowed(v) => Ok(v.into()),
-        ToSqlOutput::Owned(v) => Ok(v),
-        _ => bail!("不支持的参数类型"),
-    }
-}
-impl Bind for &[&dyn ToSql] {
-    /// 混合类型的参数列表。
-    fn bind(self) -> Result<Vec<Value>> {
-        self.iter().map(value).collect()
-    }
-}
+
 impl Bind for [(); 0] {
     /// 无参数查询。
-    fn bind(self) -> Result<Vec<Value>> {
-        Ok(vec![])
+    fn bind(self) -> Vec<Value> {
+        vec![]
     }
 }
+
 macro_rules! arrays {($($n:literal),*)=>{$(
-    impl<T:ToSql> Bind for [T;$n]{
+    impl<T:Into<Value>> Bind for [T;$n]{
         /// 定长同类型参数。
-        fn bind(self)->Result<Vec<Value>>{self.into_iter().map(value).collect()}
+        fn bind(self)->Vec<Value>{self.into_iter().map(Into::into).collect()}
     }
 )*}}
 arrays!(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12);
-impl<A: ToSql, B: ToSql> Bind for (A, B) {
+
+impl<A: Into<Value>, B: Into<Value>> Bind for (A, B) {
     /// 双参数绑定。
-    fn bind(self) -> Result<Vec<Value>> {
-        Ok(vec![value(self.0)?, value(self.1)?])
+    fn bind(self) -> Vec<Value> {
+        vec![self.0.into(), self.1.into()]
     }
 }
-impl<T: ToSql> Bind for Vec<T> {
-    /// 装备属性匹配使用的可变参数。
-    fn bind(self) -> Result<Vec<Value>> {
-        self.into_iter().map(value).collect()
+
+impl<T: Into<Value>> Bind for Vec<T> {
+    /// 可变长度或混合类型的参数。
+    fn bind(self) -> Vec<Value> {
+        self.into_iter().map(Into::into).collect()
     }
-}
-/// 保留业务层生成的参数顺序。
-pub fn params_from_iter<T: ToSql>(args: impl IntoIterator<Item = T>) -> Vec<T> {
-    args.into_iter().collect()
 }
 
 #[cfg(test)]
 include!("db_test.rs");
+
+#[cfg(test)]
+#[path = "db/mysql_types_test.rs"]
+mod mysql_types_test;

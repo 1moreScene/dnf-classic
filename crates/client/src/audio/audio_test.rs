@@ -818,7 +818,7 @@ fn dungeon_room_music() -> Result<()> {
         entry.notify(&assets.pvf, &maps, &Notification::FinishLoading.frame()?)?;
         assert_ne!(previous.map, next.map);
         assert_eq!(next.map.room, Some(position));
-        previous.map_object(1, 0, dnf_game::action::Command::Sound("WALK_STONE_LOOP".into()));
+        previous.map_object(None, 1, 0, dnf_game::action::Command::Sound("WALK_STONE_LOOP".into()));
         next.inherit(&mut previous);
         assert!(next.drain().is_empty());
         mixer.enter_scene(&next.stage, next.listener, !next.map.path.is_empty())?;
@@ -1226,6 +1226,55 @@ fn dungeon_music_rate() -> Result<()> {
     Ok(())
 }
 
+/// 用左右声道不同的源帧检查静音边界、声道顺序和尾部半帧，防止把双声道当作单声道。
+#[test]
+fn stereo_pcm8_frame_layout() -> Result<()> {
+    let mut wav = b"RIFF*\0\0\0WAVEfmt \x10\0\0\0\x01\0\x02\0\x44\xac\0\0\x88\x58\x01\0\x02\0\x08\0data\x06\0\0\0".to_vec();
+    wav.extend_from_slice(&[128, 128, 128, 255, 0, 129]);
+    let pcm = database::wave(&wav)?;
+    assert_eq!((pcm.len(), pcm.onset()), (3, 1));
+    assert_eq!(pcm.stereo_frame(0), [0.; 2]);
+    assert_eq!(pcm.stereo_frame(1), [0., 127. / 128.]);
+    assert_eq!(pcm.stereo_frame(2), [-1., 1. / 128.]);
+    wav[40] = 5;
+    assert!(database::wave(&wav).is_err());
+    wav[40] = 6;
+    wav[32] = 1;
+    assert!(database::wave(&wav).is_err());
+    Ok(())
+}
+
+/// 从两塔翻牌的随机组进入真实音频库，核对第三项的原始双声道数据、输出和播放结束时间。
+#[test]
+fn tower_stereo_effect() -> Result<()> {
+    let mut audio = AudioProcessor::open(root())?;
+    let id = "EVILTOWER_UI_OPEN_03";
+    let Kind::Effect(sample) = &audio.tags[id].kind else {
+        anyhow::bail!("缺少翻牌音效");
+    };
+    assert_eq!((sample.frames, sample.onset), (11730, 9));
+    let database::Pcm::Stereo8(body) = sample.read()? else {
+        anyhow::bail!("翻牌音效的双声道 PCM8 格式未保留");
+    };
+    let database::Pcm::Stereo8(head) = &sample.head else {
+        anyhow::bail!("起音的声道数或位深发生变化");
+    };
+    assert!(head.len() < body.len() && body.starts_with(head));
+    assert_eq!(sample.head.stereo_frame(9), [1. / 128.; 2]);
+    // 原 XML 三个分支的权重依次为 35、35、30。按原随机数算法选择第三项。
+    let seed = (0..100).find(|&s| AudioRandom(s).next() % 100 >= 70).unwrap();
+    audio.random = AudioRandom(seed);
+    audio.play("R_EVILTOWER_UI_OPEN", Group::Interface, None)?;
+    assert_eq!(audio.voices.len(), 1);
+    assert!(Arc::ptr_eq(&audio.voices[0].request.tag, &audio.tags[id]));
+    let mixed = samples(&mut audio, body.len() / 2)?;
+    for (frame, raw) in mixed.iter().zip(body.chunks_exact(2)) {
+        assert_eq!(*frame, [raw[0], raw[1]].map(|v| (f32::from(v) - 128.) / 128.));
+    }
+    assert!(audio.voices.is_empty() && audio.pending.is_empty());
+    Ok(())
+}
+
 /// 原包两条 22050 Hz 音效在奇数帧处分块，核对插值、完整时长和播放槽回收。
 #[test]
 fn half_rate_effects() -> Result<()> {
@@ -1519,6 +1568,7 @@ fn silent_device() -> Result<()> {
         "MAP_COUNTDOWN",
         "STAFF_HIT",
         "DRAGONMAN_DIE",
+        "EVILTOWER_UI_OPEN_03",
         "M_CHARACTER_SELECT",
     ] {
         let mut output = Output::open(root())?;
@@ -1968,14 +2018,14 @@ fn fighter_grappler_loop_audio() -> Result<()> {
     Ok(())
 }
 
-/// 故意扣住预读结果，覆盖 8 位、半速插值和 16 位环境音，比较起音、接缝和结尾每个采样。
+/// 故意扣住预读结果，覆盖单、双声道 8 位、半速插值和 16 位环境音，比较起音、接缝和结尾每个采样。
 #[test]
 fn realtime_wave_handoff() -> Result<()> {
     use std::time::{Duration, Instant};
     let mut expected = AudioProcessor::open(root())?;
     let mut live = AudioProcessor::open(root())?;
     live.realtime()?;
-    for tag in ["SHU_DIE", "DRAGONMAN_DIE", "ICEPALACE_AMB"] {
+    for tag in ["SHU_DIE", "DRAGONMAN_DIE", "ICEPALACE_AMB", "EVILTOWER_UI_OPEN_03"] {
         let group = Group::Object(17, 3);
         for mixer in [&mut expected, &mut live] {
             mixer.random = AudioRandom(0);
@@ -2070,6 +2120,37 @@ fn silent_device_reconnect() -> Result<()> {
             ensure!(start.elapsed() < Duration::from_secs(2), "重建设备后没有信号");
             sleep(Duration::from_millis(1));
         }
+    }
+    Ok(())
+}
+
+/// 对称号表情的随机组和每个实际子项分别走离线混音，避免仅有标签或命令而没有声音。
+#[test]
+fn equipment_title_mixer() -> Result<()> {
+    let mut mixer = AudioProcessor::open(root())?;
+    let assets = Assets::open(root())?;
+    let table = dnf_pvf::emoticon::EmoticonTypeTags::load(&assets.pvf)?;
+    let mut children = std::collections::BTreeSet::new();
+    for row in &table.entries[30..40] {
+        let Kind::Random(items) = &mixer.tags[&row.sound].kind else {
+            anyhow::bail!("missing title sound group {}", row.sound);
+        };
+        children.extend(items.iter().map(|item| item.tag.clone()));
+        let mut events = SceneAudio::default();
+        events.play(&row.sound);
+        for command in events.drain() {
+            mixer.apply(command)?;
+        }
+        let n = mixer.voices.first().context("missing title voice")?.frames;
+        assert!(samples(&mut mixer, n)?.iter().flatten().any(|v| v.abs() > 0.001), "{}", row.sound);
+        assert!(mixer.voices.is_empty());
+    }
+    assert_eq!(children.len(), 31);
+    for tag in children {
+        mixer.play(&tag, Group::Interface, None)?;
+        let n = mixer.voices.first().with_context(|| tag.clone())?.frames;
+        assert!(samples(&mut mixer, n)?.iter().flatten().any(|v| v.abs() > 0.001), "{tag}");
+        assert!(mixer.voices.is_empty());
     }
     Ok(())
 }

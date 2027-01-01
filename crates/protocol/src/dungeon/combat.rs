@@ -19,6 +19,8 @@ pub const CHANGE_CHARAC_LIVE: u16 = 32;
 /// 4387FC → 437F7D。只通知持有药效的连接，无正文。
 pub const REVIVAL_CHARAC_TIMEOUT: u16 = 241;
 pub const MONSTER_DIED: u16 = 38;
+/// 43040D 在通知 38 之后同步精英印记总量，独立于同号的丢弃物品命令。
+pub const CITRIS_NOTIFICATION_50: u16 = 50;
 pub const BOSS_CHECK: u16 = 127;
 pub const DUNGEON_CLEAR: u16 = 31;
 pub const GET_ITEM: u16 = 46;
@@ -284,7 +286,8 @@ impl MonsterDied {
         }
         ensure!(r.u8()? == 0, "unsupported death extension");
         let marks = r.u8()?;
-        let boss = if r.u8()? != 0 {
+        // 42D2DF 只在标志等于 1 时读取两字节，(0,0) 也是合法的领主格。
+        let boss = if r.u8()? == 1 {
             Some([r.u8()?, r.u8()?])
         } else {
             None
@@ -299,26 +302,42 @@ impl MonsterDied {
     }
 }
 
-/// 通知 35 的普通非活动分支。组队加成是基础经验内的分项，频道、装扮与评级经验另外累加。
+/// 通知 35 的 Citris 2009 线序。组队分项已在基础经验内，满级时保留展示值。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ClearReward {
     pub base: u32,
     pub rank: u32,
     pub party: u32,
     pub avatar: u32,
-    pub channel: u32,
+    pub event_type: u8,
+    pub event: u32,
     pub item: u32,
+    pub premium: u32,
+    pub pc_room: u32,
+    pub channel: u32,
+    pub mentor: u32,
+    pub pet: u32,
     pub free: [Vec<(u32, u32)>; 4],
     pub cost: u32,
 }
 impl ClearReward {
-    /// 通关面板和服务端入账使用相同的加法，排除重复的组队分项。
+    /// AA1570 的八行顺序。42BD58 合并黑钻和网吧，活动与道具共用一次计时。
+    pub fn bonuses(&self) -> Result<[u32; 8]> {
+        Ok([
+            self.rank,
+            self.party,
+            self.mentor,
+            self.avatar,
+            self.pet,
+            self.event.checked_add(self.item).context("clear event overflow")?,
+            self.premium.checked_add(self.pc_room).context("clear premium overflow")?,
+            self.channel,
+        ])
+    }
+    /// 与面板共用分项，先拆出组队值，服务端另行执行等级上限和公会规则。
     pub fn total(&self) -> Result<u32> {
-        self.base
-            .checked_add(self.rank)
-            .and_then(|n| n.checked_add(self.avatar))
-            .and_then(|n| n.checked_add(self.channel))
-            .and_then(|n| n.checked_add(self.item))
+        let base = self.base.checked_sub(self.party).context("invalid clear party bonus")?;
+        self.bonuses()?.into_iter().try_fold(base, u32::checked_add)
             .context("clear experience overflow")
     }
     /// BuildClearReward 始终写齐四席空牌、付费牌占位以及末尾地狱进度。
@@ -327,13 +346,14 @@ impl ClearReward {
         for n in [self.base, self.rank, self.party, self.avatar] {
             b.extend(n.to_le_bytes());
         }
-        b.push(0);
-        // 42BD73 → 42BE8E 读取 MatchedChannel，Citris 2009 的头长为 46 字节。
-        for n in [0, self.item, 0, 0, self.channel, 0, 0] {
+        b.push(self.event_type);
+        // 42BD73 → 42BE8E 读取 MatchedChannel，AdaptCitrisClearReward 已将头部压为 46 字节。
+        for n in [self.event, self.item, self.premium, self.pc_room, self.channel, self.mentor, self.pet] {
             b.extend(n.to_le_bytes());
         }
         b.push(0);
         for slot in &self.free {
+            ensure!(slot.len() <= 2, "invalid free reward count");
             b.push(slot.len().try_into()?);
             for (index, amount) in slot {
                 b.extend(index.to_le_bytes());
@@ -352,22 +372,31 @@ impl ClearReward {
         let rank = r.u32()?;
         let party = r.u32()?;
         let avatar = r.u32()?;
-        r.take(1 + 4)?;
+        let event_type = r.u8()?;
+        let event = r.u32()?;
         let item = r.u32()?;
-        r.take(8)?;
+        let premium = r.u32()?;
+        let pc_room = r.u32()?;
         let channel = r.u32()?;
-        r.take(8 + 1)?;
+        let mentor = r.u32()?;
+        let pet = r.u32()?;
+        ensure!(r.u8()? == 0, "unexpected clear reward object");
         let mut free: [Vec<(u32, u32)>; 4] = Default::default();
         for slot in &mut free {
-            for _ in 0..r.u8()? {
+            let count = r.u8()?;
+            ensure!(count <= 2, "invalid free reward count");
+            for _ in 0..count {
                 slot.push((r.u32()?, r.u32()?));
             }
         }
         let cost = r.u32()?;
-        r.take(4)?;
-        for _ in 0..4 {
-            let n = r.u8()?;
-            r.take(8 * usize::from(n))?;
+        // AdaptCitrisClearReward 的后两组各四席。黄金牌的实际归属与正文以 74 为准。
+        for _ in 0..2 {
+            for _ in 0..4 {
+                let n = r.u8()?;
+                ensure!(n <= 2, "invalid clear reward count");
+                r.take(8 * usize::from(n))?;
+            }
         }
         r.u32()?;
         r.finish()?;
@@ -376,8 +405,14 @@ impl ClearReward {
             rank,
             party,
             avatar,
-            channel,
+            event_type,
+            event,
             item,
+            premium,
+            pc_room,
+            channel,
+            mentor,
+            pet,
             free,
             cost,
         })

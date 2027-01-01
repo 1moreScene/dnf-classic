@@ -356,7 +356,6 @@ impl Monster {
 
     /// 820750 初始化五层巢穴和四条待机触手。后续只在真实换招时挂卸。
     pub(super) fn init_lotus(&mut self, now: i32) -> Result<()> {
-        self.native.first_target_sound = Some("LOTUS_LAUGH"); // 820ABA…820AD3
         self.lotus_lair(false, now)?;
         self.lotus_ready(None, false, now)?;
         self.lotus_loop(self.state, true);

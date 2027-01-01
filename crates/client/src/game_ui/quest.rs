@@ -456,6 +456,12 @@ impl GameUi {
         items.retain(|r| r[1] != 0);
         Ok(items)
     }
+    /// B1F008 与 B23FDC 在过门和建立选图列表时都查询本人的进行中任务和完成记录。
+    pub(crate) fn worldmap_quest(&self, id: i32) -> bool {
+        u16::try_from(id).is_ok_and(|id| {
+            self.quest.active.contains_key(&id) || self.completed_quests.contains(&id)
+        })
+    }
     /// 按选角身份与当前 USERINFO 还原接取条件。
     pub(super) fn quest_eligible(&self, q: &Quest) -> bool {
         self.quest_eligible_at(q, None)
@@ -1223,11 +1229,7 @@ impl GameUi {
             [x + 19, y - 9],
         )?;
         let condition = self.quest_condition(assets, q, active)?;
-        let mut lines = layout::lines(font, &condition, 198)?;
-        // 987194..987210 将无 COF 扣减说明放在条件前，采用独立颜色。
-        if manual.is_some() {
-            lines.insert(0, assets.strings.getStr(40025)?.to_owned());
-        }
+        let lines = layout::lines(font, &condition, 198)?;
         // 987D16..987D43 固定奖励单列使用十行正文，987C20 的滚动条高 144。
         let items = self.quest_rewards(q)?;
         let both = !items.is_empty() && !q.definition.choices.is_empty();
@@ -1270,11 +1272,7 @@ impl GameUi {
                 &format!("quest:text:{i}"),
                 line,
                 [x + 6, y + 24 + i as i32 * 14, 198, 14],
-                if manual.is_some() && start + i == 0 {
-                    0xffedd568u32.to_le_bytes()
-                } else {
-                    0xff8dc5ddu32.to_le_bytes()
-                },
+                0xff8dc5ddu32.to_le_bytes(),
             )?;
         }
         if let Some(frame) = self.career_frame(q)? {

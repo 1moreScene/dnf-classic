@@ -32,7 +32,9 @@ impl Combat {
         let mut next = self.clone();
         next.tower_stage = 0;
         next.tower_result.floor_start = next.elapsed;
+        // TowerHandler 换层清空 groundItems。手动丢弃的原实例和地面 UID 同时失效。
         next.ground.clear();
+        next.transferred.clear();
         next.destroyed_objects.clear();
         next.map_apcs.clear();
         next.companions.clear();

@@ -387,7 +387,7 @@ fn fighter_earth_break_skipped_frames() -> Result<()> {
     let frame = motion.GetFrameStartTime(motion.clip.frames.len() as i32) + recovery + 1;
     source.update(frame, &Default::default(), None)?;
     let mut out = Vec::new();
-    source.apply_before_collisions(Some(&mut out))?;
+    source.apply_notifications(Some(&mut out))?;
     assert_eq!(source.runtime.action.state, CharacterState::Standing);
     source.objects.publish_creations(SEAT, &mut out)?;
     assert_eq!(

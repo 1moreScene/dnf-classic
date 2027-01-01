@@ -9,6 +9,11 @@ pub(crate) use bgm::CNRDBgmPlayer;
 #[cfg(test)]
 #[path = "audio_test.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "monster_sound_test.rs"]
+mod monster_sound;
+#[cfg(test)]
+mod piper_sound_test;
 pub(crate) use device::Output;
 pub use interaction::SceneAudio;
 
@@ -34,6 +39,8 @@ pub enum Group {
     Map(usize),
     /// 4498C0 的无对象循环，随房间而非背景音乐或界面销毁。
     Room(i32),
+    /// 50B581 的无坐标初见声按领主来源清理，与普通对象声音及界面声音分开。
+    BossAppear([u16; 2]),
     Object(u32, i32),
     /// 每名角色分别分配被动物件编号，同号物件仍须按施放者区分。
     Passive(u32, u32, i32),
@@ -53,9 +60,18 @@ pub enum Command {
         group: Group,
         x: Option<i32>,
     },
+    /// BEA165 在分派 RANDOM 和 GROUP 之前按对象组登记延迟。
+    PlayDelayed {
+        tag: String,
+        group: Group,
+        x: Option<i32>,
+        delay_ms: i32,
+    },
     Stop(Group),
     StopObjects,
     StopPassive(u32),
+    /// 同图清场时撤销一只怪物及其附属物的播放，保留其他域的同号实例。
+    StopMonster([u16; 2]),
     Volume(Volume),
     /// 549760 独立于设置页面的当前地图音乐倍率。
     MusicRate(f32),
@@ -429,9 +445,20 @@ impl AudioProcessor {
     pub fn apply(&mut self, command: Command) -> Result<()> {
         match command {
             Command::Play { tag, group, x } => self.play(&tag, group, x)?,
+            Command::PlayDelayed { tag, group, x, delay_ms } => {
+                self.play_with_delay(&tag, group, x, delay_ms)?
+            }
             Command::Stop(group) => self.stop(group),
             Command::StopPassive(owner) => {
                 self.retain_groups(|g| !matches!(g, Group::Passive(id, _, _) if id == owner))
+            }
+            Command::StopMonster(identity) => {
+                let owner = SceneAudio::apc_owner(identity);
+                self.retain_groups(|group| match group {
+                    Group::BossAppear(id) => id != identity,
+                    Group::Object(id, _) | Group::Passive(id, _, _) => id != owner,
+                    _ => true,
+                });
             }
             Command::MusicRate(rate) => self.music_rate = rate,
             Command::StopObjects => {
@@ -455,6 +482,11 @@ impl AudioProcessor {
 
     /// 由真实标签而非名称前缀选择类型；未打包的声音显式报告。
     pub fn play(&mut self, name: &str, group: Group, x: Option<i32>) -> Result<()> {
+        self.play_with_delay(name, group, x, 0)
+    }
+
+    /// BEAD30 安排首次发声，BEA229 比较剩余时间，到期才由 BEA250 调用 BEA000。
+    fn play_with_delay(&mut self, name: &str, group: Group, x: Option<i32>, delay_ms: i32) -> Result<()> {
         if name.is_empty() {
             return Ok(());
         }
@@ -468,17 +500,20 @@ impl AudioProcessor {
         if self.volume.effects == 0 && matches!(tag.kind, Kind::Effect(_) | Kind::Ambient(..)) {
             return Ok(());
         }
-        self.start(
-            Request {
-                skip_silence: tag.weapon && tag.loop_delay < 0,
-                tag,
-                group,
-                x,
-                played: 0,
-                parent: None,
-            },
-            0,
-        )
+        let request = Request {
+            skip_silence: tag.weapon && tag.loop_delay < 0,
+            tag,
+            group,
+            x,
+            played: 0,
+            parent: None,
+        };
+        if delay_ms > 0 {
+            self.schedule(request, delay_ms);
+            Ok(())
+        } else {
+            self.start(request, 0)
+        }
     }
 
     /// 按样本时钟安排毫秒延迟，停止组时连同尚未开始的声音一起回收。

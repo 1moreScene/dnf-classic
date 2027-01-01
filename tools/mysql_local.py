@@ -19,7 +19,7 @@ PORT = 3308
 
 
 def connect(path=ADMIN, **options):
-    """与游戏服务端共用回环地址例外，跨主机迁移时强制校验证书和主机名。"""
+    """与游戏服务端共用回环地址例外，跨主机连接时强制校验证书和主机名。"""
     import pymysql
     config = json.loads(path.read_text(encoding="utf-8")) | options
     try:
@@ -138,8 +138,9 @@ def main():
         if not ADMIN.is_file() or not CONFIG.is_file():
             raise RuntimeError("本机项目实例未配置")
         start()
-        from migrate_mysql import ensure_dimension_schema, expand_character_slots
-        ensure_dimension_schema(ADMIN, CONFIG)
+        from migrate_mysql import ensure_dungeon_schema, expand_character_slots
+        # 与安装器共用版本 3 升级入口，公会保留原编号和名称。普通 start 只启动数据库进程。
+        ensure_dungeon_schema(ADMIN, CONFIG)
         expand_character_slots(ADMIN, CONFIG)
     elif args.action == "start":
         start()

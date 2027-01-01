@@ -3,6 +3,10 @@ use dnf_game::jobs::constants::job;
 use dnf_game::global::animation::{CreateAnimation, GetAnimationFrameIndex, IsEnd, ProcAnimation};
 use super::*;
 mod protection;
+mod practice;
+#[cfg(test)]
+mod practice_test;
+pub(super) use practice::Practice;
 #[cfg(test)]
 #[path = "pvp/team_render_test.rs"]
 pub(super) mod team_render;
@@ -24,7 +28,8 @@ pub(crate) const SURVIVAL_TAB: [i32; 2] = [crate::town::VIEW_WIDTH - 614, 34];
 pub(super) struct Overhead<'a> {
     pub head: [i32; 2],
     pub view: &'a ActorView,
-    pub owner: &'a ActiveCharacter,
+    pub actor_id: u16,
+    pub runtime: &'a dnf_game::character::runtime::CharacterRuntime,
     pub label: crate::appearance::PlayerLabel,
     pub progress: [f64; 3],
 }
@@ -51,7 +56,7 @@ pub(super) fn draw_protection(
             71
         }
     };
-    rows.sort_unstable_by_key(|r| (std::cmp::Reverse(r.head[1]), r.owner.actor_id));
+    rows.sort_unstable_by_key(|r| (std::cmp::Reverse(r.head[1]), r.actor_id));
     for i in 0..rows.len() {
         let (placed, pending) = rows.split_at_mut(i);
         let row = &mut pending[0];
@@ -61,16 +66,18 @@ pub(super) fn draw_protection(
                 row.head[1] = row.head[1].min(other.head[1] - 16);
             }
         }
-        let id = row.owner.actor_id;
+        let id = row.actor_id;
         if let Some(base) = &revision && active(row) {
-            let remaining = row.owner.player.runtime.pvp_protection_remaining(row.progress)?;
-            scene.pvp_protection.insert(id, remaining);
+            let markers = row.runtime.pvp_protection_markers(row.progress);
+            scene.pvp_protection.insert(id, markers.map(|point| {
+                point.map(|(current, maximum)| crate::game_ui::GaugeValue { current, maximum })
+            }));
             protection::draw_revision(scene, assets, base, row)?;
         }
         let anchor = row.head;
         crate::appearance::draw_player_name(
             scene, assets, font, &format!("actor-{id}"), anchor,
-            &row.view.character.name, row.label, true,
+            id, &row.view.character, row.label, true,
         )?;
         row.view.balloon.draw(scene, assets, font, id, anchor)?;
     }
@@ -141,6 +148,7 @@ impl Opening {
 
 pub(super) struct Battle {
     pub info: PvpRoomInfo,
+    pub(super) practice: Option<Practice>,
     pub start: i32,
     opening: Opening,
     revive_start: Option<i32>,
@@ -202,9 +210,13 @@ impl Battle {
     }
     /// 频道确认死亡后停止命中与输入，保留对象到结果界面结束。
     pub fn can_control(&self, id: u16) -> bool {
-        self.opening.age >= START_MS
+        self.started()
             && !self.observes(id)
             && self.info.seat(id).is_some_and(|s| !self.dead[s])
+    }
+    /// B1D501 练习直接进入阶段 8，不经过正式比赛的倒数和开场冷却。
+    fn started(&self) -> bool {
+        self.opening.age >= if self.practice.is_some() { 0 } else { START_MS }
     }
     /// 47 之后保留动作输入，不再接受新的命中或计分。
     pub fn live(&self, id: u16) -> bool {
@@ -229,6 +241,10 @@ impl Battle {
         local: &mut dnf_game::jobs::player::PlayerCharacter,
     ) -> Result<i32> {
         let elapsed = now.wrapping_sub(self.start);
+        if self.practice.is_some() {
+            self.opening.age = elapsed;
+            return Ok(elapsed.max(0));
+        }
         let counting = self.opening.age < START_MS;
         self.opening
             .advance(elapsed.saturating_add(START_MS), audio)?;
@@ -327,7 +343,6 @@ impl DungeonScene {
         now: i32,
     ) -> Result<Self> {
         for bundle in SHARED_MAP_RESOURCES.iter().copied().chain([
-            "dungeon-pvp-resources.json",
             "dungeon-pvp-objects-resources.json",
             "pvp-ui-resources.json",
             "pvp-match-resources.json",
@@ -400,6 +415,7 @@ impl DungeonScene {
             "PVP countdown does not match native interval"
         );
         let battle = Battle {
+            practice: None,
             lives: [lives; 8],
             life_limit: lives,
             kills: [0; 8],
@@ -452,10 +468,23 @@ impl DungeonScene {
         scene.update_pvp_focus();
         Ok(scene)
     }
+    /// B022E0 按实际分配到的角色对象安装 B2、B3，未入座角色与普通地下城不参与突袭。
+    pub(crate) fn sync_assault_power_up(
+        &mut self, mut sync: impl FnMut(&mut ActiveCharacter) -> Result<bool>,
+    ) -> Result<bool> {
+        let Some(pvp) = self.pvp.as_ref() else { return Ok(false) };
+        let mut changed = false;
+        for member in &mut self.others {
+            if !pvp.observes(member.active.actor_id) {
+                changed |= sync(&mut member.active)?;
+            }
+        }
+        Ok(changed)
+    }
     /// 普通死亡由受击者自己上报，只有房主在超时后提交按网络席位排列的数值。
     pub(super) fn pvp_reports(&mut self, active: &ActiveCharacter, now: i32) -> Result<()> {
         let p = self.pvp.as_mut().unwrap();
-        if p.finished {
+        if p.finished || p.practice.is_some() {
             return Ok(());
         }
         // B1DF0E 发送空心跳，B1DF21 重装十秒计时器。
@@ -812,18 +841,19 @@ impl DungeonScene {
     pub(crate) fn pvp_started(&self) -> bool {
         self.pvp
             .as_ref()
-            .is_some_and(|p| !p.finished && p.opening.age >= START_MS)
+            .is_some_and(|p| !p.finished && p.started())
     }
     /// 粗血条每轮开场先列角色名。沿用 A0D1C0 的两秒切换间隔，两侧共用本轮比赛时钟。
     pub(crate) fn pvp_show_job_title(&self) -> bool {
         self.pvp.as_ref().is_some_and(|p| {
-            let age = p.opening.age.saturating_sub(START_MS).max(0);
+            let age = p.opening.age.saturating_sub(if p.practice.is_some() { 0 } else { START_MS }).max(0);
             age / 2_000 % 2 == 1
         })
     }
     /// A48C60 的计时器以毫秒为输入，普通模式显示至百分之一秒。
     pub(crate) fn pvp_remaining(&self) -> Option<u32> {
         let p = self.pvp.as_ref()?;
+        if p.practice.is_some() { return None; }
         Some(
             p.duration.saturating_sub(
                 if p.finished {
@@ -836,7 +866,9 @@ impl DungeonScene {
     }
     /// A48EB1 和 A48F1A 始终只画当轮正在播放的开场动作。
     pub(crate) fn pvp_count(&self) -> Option<&CNRDAnimation> {
-        let opening = &self.pvp.as_ref()?.opening;
+        let p = self.pvp.as_ref()?;
+        if p.practice.is_some() { return None; }
+        let opening = &p.opening;
         (opening.age >= 0
             && opening.age < START_MS
             && GetAnimationFrameIndex(&opening.clock).is_some()
@@ -857,6 +889,7 @@ impl DungeonScene {
             .collect::<std::collections::BTreeMap<_, _>>();
         Some(
             serde_json::json!({"mode":p.info.state.mode,"opening_ms":p.opening.age,
+            "practice":self.inspect_practice(active),
             "initial_cool_times":initial,
             // 离屏核对天平结算后实际用于 4CA6DA 和 4CA87A 的重量与重力，同时保留两端动作副本。
             "launch": std::iter::once((active, self.previous.map(|(motion, _)| motion)))

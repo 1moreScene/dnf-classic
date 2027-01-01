@@ -180,7 +180,9 @@ fn charnak_scasa_distance() -> Result<()> {
                 (21, 1, 21)
             );
             assert_eq!(replay.pillars, replay.removed);
-            assert_eq!(local.effects.flashes.len(), 1);
+            for actor in [&local, &remote] {
+                assert_eq!(actor.effects.visible_flashes(|_| false).count(), 1);
+            }
             assert!(local.runtime.position()[0] < x);
         }
     }
@@ -308,3 +310,6 @@ fn charnak_scasa_event() -> Result<()> {
     }
     Ok(())
 }
+
+#[path = "ai_test.rs"]
+mod ai_test;

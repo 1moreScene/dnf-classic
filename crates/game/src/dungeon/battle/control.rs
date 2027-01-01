@@ -79,6 +79,23 @@ impl Roster {
 }
 
 impl Monster {
+    /// 4A9980 沿普通物件的 +528 取 +16C。4ADBA3 在怪物退场时清指针，之后转取房主。
+    fn projectile_controller(&self, host: u16) -> Option<u16> {
+        if self.acknowledged && self.death_ready() {
+            Some(host)
+        } else {
+            self.master()
+        }
+    }
+
+    /// 06 与离队只改变发送资格，保留原飞行时钟、命中表和 15h 登记号。
+    pub(super) fn sync_projectile_control(&mut self, roster: &Roster) {
+        if !self.objects.instances.is_empty() {
+            let local = self.projectile_controller(roster.host) == Some(roster.local);
+            self.objects.transfer_projectiles(self.identity(), local);
+        }
+    }
+
     /// 4BB110 对象的 +4C8。未分配时不允许任何一端推进决策。
     pub fn master(&self) -> Option<u16> {
         self.control.actor
@@ -88,6 +105,13 @@ impl Monster {
     pub(super) fn set_master(&mut self, master: Option<u16>, now: i32) {
         if !self.control.setMaster(master, now) {
             return;
+        }
+        // 836FBD 只允许控制席起读条，06 没有传递未完成投放的方式和时钟。
+        if let Some(flight) = self.zepplin.as_mut() {
+            flight.pending_return = false;
+            flight.pending_unload = false;
+            self.cancel_zepplin_unload();
+            self.finish_zepplin_delivery();
         }
         self.pending_get_up = None;
         // 4FC5C4 仅原控制端可请求闭眼，交接不把尚未提交的请求移给新控制端。
@@ -167,6 +191,15 @@ fn choose(position: [i32; 3], master: &Master, candidates: &[Candidate]) -> Opti
 }
 
 impl Battle {
+    /// 09、17、33 收包先按实际登记的攻击 PTL 查当前控制席。未涉及的对象继续核对原发射席。
+    pub fn monster_projectile_sender(&self, sender: u16, id: [u16; 2]) -> Option<bool> {
+        let m = self.monsters.iter().find(|m| m.objects.instances.iter().any(|o| {
+            o.peer_id == Some(id) && o.follows_monster_control(m.identity())
+        }))?;
+        Some(sender != self.roster.local && self.roster.members.contains(&Some(sender))
+            && m.projectile_controller(self.roster.host) == Some(sender))
+    }
+
     /// 异常状态由目标的当前控制席位发布；已退出、已回收和本地控制的目标不接受回放。
     pub fn remote_apc(&mut self, sender: u16, id: [u16; 2]) -> Option<&mut super::Apc> {
         if sender == self.roster.local || !self.roster.members.contains(&Some(sender)) {
@@ -202,6 +235,37 @@ impl Battle {
     pub fn install_control(&mut self, local: u16, party: Option<Party>, now: i32) {
         self.roster = Roster::new(local, party);
         self.install_map_monsters(now);
+    }
+
+    /// B29030…B29061 按战场八席登记，保留空席。B28C8E 的网络房主在本频道取第一个有效席。
+    pub fn install_war_control(
+        &mut self,
+        info: &dnf_protocol::warroom::WarRoomInfo,
+        now: i32,
+    ) -> Result<()> {
+        let members = info.members();
+        let local = self.roster.local;
+        ensure!(self.monster_difficulty.war_room, "not a war map");
+        let host = members.iter().flatten().next().copied().context("missing war host")?;
+        ensure!(members.contains(&Some(local)), "missing local war seat");
+        let mut present = std::collections::BTreeSet::new();
+        ensure!(members.iter().flatten().all(|&id|present.insert(id)), "duplicate war actor");
+        let groups = std::array::from_fn(|seat| {
+            crate::dungeon::warroom::seat_group(info, seat as u8).unwrap_or(2)
+        });
+        self.roster = Roster { local, host, members, groups: Some(groups), separate_teams: false };
+        self.retain_members();
+        for monster in &mut self.monsters {
+            if !monster.acknowledged && (monster.master().is_none()
+                || (monster.is_map_monster() && monster.master() != Some(host)))
+            {
+                monster.set_master(Some(host), now);
+                monster.control.changed = false;
+                monster.sync_projectile_control(&self.roster);
+            }
+        }
+        self.refresh_target_order();
+        Ok(())
     }
 
     /// 4A998C 仍由房主控制 MAP。按原八席保留空位，观察者不能分配召唤物或接管 AI。
@@ -250,6 +314,12 @@ impl Battle {
     pub fn retain_control(&mut self, party: Option<Party>) -> bool {
         let previous = self.roster.host;
         self.roster = Roster::new(self.roster.local, party);
+        self.retain_members();
+        previous != self.roster.host
+    }
+
+    /// 普通队伍和战场名册共用离席清理，按实际网络身份解除索敌、攻击来源、弹体和召唤控制。
+    fn retain_members(&mut self) {
         for a in &mut self.apcs {
             if !self.roster.members.contains(&a.master){a.setMaster(self.roster.host,self.roster.local);}
         }
@@ -257,6 +327,10 @@ impl Battle {
             .map(|id| [0x111, *id]).chain(self.apcs.iter().filter(|a|!a.acknowledged).map(Apc::identity)).collect();
         for m in &mut self.monsters {
             let present = |id: &u16| self.roster.members.contains(&Some(*id));
+            m.retain_script_targets(|key| match key {
+                crate::action::Key::Character(id) => actor_ids.contains(&id),
+                _ => true,
+            });
             m.control.target = m.control.target.filter(|target| match target {
                 crate::action::Key::Character(id) => actor_ids.contains(id),
                 _ => true,
@@ -270,9 +344,9 @@ impl Battle {
                 m.set_master(None, m.last.unwrap_or(m.created));
                 m.control.changed = false;
             }
+            m.sync_projectile_control(&self.roster);
         }
         self.drop_missing_sources();
-        previous != self.roster.host
     }
 
     /// 942E5A 从本房间注册表同时解析对象与控制角色。旧房、越权、已删除对象均不能改变归属。
@@ -296,12 +370,13 @@ impl Battle {
             self.defer_summon_master(object, actor);
             return false;
         };
-        if m.master() == Some(actor) {
+        if self.monster_difficulty.war_room && m.is_map_monster() || m.master() == Some(actor) {
             return false;
         }
         // 已收到房主的 06，前一控制周期排队的 0D 不能在再次接管时发送。
         m.sync.outgoing_mp = None;
         m.set_master(Some(actor), m.last.unwrap_or(m.created));
+        m.sync_projectile_control(&self.roster);
         true
     }
 
@@ -312,7 +387,11 @@ impl Battle {
         others: &[&PlayerCharacter],
         now: i32,
     ) {
-        if !self.is_host() || !self.monsters.iter().any(|m| m.needs_master(now)) {
+        // 本频道仅接受战场房主对通知 91 怪物的击杀报告，普通地图的两秒复查不得改走另一席。
+        // 角色召唤物仍有自己的归属和 06 交接流程。
+        let war_room = self.monster_difficulty.war_room;
+        let needs = |m: &Monster| !(war_room && m.is_map_monster()) && m.needs_master(now);
+        if !self.is_host() || !self.monsters.iter().any(needs) {
             return;
         }
         let mut candidates: Vec<_> = self
@@ -343,7 +422,7 @@ impl Battle {
             }
         }
         for m in &mut self.monsters {
-            if !m.needs_master(now) {
+            if !needs(m) {
                 continue;
             }
             if let Some(c) = candidates.iter_mut().find(|c| Some(c.actor) == m.master()) {

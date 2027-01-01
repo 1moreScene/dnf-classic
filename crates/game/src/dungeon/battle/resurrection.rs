@@ -17,6 +17,7 @@ impl Monster {
             return Ok(self.max_hp() / 10);
         }
         if value > 0 || self.hp <= 0 || self.resurrected || self.data.resurrection_blast.is_none() {
+            self.hela_hp_speech(value);
             return Ok(value.max(0));
         }
         let hp = self.max_hp();

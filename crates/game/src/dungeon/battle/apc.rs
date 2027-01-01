@@ -6,6 +6,7 @@ use crate::global::status::{IsValidActiveStatus, ReleaseActiveStatus};
 use super::*;
 mod creation;
 mod items;
+mod practice;
 pub(super) mod movement;
 mod reaction;
 mod room;
@@ -51,20 +52,20 @@ mod tests;
 
 /// 角色和怪物通过同一目标接口提供决策与 KEY 的坐标、等级和状态。
 #[derive(Clone, Copy)]
-enum Target<'a> {
+pub(super) enum Target<'a> {
     Actor(&'a PlayerCharacter),
     Monster(&'a Monster),
 }
 impl Target<'_> {
     /// 取脚底坐标。
-    fn position(self) -> [i32; 3] {
+    pub(super) fn position(self) -> [i32; 3] {
         match self {
             Self::Actor(p) => p.runtime.position(),
             Self::Monster(m) => m.position(),
         }
     }
     /// 取当前方向。
-    fn right(self) -> bool {
+    pub(super) fn right(self) -> bool {
         match self {
             Self::Actor(p) => GetDirection(&p.runtime.resources) == MovementDirection::Right,
             Self::Monster(m) => m.right,
@@ -78,14 +79,14 @@ impl Target<'_> {
         }
     }
     /// 取原始状态编号。
-    fn state(self) -> i32 {
+    pub(super) fn state(self) -> i32 {
         match self {
             Self::Actor(p) => GetState(&p.runtime.action).native_code(),
             Self::Monster(m) => m.state_packet().state.into(),
         }
     }
     /// 目的地模式零读取目标宽度。
-    fn width(self) -> i32 {
+    pub(super) fn width(self) -> i32 {
         match self {
             Self::Actor(p) => p.runtime.footprint[0],
             Self::Monster(m) => m.data.width[0],
@@ -155,6 +156,8 @@ impl PartyView {
 }
 
 pub struct Apc {
+    /// B1BCB0 的练习对手拥有独立人工智能开关和决斗场等级登记，地图和召唤 APC 均为空。
+    practice: Option<practice::Practice>,
     /// 9452B6 和 4CDF00：直接来源、继承参数、创建时刻。地图静态行没有该记录。
     pub(super) summoned: Option<(dnf_protocol::peer::SummonActorPacket, i32)>,
     exit_clip: Option<Arc<AnimationClip>>,
@@ -300,6 +303,7 @@ impl Apc {
         let items = items::QuickItems::load(pvf, catalog, &profile.quick_items)?;
 
         let mut actor = Self {
+            practice: None,
             summoned: None,
             field: Default::default(),
             exit_clip: None,
@@ -576,6 +580,7 @@ impl Apc {
         &mut self, target: Target<'_>, previous: i32, hit: bool, success: bool, now: i32,
     ) -> Result<()> {
         if IsMyControlObject(&self.player.runtime)
+            && self.ai_enabled()
             && !self.player.runtime.hp.dead
             && !self.unsummoning()
         {
@@ -628,6 +633,9 @@ impl Apc {
         apcs: impl Iterator<Item = &'a Apc>,
         now: i32,
     ) -> Result<Option<Target<'a>>> {
+        if !self.ai_enabled() {
+            return Ok(None);
+        }
         let mut best = None;
         let mut score = -1;
         // 同分只保留第一个候选。观察端按控制席的本机角色在前，避免两端的追踪物件分别锁住自己的玩家。
@@ -685,11 +693,12 @@ impl Apc {
             self.advance_equipment(now)?;
         }
         crate::global::object::SetTargetObjectAICharacter(self, target.and_then(Target::key));
+        let ai_enabled = self.ai_enabled();
         let p = &mut self.player;
         let mut held = BTreeSet::new();
         self.speech
             .target(&self.ai.scripts.character, p, target.and_then(Target::id));
-        if IsMyControlObject(&p.runtime) && !p.runtime.hp.dead {
+        if ai_enabled && IsMyControlObject(&p.runtime) && !p.runtime.hp.dead {
             let from = p.runtime.position();
             let right = GetDirection(&p.runtime.resources) == MovementDirection::Right;
             self.devices.primary.current_scan_codes.clear();
@@ -1077,6 +1086,12 @@ impl Battle {
                     p.attacker == a.identity() && p.target == id && !p.stuck)
             {
                 a.outgoing.push(ObjectMessage::Hit(self.hits.remove(i)).message()?);
+            }
+            // +194、+168 可能在 KEY 创建阶段之前派生下一件物品。同一帧先更新的 APC 也可能刚分配编号。
+            if IsMyControlObject(&a.player.runtime) && !a.player.objects.instances.is_empty() {
+                a.reserve_object_ids(player);
+                a.player.objects.summon_ids.extend(before.iter().filter(|b| b.master == a.master)
+                    .flat_map(|b| &b.player.objects.instances).filter_map(|o| o.network_identity().map(|id| id[1])));
             }
             a.advance(target, map, now, !others.is_empty())?;
             // 两端跟随当前坐标。只有控制席维护状态九，释放和地图通行复用普通角色的对象拘束。

@@ -5,6 +5,9 @@ use crate::numeric::truncate_i32;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 
+/// 4CA2BA、836137 的悬浮减速量，方向由目标与当前高度之差决定。
+pub(crate) const FLOATING_ACCELERATION: i32 = 1000;
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 pub struct PhysicsControlState {
     pub axes: [MotionAxis; 3],
@@ -23,6 +26,20 @@ pub(crate) fn velocity_changed(old: f32, value: f32) -> bool {
 pub(crate) fn vertical_time_velocity(gravity: i32, milliseconds: i32) -> Option<f32> {
     (gravity < 0 && milliseconds >= 0)
         .then(|| gravity.wrapping_mul(milliseconds).wrapping_neg() as f32 * 0.001)
+}
+
+/// 520B50 只推进竖直轴。521A60 采用整毫秒截止，抵达后清除截断余速。
+pub(crate) fn advance_hover(axis: &mut Option<MotionAxis>, z: &mut f32, height: i32, dt: i32) -> Result<()> {
+    if let Some(motion) = axis {
+        motion.advance(dt, None)?;
+        if motion.acceleration_remaining_ms == 0 {
+            *z = height as f32;
+            *axis = None;
+        } else {
+            *z = motion.position;
+        }
+    }
+    Ok(())
 }
 
 impl PhysicsControlState {
@@ -92,9 +109,13 @@ impl PhysicsControlState {
             truncate_i32(f64::from(target.velocity) * -1000.0 / f64::from(target.acceleration));
         Ok(true)
     }
-    /// 4CA289 和 808A34 从当前高度接近指定悬浮高度，正反向加速度取相反符号。
+    /// 4CA289、808A34 和 83612D 从当前高度接近指定悬浮高度，正反向加速度取相反符号。
     pub(crate) fn floating_axis(&mut self, distance: i32) -> Result<MotionAxis> {
-        self.set_acceleration(2, -distance.signum() * 1000)?;
+        self.vertical_stop_axis(distance, -distance.signum() * FLOATING_ACCELERATION)
+    }
+    /// 836144 和 837347 以不同加速度调用 522B60、521A60，分别用于悬浮和下压。
+    pub(crate) fn vertical_stop_axis(&mut self, distance: i32, acceleration: i32) -> Result<MotionAxis> {
+        self.set_acceleration(2, acceleration)?;
         SetZVelocityByHeight(self, distance)?;
         self.stop_acceleration_at_zero_velocity(2)?;
         Ok(self.axes[2])

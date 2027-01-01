@@ -1,6 +1,16 @@
 //! 组队战斗的测试登记与分组，保留原有按完整名称运行的入口。
 use super::*;
 mod candidate_test;
+#[path = "tests/attack_cancel_test.rs"]
+mod attack_cancel;
+#[path = "tests/zepplin_test.rs"]
+mod zepplin_test;
+#[path = "tests/zepplin_hover_test.rs"]
+mod zepplin_hover;
+#[path = "tests/zepplin_unload_test.rs"]
+mod zepplin_unload_test;
+#[path = "tests/zepplin_cannon_test.rs"]
+mod zepplin_cannon_test;
 use dnf_protocol::dungeon::{MapCreateInfo, StartMap};
 #[path = "tests/champion_combat_test.rs"]
 mod champion_combat;
@@ -76,12 +86,22 @@ mod ice_palace;
 mod drake;
 #[path = "tests/native_behavior_test.rs"]
 mod native_behavior;
+#[path = "tests/monster_object_contact_test.rs"]
+mod monster_object_contact;
+#[path = "tests/monster_object_afterlife_test.rs"]
+mod monster_object_afterlife;
 #[path = "tests/monster_scale_test.rs"]
 mod monster_scale;
+#[path = "tests/monster_frame_audio_test.rs"]
+mod monster_frame_audio;
+#[path = "tests/monster_sound_test.rs"]
+mod monster_sound;
 #[path = "tests/hakudo_test.rs"]
 mod hakudo;
 #[path = "tests/monster_audit_test.rs"]
 mod monster_audit;
+#[path = "tests/piper_landing_test.rs"]
+mod piper_landing;
 #[path = "tests/spine_lotus_test.rs"]
 mod spine_lotus;
 #[path = "tests/fortress_ai_test.rs"]
@@ -95,6 +115,20 @@ mod antberr;
 
 #[path = "tests/gent_outer_test.rs"]
 mod gent_outer;
+#[path = "tests/kagel_bomb_test.rs"]
+mod kagel_bomb;
+#[path = "tests/throw_item_test.rs"]
+mod throw_item;
+#[path = "tests/goblin_cannon_test.rs"]
+mod goblin_cannon;
+#[path = "tests/bentinck_burn_test.rs"]
+mod bentinck_burn;
+#[path = "tests/goblin_trap_test.rs"]
+mod goblin_trap;
+#[path = "tests/spirit_hunter_test.rs"]
+mod spirit_hunter;
+#[path = "tests/statue_grenade_test.rs"]
+mod statue_grenade;
 #[path = "tests/gent_east_test.rs"]
 mod gent_east;
 #[path = "tests/gunner_ordnance_test.rs"]
@@ -285,3 +319,5 @@ include!("battle_equipment_test.rs");
 include!("battle_summons_test.rs");
 include!("battle_ownership_test.rs");
 include!("battle_goblin_test.rs");
+#[path = "tests/kinol_speech_test.rs"]
+mod kinol_speech;

@@ -22,7 +22,7 @@ fn enter(
         mode: 0,
     };
     report["item"] = json!(script.required_item);
-    let special = !script.normal_entry() || !worlds.contains_key(&id);
+    let special = !(script.normal_entry() || script.power_entry()) || !worlds.contains_key(&id);
     let tutorial = request == dnf_protocol::dungeon::TUTORIAL;
     report["route"] = json!(if tutorial {
         "tutorial"

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
+import csv
 import hashlib
 import json
 from pathlib import Path
@@ -41,14 +42,36 @@ class ResourceRebuild(unittest.TestCase):
         """逐种来源核对独立基线，不能从仓库带入字体、账号或二次生成的本机清单。"""
         rows = resources.inventory()
         self.assertEqual(Counter(row.producer for row in rows.values()),
-                         dict(git=37, manifest=310, packs=1273, files=142, regression=1, pvf=2, font=2))
+                         dict(git=39, manifest=334, packs=1323, files=143, regression=1, pvf=2, font=2))
         self.assertFalse(rows.keys() & resources.LOCAL)
         self.assertEqual({p for p, row in rows.items() if row.producer == "manifest"},
                          set(json.loads(manifests.PLAN.read_bytes())))
         build.copy_tracked(self.stage, rows)
-        self.assertEqual(len([f for f in self.stage.rglob("*") if f.is_file()]), 37)
+        self.assertEqual(len([f for f in self.stage.rglob("*") if f.is_file()]), 39)
+        self.assertEqual(rows[resources.WARROOM_CAPTIONS].producer, 'git')
+        self.assertEqual(rows[resources.DIALOG_PROFILE].producer, 'manifest')
+        self.assertEqual(rows[resources.DIALOG_FONT].producer, 'font')
+        captions = self.stage / resources.WARROOM_CAPTIONS
+        self.assertTrue(captions.read_text('utf-8').strip())
+        self.assertEqual(resources.fingerprint(resources.WARROOM_CAPTIONS, captions),
+                         rows[resources.WARROOM_CAPTIONS][1:])
         self.assertFalse((self.stage / "Fonts").exists())
         self.assertNotIn(b"source_path", manifests.PLAN.read_bytes())
+
+    def test_recipe_digests(self):
+        """重建配方和总表必须逐文件匹配，单独换包、漏登记或仅替换摘要都应被发现。"""
+        rows = resources.inventory()
+        packs = {}
+        for directory in ("ImagePacks2", "SoundPacks"):
+            with (resources.BASE / "packs" / f"{directory}.tsv").open(encoding="utf-8", newline="") as stream:
+                for row in csv.DictReader(stream, delimiter="\t"):
+                    name = f"{directory}/{row['output']}"
+                    self.assertNotIn(name, packs)
+                    packs[name] = row["sha256"]
+        self.assertEqual(packs, {name: row.digest for name, row in rows.items() if row.producer == "packs"})
+        with (resources.BASE / "files/files.tsv").open(encoding="utf-8", newline="") as stream:
+            files = {row["path"]: row["sha256"] for row in csv.DictReader(stream, delimiter="\t")}
+        self.assertEqual(files, {name: row.digest for name, row in rows.items() if row.producer == "files"})
 
     def test_inventory_paths(self):
         """拒绝相对越界、驱动器路径、大小写冲突和冒充 Git 资源的字体。"""
@@ -74,6 +97,50 @@ class ResourceRebuild(unittest.TestCase):
             self.assertEqual(json.dumps(scripts.materialize(spec)), json.dumps(entries))
         with self.assertRaises(ValueError):
             scripts.capture({"a.map": "0" * 64})
+
+    def test_warroom_transfer(self):
+        """只构造三份战场文字资源，桌面和移动端都检查编码、字体路径、摘要和缺失状态。"""
+        captions = self.stage / resources.WARROOM_CAPTIONS
+        profile = self.stage / resources.DIALOG_PROFILE
+        font = self.stage / resources.DIALOG_FONT
+        captions.parent.mkdir()
+        font.parent.mkdir()
+
+        def errors(windows=False, missing=frozenset()):
+            """小目录没有游戏代码和图包，单独取出资源校验器给出的战场文件错误。"""
+            with patch('client_images.sources', return_value=[]), \
+                 patch('verify_client_resources.baseline', return_value=[]), \
+                 self.assertRaises(ValueError) as result:
+                verify(self.stage, windows=windows, missing_fonts=missing)
+            return [line for line in str(result.exception).splitlines()
+                    if any(p.name in line for p in (captions, profile, font))]
+
+        self.assertCountEqual(errors(), [f'缺少 {resources.DIALOG_PROFILE}',
+                                         f'缺少 {resources.WARROOM_CAPTIONS}'])
+        captions.write_bytes(b'\xff')
+        config = json.loads(manifests.PLAN.read_bytes())[resources.DIALOG_PROFILE]
+        config.update(path='Fonts/other.otf', sha256=asset(b'font').digest)
+        profile.write_text(json.dumps(config), encoding='utf-8')
+        self.assertTrue(any('UTF-8' in line for line in errors()))
+        self.assertTrue(any('未正确登记' in line for line in errors()))
+        captions.write_bytes((resources.ROOT / 'dnf-client' / resources.WARROOM_CAPTIONS).read_bytes())
+        config['path'] = resources.DIALOG_FONT
+        for field in ('family', 'height', 'face_index'):
+            with self.subTest(missing=field):
+                damaged = dict(config)
+                del damaged[field]
+                profile.write_text(json.dumps(damaged), encoding='utf-8')
+                self.assertTrue(any('未正确登记' in line for line in errors()))
+        profile.write_text(json.dumps(config), encoding='utf-8')
+        self.assertEqual(errors(), [f'{resources.DIALOG_PROFILE} 缺少 {resources.DIALOG_FONT}'])
+        self.assertFalse(errors(missing={resources.DIALOG_FONT}))
+        font.write_bytes(b'damaged')
+        self.assertEqual(errors(missing={resources.DIALOG_FONT}),
+                         [f'{resources.DIALOG_PROFILE} 摘要不一致 {resources.DIALOG_FONT}'])
+        font.write_bytes(b'font')
+        for windows in (False, True):
+            with self.subTest(windows=windows):
+                self.assertFalse(errors(windows))
 
     def test_missing_fonts(self):
         """只有两份外部字体能列作缺项。即使指定缺项也不放行损坏或多余的文件。"""

@@ -40,7 +40,7 @@ pub fn message(
     font: &mut Font,
     message: &str,
 ) -> Result<()> {
-    build(scene, assets, font, message, None,false)
+    build(scene, assets, font, message, None, Buttons::Message)
 }
 
 /// A23580 使用 539B、539C 两个按钮，正文和裁剪与公共消息框共用。
@@ -51,7 +51,7 @@ pub fn question(
     message: &str,
     generation: u64,
 ) -> Result<()> {
-    build(scene, assets, font, message, Some(generation), false)
+    build(scene, assets, font, message, Some(generation), Buttons::Party)
 }
 
 /// 遗忘之契约的初始化和固定确认沿用通用问答窗，不进入组队邀请的应答流程。
@@ -61,7 +61,41 @@ pub fn lethe_question(
     font: &mut Font,
     message: &str,
 ) -> Result<()> {
-    build(scene, assets, font, message, Some(174), true)
+    confirm_question(scene, assets, font, message, 174)
+}
+
+/// 通用交易确认与遗忘之契约共用问答按钮，来源号变化时丢弃旧按压。
+pub fn confirm_question(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    message: &str,
+    generation: u64,
+) -> Result<()> {
+    build(scene, assets, font, message, Some(generation), Buttons::Confirm)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Buttons<'a> {
+    Message,
+    Party,
+    Confirm,
+    TradeInvitation(Option<&'a str>),
+    TradeConfirm,
+}
+
+/// A23F73、9A29BD 交易邀请和最终确认均给正文额外留五行，前者按右下角定位。
+pub(crate) fn trade_question(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    message: &str,
+    generation: u64,
+    invitation: bool,
+    warning: Option<&str>,
+) -> Result<()> {
+    let kind = if invitation { Buttons::TradeInvitation(warning) } else { Buttons::TradeConfirm };
+    build(scene, assets, font, message, Some(generation), kind)
 }
 
 /// 同一套标题、九宫格和换行算法按问题类型安装按钮。
@@ -71,7 +105,7 @@ fn build(
     font: &mut Font,
     message: &str,
     question: Option<u64>,
-    lethe: bool,
+    kind: Buttons<'_>,
 ) -> Result<()> {
     let title = assets
         .strings
@@ -84,14 +118,21 @@ fn build(
         .context("dialog confirm missing")?
         .clone();
     let lines = layout::lines(font, message, 144)?;
-    let [x, y, width, height] = frame(
-        scene,
-        assets,
-        font,
-        &title,
-        [14, i32::try_from(lines.len())? + 4],
-        "dialog-close",
-    )?;
+    let trade = matches!(kind, Buttons::TradeInvitation(_) | Buttons::TradeConfirm);
+    let warning = match kind {
+        Buttons::TradeInvitation(value) => value,
+        _ => None,
+    };
+    // A23F5B..A23F7D 黑名单警告固定增加四行，不按警告文本的折行数重新定位。
+    let extra = if warning.is_some() { 9 } else if trade { 5 } else { 4 };
+    let cells = [14, i32::try_from(lines.len())? + extra];
+    let [x, y, width, height] = if matches!(kind, Buttons::TradeInvitation(_)) {
+        // A23F98..A23FB4 以居中界面坐标的 (631,415) 为主体右下角。
+        let at = [631 - cells[0] * 12, 415 - cells[1] * 13];
+        frame_at(scene, assets, font, &title, cells, at, "dialog-close")?
+    } else {
+        frame(scene, assets, font, &title, cells, "dialog-close")?
+    };
     for (index, line) in lines.iter().enumerate() {
         layout::text(
             scene,
@@ -103,23 +144,38 @@ fn build(
             [255; 4],
         )?;
     }
+    // A2320F、A232A3、A2330D 使用 144 宽、至多四行红字。
+    // 990F79 设置行间距 1。A2332A 在正文行数乘以行高后，另加这一像素和 10。
+    if let Some(warning) = warning {
+        let top = y + 18 + i32::try_from(lines.len())? * 13 + 1 + 10;
+        for (index, line) in layout::lines(font, warning, 144)?.iter().take(4).enumerate() {
+            layout::text(
+                scene, assets, font, &format!("dialog-warning-{index}"), line,
+                [x + 10, top + index as i32 * 13, 144, 13], [255, 0, 0, 255],
+            )?;
+        }
+    }
     if question.is_some() {
+        let confirm_action = kind != Buttons::Party;
+        // 991023..991096 先把可见的短按钮按每个 57 像素整体居中，再逐个增加 56+1。
+        let first = (width - 2 * 57 + 1) / 2;
+        let (ok, cancel) = if trade { (first, first + 57) } else { (25, 86) };
         layout::numbered_button(
             scene,
             assets,
             font,
-            if lethe { "dialog-ok" } else { "party-yes" },
+            if confirm_action { "dialog-ok" } else { "party-yes" },
             0x539b,
-            [x + 25, y + height - 23],
+            [x + ok, y + height - 23],
             12,
         )?;
         layout::numbered_button(
             scene,
             assets,
             font,
-            if lethe { "dialog-cancel" } else { "party-no" },
+            if confirm_action { "dialog-cancel" } else { "party-no" },
             0x539c,
-            [x + 86, y + height - 23],
+            [x + cancel, y + height - 23],
             12,
         )?;
     } else {

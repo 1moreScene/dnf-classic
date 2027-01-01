@@ -121,6 +121,7 @@ fn relay(
             SET_STATE => {
                 let p = SetStatePacket::decode_body(&msg.body)?;
                 let map = crate::world::CNRDMap {
+                    original_gate_cells: Default::default(),
                     tiles: vec![vec![[0; 14]; 45]; 60],
                     extended_tiles: vec![],
                     virtual_movable_area: vec![],

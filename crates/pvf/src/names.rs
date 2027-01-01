@@ -1,4 +1,4 @@
-//! 原始 InvalidName.etc 和 SlangName.etc 的命名限制，客户端与服务端共用。
+//! 原始 InvalidName.etc、SlangName.etc 的命名限制，以及独立的 SlangList.etc 过滤表。
 use crate::{appearance::tokens, script::TokenKind};
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::BTreeMap;
@@ -11,6 +11,83 @@ pub struct NameRules {
     skip_single: Vec<u16>,
     skip_double: Vec<u16>,
     slang: Vec<String>,
+}
+
+/// 44DDDF、B3C400 的词和替换文本逐对登记，保留脚本次序。
+#[derive(Clone, Debug)]
+pub struct SlangList {
+    pub entries: Vec<[String; 2]>,
+}
+
+/// A22B60 先检查完整名称，再执行 A22BF6 的词表过滤。两种失败使用不同的界面词条。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CreatureNameError {
+    Reserved,
+    Slang,
+}
+
+#[derive(Clone, Debug)]
+pub struct CreatureNameRules {
+    pub prohibited: std::collections::BTreeSet<String>,
+    pub slang: SlangList,
+}
+
+impl CreatureNameRules {
+    /// 44C919、44DDDF 分别载入保留名称和替换表，原版中文 4 号词条由调用方提供。
+    pub fn load(archive: &crate::Archive, table: &BTreeMap<String, String>) -> Result<Self> {
+        let parameters =
+            crate::parameter::EtcParameterDocument::parse(&archive.read("etc/etcparameter.etc")?)?;
+        Ok(Self {
+            prohibited: parameters.prohibited_names(table)?,
+            slang: SlangList::parse(&archive.read("etc/slanglist.etc")?)?,
+        })
+    }
+
+    /// A22B69..A22C20 校验空名、完整保留名和过滤词。编码和包长由协议入口检查。
+    pub fn rejection(&self, name: &str) -> Option<CreatureNameError> {
+        if name.is_empty() || self.prohibited.contains(name) {
+            Some(CreatureNameError::Reserved)
+        } else if self.slang.contains(name) {
+            Some(CreatureNameError::Slang)
+        } else {
+            None
+        }
+    }
+
+    /// 频道复用同一套判定，无须获取界面提示类别。
+    pub fn accepts(&self, name: &str) -> bool {
+        self.rejection(name).is_none()
+    }
+}
+
+impl SlangList {
+    /// 8B5000 读取独立的 Etc/SlangList.etc。SlangName.etc 虽有同名区段，但每行只有一个词。
+    pub fn parse(raw: &[u8]) -> Result<Self> {
+        let rows = blocks(raw, &["[SLANG]"])?;
+        let words = rows.get("[SLANG]").context("missing [SLANG]")?;
+        let (pairs, rest) = words.as_chunks::<2>();
+        ensure!(rest.is_empty(), "incomplete [SLANG] replacement");
+        let mut entries = Vec::with_capacity(pairs.len());
+        for [word, replacement] in pairs {
+            ensure!(
+                word.0 == TokenKind::Quoted && replacement.0 == TokenKind::Quoted,
+                "invalid [SLANG] replacement"
+            );
+            let key = &word.1[1..word.1.len() - 1];
+            ensure!(!key.is_empty(), "empty [SLANG] word");
+            entries.push([
+                key.to_owned(),
+                replacement.1[1..replacement.1.len() - 1].to_owned(),
+            ]);
+        }
+        Ok(Self { entries })
+    }
+
+    /// B3BC40 → B3B680 忽略三种空白，B3B740 按原大小写查找子串。A22BF6 只取命中标记。
+    pub fn contains(&self, text: &str) -> bool {
+        let text = text.replace([' ', '\t', '\n'], "");
+        self.entries.iter().any(|[word, _]| text.contains(word))
+    }
 }
 
 /// 完整读取这些脚本的具名闭合列表；未知、重复和未闭合标签均明确失败。

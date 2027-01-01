@@ -103,7 +103,7 @@ def wire_string(text):
     return struct.pack('<I',len(raw))+raw
 
 
-WELCOME = '当前处于开发中，如有疑问 & BUG 反馈请加QQ群聊: 970187614，或访问仓库地址: https://github.com/1moreScene/dnf-classic'
+WELCOME = (ROOT/'config/welcome.str').read_text(encoding='utf-8-sig').rstrip('\r\n')
 WELCOME_FRAME = (0, 12, bytes(3) + wire_string(WELCOME))
 
 
@@ -112,8 +112,9 @@ class Peer:
     def __init__(self,address,login=True):
         """连接测试实例并读取两个频道握手通知。"""
         self.sock=tls_connect(address)
-        self.sock.settimeout(5)
+        self.sock.settimeout(float(os.environ.get('DNF_TEST_PEER_TIMEOUT', '5')))
         self.sequence=0
+        self.auction_results = []
         self.sock.sendall(hmac.digest(pvf_digest(), self.exact(32), 'sha256'))
         assert self.exact(1) == b'\x01'
         self.ticket=self.exact(32)
@@ -148,6 +149,36 @@ class Peer:
         self.sequence+=1
 
     def receive(self):
+        """单独核对入城服务开关，保留后续业务通知的严格顺序。"""
+        frame = self.receive_frame()
+        while frame[:2] == (0, 181):
+            # 436E80 的拍卖结算通知可能早于下一条同步应答。
+            result = struct.unpack('<BIh', frame[2])
+            assert result[0] <= 5 and result[1] and result[2] >= 0
+            self.auction_results.append(result)
+            frame = self.receive_frame()
+        if frame[:2] == (0, 56):
+            # 4306BA 的首次入城好友表有独立的 42 字节行，不能吞掉决斗场同号命令。
+            self.friend_list = frame[2]
+            assert self.friend_list[0] <= 32 and len(self.friend_list) == 1 + 42 * self.friend_list[0]
+            frame = self.receive_frame()
+        if frame[:2] == (0, 197):
+            assert frame[2] in (b'\x00', b'\x01')
+            self.auction_service = frame[2] == b'\x01'
+            frame = self.receive_frame()
+        if frame[:2] == (0, 87):
+            # 普通频道的完整战场列表。增量及入座通知仍由战场回归按顺序读取。
+            self.war_rooms = frame[2]
+            assert len(self.war_rooms) == 2 + 32 * struct.unpack_from('<H', self.war_rooms)[0]
+            frame = self.receive_frame()
+        if frame == (0, 84, b'\x00'):
+            # 区域名册结束前的空个人商店列表，非空列表交给商店回归逐字段校验。
+            self.private_store_list = frame[2]
+            frame = self.receive_frame()
+            assert frame[:2] == (0, 24)
+        return frame
+
+    def receive_frame(self):
         """独立核对服务端帧头、旋转异或和通知零尾部。"""
         kind,opcode,size=struct.unpack('<BHI',self.exact(7))
         assert 7<=size<=4*1024*1024
@@ -160,8 +191,12 @@ class Peer:
     def read_player_sync(self):
         """严格消费选择成功后的背包、本机身份、进度、详情和第一棵技能树。"""
         packets=[]
+        self.creature_list = None
         for space in [0,1,2,7]:
             kind,opcode,body=self.receive()
+            if space == 0 and (kind, opcode) == (0, 105):
+                self.creature_list = body
+                kind,opcode,body=self.receive()
             assert (kind,opcode,body[0])==(0,13,space)
             packets.append((opcode,body))
         kind,opcode,body=self.receive();assert (kind,opcode,body[0])==(0,2,0);packets.append((opcode,body))
@@ -267,16 +302,18 @@ class CharacterTests(unittest.TestCase):
         self.process=None
         # setUp 抛错时 unittest 不会调用 tearDown，必须先释放服务端持有的数据库。
         try:
-            mysql_database.setup(self, tutorial_completed=not getattr(self, 'opening', False))
+            # 既有加载校验固定了初始物品槽。验证每日发放时显式使用未领过的角色。
+            mysql_database.setup(self, tutorial_completed=not getattr(self, 'opening', False),
+                                 daily_items_claimed=getattr(self, 'daily_items_claimed', True))
             self.start()
             register_fixture(self.address)
         except BaseException:
             CharacterTests.tearDown(self)
             raise
 
-    def start(self, *server_options):
+    def start(self, *server_options, cwd=ROOT):
         """监听随机空闲端口，避免接触用户已有游戏服务。"""
-        self.process=subprocess.Popen([str(SERVER),'--listen','127.0.0.1:0','--database',str(self.root/'characters.json'),*server_options],cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8')
+        self.process=subprocess.Popen([str(SERVER),'--listen','127.0.0.1:0','--database',str(self.root/'characters.json'),*server_options],cwd=cwd,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8')
         ready=json.loads(self.process.stdout.readline())
         host,port=ready['listening'].rsplit(':',1)
         self.address=host,int(port)
@@ -438,7 +475,8 @@ class CharacterTests(unittest.TestCase):
         events=self.root/(name+'.events.json')
         events.write_text(json.dumps(commands,ensure_ascii=False),encoding='utf-8')
         output=self.root/(name+'.png')
-        result=subprocess.run([str(CLIENT),'--characters','--account','test','--server',f'{self.address[0]}:{self.address[1]}','--events',str(events),'--screenshot',str(output)],cwd=ROOT,capture_output=True,timeout=35,env=dict(os.environ,DNF_PASSWORD=FIXTURE_PASSWORD,DNF_CONFIG_DIR=str(self.root)))
+        timeout=float(os.environ.get('DNF_TEST_UI_TIMEOUT', '35'))
+        result=subprocess.run([str(CLIENT),'--characters','--account','test','--server',f'{self.address[0]}:{self.address[1]}','--events',str(events),'--screenshot',str(output)],cwd=ROOT,capture_output=True,timeout=timeout,env=dict(os.environ,DNF_PASSWORD=FIXTURE_PASSWORD,DNF_CONFIG_DIR=str(self.root)))
         self.assertEqual(result.returncode,0,result.stderr.decode('utf-8',errors='replace'))
         check_frame(output)
         for command in commands:

@@ -202,7 +202,7 @@ pub(in crate::jobs) fn finish(
     if skill.index == super::nen_aura::WHITE_TIGER {
         // 6F9DA2…6F9F99 自身的 CNChangeStatus 负责变身期限；队友属性由范围消息单独挂接。
         // 6F9DA2 的 34h 是 4F5920 的构造参数，+50 挂接时没有传入图标。
-        effect.ending = true;
+        effect.hide_icon = true;
         effect.clear_on_death = false;
         // 6F9F77 → 6F9F85 的第三实参为零。6E2A60 另挂的范围减伤才允许驱散。
         effect.dispellable = false;

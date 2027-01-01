@@ -16,6 +16,8 @@ pub(super) fn target_departed(old: &[Candidate], next: &[Candidate], id: Identit
 
 #[derive(Default)]
 pub(super) struct Parameters {
+    /// B28F52 仅修改已登记实例的最大与当前生命，不回写技能参数。
+    pub(super) registered_max_hp: Option<i32>,
     pub(super) thrown_weapon:Option<Box<super::exorcist_weapon::Throw>>,
     pub(super) priest_magic: Option<Box<super::exorcist_magic::MagicInstance>>,
     pub(super) priest_field:Option<Box<super::exorcist_field::Field>>,

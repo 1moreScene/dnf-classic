@@ -19,7 +19,7 @@ impl Shop {
         let mut choices = Vec::new();
         for (i, s) in selections.iter().enumerate() {
             let g = &self.rules.goods[&s.goods];
-            if !self.supported(assets, g)?
+            if !self.available(s.goods) || !self.supported(assets, g)?
                 || if gift {
                     g.limit_group != 0 || self.rules.gift_disallowance.contains(&s.goods)
                 } else {
@@ -43,7 +43,7 @@ impl Shop {
         let catalog = assets.equipped_catalog()?;
         for sel in &order.selections {
             let g = &self.rules.goods[&sel.goods];
-            if !quote(catalog, g).is_some_and(|q| q.accepts(g, sel)) {
+            if !self.available(sel.goods) || !quote(catalog, g).is_some_and(|q| q.accepts(g, sel)) {
                 return Ok(false);
             }
         }
@@ -310,15 +310,11 @@ impl Shop {
             let g = &self.rules.goods[&sel.goods];
             let [x, top] = if part { [162, 67] } else { [80, 116] };
             let y = top + (i % ROWS) as i32 * 74;
-            layout::image(scene, assets, &format!("cash:row:{i}"), CHECKOUT, 0, [x, y])?;
-            icon(
-                scene,
-                assets,
-                &format!("cash:preview:{i}"),
-                item,
-                [x + 8, y + 8],
-            )?;
-            let title = self.name(assets, g.category, item)?;
+            let owner = layout::image(scene, assets, &format!("cash:row:{i}"), CHECKOUT, 0, [x, y])?;
+            let pos = [x + 8, y + 8];
+            icon(scene, assets, &format!("cash:preview:{i}"), item, pos)?;
+            scene.cash_product_slot(owner, pos, i.try_into()?, item, CashSlot::Checkout);
+            let title = product_name(assets, item)?;
             label(
                 scene,
                 assets,

@@ -26,10 +26,14 @@ pub(crate) enum CursorAction {
     Unlock = 11,
     Deposit = 14,
     Withdraw = 15,
+    PlacePrivateStore = 16,
     PlaceStore = 17,
     Waiting = 18,
     Upgrade = 19,
     Produce = 20,
+    AuctionBid = 25,
+    AuctionBuy = 26,
+    AuctionWithdraw = 27,
     AvatarConvert = 28,
     Amplify = 29,
     Purify = 30,
@@ -40,6 +44,11 @@ pub(crate) enum CursorAction {
 }
 
 impl CursorAction {
+    /// A6C0EB 的 16 和 17 共用浮标与释放命中，953AE7 依操作类型决定提交入口。
+    pub(crate) fn placing_store(self) -> bool {
+        matches!(self, Self::PlacePrivateStore | Self::PlaceStore)
+    }
+
     /// 98C284 和 A469F0 为两种技能指令模式指定最终值。
     pub(crate) fn command(self) -> Option<bool> {
         match self {
@@ -279,7 +288,7 @@ impl CNRDCursor {
         self.previous_position = position;
         let visible = focused
             && crate::global::window::IsMousePtInWindowRect(position)
-            && (action == CursorAction::PlaceStore
+            && (action.placing_store()
                 || now.saturating_sub(self.last_activity_ms) < 2000);
         crate::global::window::SetVisibleCursor(self, visible);
         crate::global::window::IsVisibleCursor(self)

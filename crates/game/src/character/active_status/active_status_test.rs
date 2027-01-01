@@ -1,6 +1,43 @@
 //! 对照独立状态计时、叠加和原 4BFFB0 的分派。
 use super::*;
 
+/// 528010 的两种抗性都只阻挡宿主扣血。扩散仍由控制端定时交付，所有端到期才撤销动画。
+#[test]
+fn monster_fire_animation_resistance() -> Result<()> {
+    let pvf = crate::test_archive()?;
+    let base = ActiveStatuses::load(&pvf)?;
+    let burn = ActiveStatus::Burn;
+    let slot = AttackActiveStatus {
+        status: burn as i32,
+        level: 10,
+        probability: 100.,
+        duration: 4000,
+        parameters: vec![4000, 100, 1, 3000],
+    };
+    for (fire, resistance) in [(150, 0), (0, 100), (1500, 1500), (0, 99)] {
+        for controlling in [false, true] {
+            let mut states = base.empty_like();
+            states.set_monster(burn, &slot, Default::default(), 0)?;
+            let tick = states.advance_slots(2999, false, controlling, fire, 0, resistance);
+            assert_eq!(tick.damage > 0, controlling && fire == 0 && resistance < 100);
+            assert!(states.attacks.is_empty() && tick.removed.is_empty());
+            let tick = states.advance_slots(3000, false, controlling, fire, 0, resistance);
+            assert_eq!(states.get(burn).instances[0].remaining(), 1000);
+            assert!(tick.removed.is_empty());
+            assert_eq!(states.attacks.len(), usize::from(controlling));
+            if controlling {
+                assert!(matches!(states.attacks.pop(), Some(StatusAttack::Burn {
+                    damage: 100, filter_team: true
+                })));
+            }
+            let tick = states.advance_slots(4000, false, controlling, fire, 0, resistance);
+            assert_eq!(tick.removed, [burn]);
+            assert!(!states.has(burn) && states.attacks.is_empty());
+        }
+    }
+    Ok(())
+}
+
 /// 构造计时输入，不装载游戏角色或通信会话。
 fn instance(started: i32, power: i32) -> StatusInstance {
     StatusInstance {

@@ -246,9 +246,6 @@ impl Monster {
         if self.state == State::Moving {
             self.native.audio.push(Some("DRGCANNON_MOVE_LOOP"));
         }
-        if self.state == State::Down {
-            self.native.sounds.push("DRGCANNON_BREAK");
-        }
         let State::Attack(i) = self.state else {
             return Ok(());
         };
@@ -816,7 +813,7 @@ impl Battle {
             if matches!(p.index,30200|30110|30321) { o.set_factory_parameter(p.parameter); }
             if let Some(data)=&m.data.summon_skill {data.apply_shot(o,m.summon.as_ref().and_then(|v|v.attack),now)?;}
             o.inherit_monster(&attack);
-            o.set_monster_creator(p.owner);
+            o.set_throw_creator(p.owner, m.control.target);
             o.receive_projectile(p.identity);
             // 激光由控制端按时钟重发，不同弹体仍须各自通过身份去重。
             m.thrown[n] = p.index!=30027;

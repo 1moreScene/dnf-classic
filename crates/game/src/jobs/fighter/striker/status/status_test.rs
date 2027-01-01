@@ -72,6 +72,7 @@ fn step(
     let mut messages = Vec::new();
     p.apply_notifications(Some(&mut messages))?;
     let map = crate::world::CNRDMap {
+        original_gate_cells: Default::default(),
         tiles: vec![],
         extended_tiles: vec![],
         virtual_movable_area: vec![],
@@ -255,8 +256,13 @@ fn fighter_striker_status_shift() -> Result<()> {
     assert!(!p.runtime.skills.skills[&6].enabled_for_state);
     assert!(p.runtime.skills.skills[&46].enabled_for_state);
     step(&mut p, &mut remote, 1610, None)?;
+    let motion = p.runtime.resources.current_motion().unwrap().0;
     step(&mut p, &mut remote, 1620, Some(46))?;
-    for q in [&p, &remote] {
+    for q in [&mut p, &mut remote] {
+        // 6DC31A 的柔化在两席都保留上一招主体，首帧仍使用原始透明度。
+        q.advance_particles(&a)?;
+        let cancel = q.effects.body.cancel_frame(1620).context("柔化未留下旧主体")?;
+        assert_eq!((cancel.motion, cancel.alpha), (motion, 255));
         assert_ne!(
             q.runtime.action.state.job::<FighterState>(),
             Some(FighterState::DamageLowKick)
@@ -275,6 +281,15 @@ fn fighter_striker_status_shift() -> Result<()> {
     }
     let cooldown = p.runtime.skills.skills[&SHIFT].cool_time_end_ms;
     assert_eq!(cooldown, 31620);
+    // 生效后仅 110 毫秒就耗尽。两席起始图标在 2510 结束，尚余 310 毫秒也不重播渐隐。
+    for now in [2509, 2510, 2819] {
+        step(&mut p, &mut remote, now, None)?;
+        for q in [&p, &remote] {
+            let c = &q.runtime.common_skills;
+            assert!(c.active(SHIFT));
+            assert_eq!(c.visuals().any(|v| v.icon == Some(49)), now < 2510);
+        }
+    }
     step(&mut p, &mut remote, 2820, None)?;
     assert!(!p.runtime.common_skills.active(SHIFT));
     assert_eq!(p.runtime.skills.skills[&SHIFT].cool_time_end_ms, cooldown);

@@ -1,6 +1,8 @@
 //! 窗口 GPU 与软件合成共享绘制指令，逻辑坐标独立于系统 DPI。
 use crate::global::draw::{DrawBox, releaseClip, setClip};
 mod blend;
+mod sampling;
+use sampling::{Row, Sample};
 pub(crate) mod hud;
 #[cfg(not(target_env = "ohos"))]
 pub(crate) mod gpu;
@@ -29,7 +31,7 @@ pub struct Canvas {
     pub height: usize,
     pub pixels: Vec<u32>,
     clip: Option<[i32; 4]>,
-    columns: Vec<usize>,
+    columns: Vec<Sample>,
     tile_rgb: Vec<u32>,
     tile_pixels: Vec<[u8; 4]>,
     sampled_pixels: Vec<[u8; 4]>,
@@ -86,6 +88,8 @@ pub struct SpriteStyle {
     pub alpha_ref: u8,
     pub effect: i16,
     pub scale: [f32; 2],
+    /// BCBBE0 绕锚点旋转后沿屏幕轴缩放。普通 ANI 默认沿图像自身的轴缩放。
+    pub screen_scale: bool,
     pub rotation: f32,
     pub flip: i16,
     pub effect_rgb: Option<[u8; 3]>,
@@ -98,6 +102,7 @@ impl Default for SpriteStyle {
             alpha_ref: 0,
             effect: 0,
             scale: [1.0; 2],
+            screen_scale: false,
             rotation: 0.0,
             flip: 0,
             effect_rgb: None,
@@ -166,6 +171,27 @@ impl SpriteStyle {
         let right = if matches!(self.flip, 1 | 3) { -left } else { left + width as f64 };
         let bottom = if matches!(self.flip, 2 | 3) { -top } else { top + height as f64 };
         [(left, top), (right, top), (left, bottom), (right, bottom)]
+    }
+
+    /// B96144、B96F19 在构造屏幕旋转矩阵前取负，正投影和逆取样使用同一组值。
+    fn rotation_basis(self) -> (f64, f64) {
+        (-f64::from(self.rotation)).sin_cos()
+    }
+
+    /// 可见性、局部重绘和软件绘制共用四角。B96F89..B96FFF 在旋转之后才缩放两轴。
+    fn project_corners(
+        self,
+        local: [(f64, f64); 4],
+        position: [i32; 2],
+        (sin, cos): (f64, f64),
+    ) -> [(f64, f64); 4] {
+        let [cx, cy] = position.map(f64::from);
+        let [sx, sy] = self.scale.map(f64::from);
+        if self.screen_scale {
+            local.map(|(x, y)| (cx + (x * cos - y * sin) * sx, cy + (x * sin + y * cos) * sy))
+        } else {
+            local.map(|(x, y)| (cx + x * sx * cos - y * sy * sin, cy + x * sx * sin + y * sy * cos))
+        }
     }
 
     /// 纯加法无需每个对象分别调色或计算源 Alpha。
@@ -562,12 +588,8 @@ impl Canvas {
             let (_, [l, t, r, b]) = self.integer_bounds(trim, size, anchor, style.scale[0] < 0., distance);
             return l < r && t < b;
         }
-        let [sx, sy] = style.scale.map(f64::from);
-        let (sin, cos) = (-f64::from(style.rotation)).sin_cos();
-        let corners = style.frame_corners(trim, size, offset).map(|(x, y)| (
-            f64::from(position[0]) + x * sx * cos - y * sy * sin,
-            f64::from(position[1]) + x * sx * sin + y * sy * cos,
-        ));
+        let local = style.frame_corners(trim, size, offset);
+        let corners = style.project_corners(local, position, style.rotation_basis());
         let [l, t, r, b] = self.transformed_bounds(corners, distance);
         l < r && t < b
     }
@@ -664,34 +686,31 @@ impl Canvas {
         }
         let [x, y] = position;
         let [sx, sy] = style.scale.map(f64::from);
-        // 54A6E2、54A6F9 使用 π 和 π/2，B96144 在构造屏幕旋转矩阵前取负。
-        let angle = -f64::from(style.rotation);
         let [ox, oy] = offset.map(f64::from);
-        let (sin, cos) = angle.sin_cos();
+        let (sin, cos) = style.rotation_basis();
         let (flip_x, flip_y) = (matches!(style.flip, 1 | 3), matches!(style.flip, 2 | 3));
         let (l, t) = (f64::from(sprite.trim[0]), f64::from(sprite.trim[1]));
-        let corners = style.local_corners(sprite, offset).map(|(px, py)| {
-            (
-                f64::from(x) + px * sx * cos - py * sy * sin,
-                f64::from(y) + px * sx * sin + py * sy * cos,
-            )
-        });
+        let corners = style.project_corners(style.local_corners(sprite, offset), position, (sin, cos));
         let [left, top, right, bottom] = self.transformed_bounds(corners, distance);
         if left >= right || top >= bottom {
             return;
         }
         // 无旋转缩放可分轴取样。一次生成横向列号，所有行共用，避免逐点求逆矩阵。
-        if angle == 0. && !flip_x && !flip_y {
+        if style.rotation == 0. && !flip_x && !flip_y {
             self.columns.clear();
             let mut start = left;
             for xx in left..right {
-                let px = ((xx as f64 + 0.5 - f64::from(x)) / sx - ox - l).floor();
-                if px >= 0. && px < sprite.width as f64 {
-                    self.columns.push(px as usize);
+                let px = (xx as f64 + 0.5 - f64::from(x)) / sx - (ox + l);
+                if let Some(column) = Sample::at(px, sprite.width) {
+                    self.columns.push(column);
                 } else if self.columns.is_empty() {
                     start += 1;
                 }
             }
+            let row_at = |yy: f64| {
+                let py = (yy + 0.5 - f64::from(y)) / sy - (oy + t);
+                Sample::at(py, sprite.height).map(|v| Row::new(sprite, v))
+            };
             if OUTLINE && style.effect == 2 && let Some(color) = style.effect_rgb {
                 // IMAGE RATE 可逐帧改变两个轴。列号已按本帧的投影产生，负倍率也已反向取样。
                 let end = i64::from(start) + self.columns.len() as i64;
@@ -699,13 +718,11 @@ impl Canvas {
                     [i64::from(start), i64::from(top), end, i64::from(bottom)],
                     false, style, color, distance,
                     |yy, columns, colors, dst| {
-                        let py = ((yy as f64 + 0.5 - f64::from(y)) / sy - oy - t).floor();
-                        if py < 0. || py >= sprite.height as f64 {
+                        let Some(row) = row_at(yy as f64) else {
                             return false;
-                        }
-                        let row = py as usize * sprite.width;
+                        };
                         for (out, &column) in dst.iter_mut().zip(columns) {
-                            *out = colors[sprite.pixels[row + column][3] as usize];
+                            *out = colors[row.pixel(column)[3] as usize];
                         }
                         true
                     },
@@ -713,11 +730,9 @@ impl Canvas {
                 return;
             }
             for yy in top..bottom {
-                let py = ((yy as f64 + 0.5 - f64::from(y)) / sy - oy - t).floor();
-                if py < 0. || py >= sprite.height as f64 {
+                let Some(row) = row_at(yy as f64) else {
                     continue;
-                }
-                let row = py as usize * sprite.width;
+                };
                 if !OUTLINE
                     && style.alpha_ref == 0
                     && matches!(style.effect, 0 | 2)
@@ -728,7 +743,7 @@ impl Canvas {
                     self.sampled_pixels.extend(
                         self.columns
                             .iter()
-                            .map(|&column| sprite.pixels[row + column]),
+                            .map(|&column| row.pixel(column)),
                     );
                     let dst = yy as usize * self.width + start as usize;
                     let output = &mut self.pixels[dst..dst + self.sampled_pixels.len()];
@@ -740,7 +755,7 @@ impl Canvas {
                     continue;
                 }
                 for i in 0..self.columns.len() {
-                    let source = sprite.pixels[row + self.columns[i]];
+                    let source = row.pixel(self.columns[i]);
                     self.sprite_pixel::<OUTLINE>(start + i as i32, yy, source, style, distance);
                 }
             }
@@ -761,8 +776,12 @@ impl Canvas {
                     xx as f64 + 0.5 - f64::from(x),
                     yy as f64 + 0.5 - f64::from(y),
                 );
-                let px = (dx * cos + dy * sin) / sx;
-                let py = (-dx * sin + dy * cos) / sy;
+                let (px, py) = if style.screen_scale {
+                    let (u, v) = (dx / sx, dy / sy);
+                    (u * cos + v * sin, -u * sin + v * cos)
+                } else {
+                    ((dx * cos + dy * sin) / sx, (-dx * sin + dy * cos) / sy)
+                };
                 let px = if flip_x { (rx - px.abs()) * ux } else { px - ox - l };
                 let py = if flip_y { (ry - py.abs()) * uy } else { py - oy - t };
                 let (px, py) = (px.floor() as i64, py.floor() as i64);
@@ -990,7 +1009,7 @@ impl Canvas {
         style: SpriteStyle,
         color: [u8; 3],
         distance: u8,
-        sample: impl Fn(i64, &[usize], &[u32; 256], &mut [u32]) -> bool,
+        sample: impl Fn(i64, &[Sample], &[u32; 256], &mut [u32]) -> bool,
     ) {
         if right <= left {
             return;

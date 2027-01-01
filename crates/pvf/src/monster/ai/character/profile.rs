@@ -73,6 +73,29 @@ pub struct Targeting {
     pub trailing: Vec<i32>,
 }
 
+impl Targeting {
+    /// 903A18 读取的两组名称和二十二项权重由 MOB 与 AIC 共用。
+    fn from_row(row: &crate::monster::Declaration) -> Result<Self> {
+        let target = crate::monster::additional::targeting(row)?;
+        Ok(Self {
+            weights: target.weights,
+            states: target.states.to_vec(),
+            statuses: target.statuses.to_vec(),
+            trailing: target.trailing.iter().map(|s| integer_value(s)).collect::<Result<_>>()?,
+        })
+    }
+
+    /// 5472F9 → 4D7420 初始化 +6C 为 50，其余为零。9034C0 再用 MOB 的声明覆盖。
+    pub fn for_monster(doc: &MonsterDocument) -> Result<Self> {
+        if let Some(row) = doc.last("[targeting bonus]") {
+            return Self::from_row(row);
+        }
+        let mut weights = [0; 22];
+        weights[0] = 50;
+        Ok(Self { weights, states: Vec::new(), statuses: Vec::new(), trailing: Vec::new() })
+    }
+}
+
 #[derive(Debug)]
 pub struct Profile {
     pub identity: Identity,
@@ -275,17 +298,7 @@ impl Profile {
             }
             ensure!(r.at == end, "{}: invalid {tag} width", d.line);
         }
-        let target = crate::monster::additional::targeting(doc.field("[targeting bonus]")?)?;
-        let targeting = Targeting {
-            weights: target.weights,
-            states: target.states.to_vec(),
-            statuses: target.statuses.to_vec(),
-            trailing: target
-                .trailing
-                .iter()
-                .map(|s| integer_value(s))
-                .collect::<Result<_>>()?,
-        };
+        let targeting = Targeting::from_row(doc.field("[targeting bonus]")?)?;
         let number = |tag| doc.last(tag).map(|d| d.integer(0)).transpose();
         let list =
             |tag| table::<1>(doc, tag).map(|v| v.into_iter().map(|[n]| n).collect::<Vec<_>>());

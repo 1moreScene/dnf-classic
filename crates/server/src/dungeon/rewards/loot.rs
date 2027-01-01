@@ -180,11 +180,7 @@ impl RewardRules {
                 * rate(t, "[party member drop bonusrate]", 4 * k + members - 1)?)
         };
         if f64::from(rng.random_range(0..=10000)) < chance(0)? {
-            let (base, spread) = self.gold(m.monster_level)?;
-            out.push((
-                0,
-                (base + base * rng.random_range(-spread..=spread) / 100).max(1) as u32,
-            ));
+            out.push((0, self.gold_amount(m.monster_level, rng)?));
         }
         let level = i32::from(m.monster_level);
         let band = t.field("[item drop ref table]")?;
@@ -220,6 +216,12 @@ impl RewardRules {
             }
         }
         Ok(())
+    }
+
+    /// 普通怪物和战场的金币数量共用同一等级表及浮动范围。
+    pub(super) fn gold_amount(&self, level: u8, rng: &mut impl Rng) -> Result<u32> {
+        let (base, spread) = self.gold(level)?;
+        Ok((base + base * rng.random_range(-spread..=spread) / 100).max(1) as u32)
     }
 
     /// 表中第二列在参考服载入末尾被有效权重和覆盖。按等级缓存过滤后的行。

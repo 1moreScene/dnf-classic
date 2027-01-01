@@ -368,10 +368,25 @@ fn monster_act_targeting() -> Result<()> {
         super::candidate_test::character(22, 2, far),
     ];
     let members = [Some(11), None, Some(22), None];
-    m.set_party_target([0, 0], &members, &scene, 1);
-    assert_eq!(m.control.target, Some(scene[0].key));
-    m.set_party_target([1, 1], &members, &scene, 2);
-    assert_eq!(m.control.target, Some(scene[1].key));
+    // 让基类先指向第二名角色。空席的环绕起点必须来自刚写入的脚本目标。
+    m.assign_ai_target(Some(scene[1].key), 1, false);
+    let base = (m.control.target, m.control.target_time);
+    m.set_party_target([0, 0], &members, &scene);
+    assert_eq!(m.action_target(), Some(scene[0].key));
+    m.set_party_target([1, 1], &members, &scene);
+    assert_eq!(m.action_target(), Some(scene[1].key));
+    assert_eq!((m.control.target, m.control.target_time), base);
+    assert!(m.sync.targets.is_empty());
+    // AF12C2 以命令指定的第一名角色为起点，写入的第二名角色在撤销命令后重新生效。
+    let owner = m.identity();
+    let order = |focus| dnf_protocol::peer::SummonCommand::Etc { command: 1, duration: 0, focus };
+    b.publish_ai_command(None, owner, order(scene[0].network), 2);
+    b.monsters[0].set_party_target([1, 1], &members, &scene);
+    assert_eq!(b.monsters[0].action_target(), Some(scene[0].key));
+    b.publish_ai_command(None, owner, order(None), 3);
+    assert_eq!(b.monsters[0].action_target(), Some(scene[1].key));
+    assert_eq!((b.monsters[0].control.target, b.monsters[0].control.target_time), base);
+    assert!(b.monsters[0].sync.targets.is_empty());
     Ok(())
 }
 
@@ -562,13 +577,14 @@ fn monster_act_curse_ally() -> Result<()> {
 #[test]
 fn monster_act_random_target() -> Result<()> {
     use crate::action::{Program, State as ActionState, Subject};
-    let (pvf, _, b, _) = placement_fixture(9106, 2, 50)?;
+    let (pvf, room, mut b, _) = placement_fixture(16301, 0, 60)?;
+    b.install_control(11, None, 0);
     let doc = crate::action::playback_document(
         &pvf.read("monster/newmonsters/ranjerus/bitbusty/action/changetarget.act")?,
     )?;
     let program = Program::compile_for_playback(&doc)?;
-    let mut me = b.monsters[0].instance_candidate();
-    me.kind = Kind::Monster(56506);
+    let me = b.monsters[0].instance_candidate();
+    assert_eq!(me.kind, Kind::Monster(56506));
     let other = super::candidate_test::character(22, 1, me.position);
     let subject = Subject {
         frame: 0,
@@ -598,5 +614,14 @@ fn monster_act_random_target() -> Result<()> {
         })
         .collect::<Vec<_>>();
     assert_eq!(targets, [me.key]);
+    // 真实第 4 槽的 ON SET ACTION 写入 +2D0。锁定期间重复指定队员不能覆盖仍存活的自身。
+    let mut player = actor(&pvf, 11, me.position)?;
+    execute(&mut b, &room, &mut player, 4, 0, 0)?;
+    let m = &mut b.monsters[0];
+    assert_eq!(m.action_target(), Some(me.key));
+    m.set_party_target([1, 0], &[None, Some(22), None, None], &[other]);
+    assert_eq!(m.action_target(), Some(me.key));
+    assert_eq!(m.control.target, None);
+    assert!(m.sync.targets.is_empty());
     Ok(())
 }

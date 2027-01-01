@@ -735,6 +735,7 @@ fn fighter_striker_strongest_pair_room() -> Result<()> {
     let pvf = archive()?;
     let rules = DamageRules::load(&pvf)?;
     let map = crate::world::CNRDMap {
+        original_gate_cells: Default::default(),
         tiles: vec![],
         extended_tiles: vec![],
         virtual_movable_area: vec![],

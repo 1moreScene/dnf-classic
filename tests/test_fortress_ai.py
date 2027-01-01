@@ -181,7 +181,8 @@ class FortressAI(unittest.TestCase):
         tests = [
             'fortress_ai_attack_graph', 'odesa_rocket_ai', 'odesa_street_ai_ladder',
             'odesa_street_ai_order', 'odesa_street_ai_revenge', 'odesa_street_ai_broken',
-            'grozni_natural_darkcrow', 'grozni_natural_cube', 'grozni_natural_bookshelf',
+            'grozni_natural_darkcrow', 'grozni_natural_cube', 'grozni_cube_event_boundary',
+            'grozni_natural_bookshelf',
             'grozni_stonefly_difficulty', 'grozni_natural_melee',
         ]
         result = subprocess.run(

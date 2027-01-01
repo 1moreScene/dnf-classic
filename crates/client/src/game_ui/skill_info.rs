@@ -75,6 +75,7 @@ impl SkillInfoReport {
         owner: &mut PreviewOwner,
         counts: &std::collections::BTreeMap<i32, i32>,
         materials: &[(u32, u32)],
+        gold: u32,
     ) -> Result<()> {
         let data = SkillDataTables::from_document(doc, owner.modifier.job as usize, self.mode)?;
         let mut skill = CNRDSkill::new(self.skill, data);
@@ -249,18 +250,17 @@ impl SkillInfoReport {
                     .replace("%d", &level.to_string());
                 self.page.line(&label, WHITE);
             }
-            if let Some(cost) = skill
-                .data
-                .learning
-                .purchase_gold
-                .get(self.levels.learned_level as usize)
-                && *cost > 0
-            {
-                self.page.line(
-                    &strings.getStr(7004)?.replace("%d", &cost.to_string()),
-                    WHITE,
-                );
-            }
+        }
+        // 9D9F1E..9D9FC0 在前置技能循环外单独显示公会技能费用。
+        // 详情用无符号 jbe 选红色，恰好够钱时 98A87E 的 jae 仍允许确认。
+        if matches!(self.context, 2 | 3)
+            && self.skill >= i32::from(dnf_protocol::skill::GUILD_SKILL_FIRST)
+            && let Some(&cost) = skill.data.learning.purchase_gold.get(self.levels.learned_level as usize)
+        {
+            self.page.line(
+                &strings.getStr(7004)?.replace("%d", &cost.to_string()),
+                if gold > u32::try_from(cost)? { WHITE } else { RED },
+            );
         }
         let basic = text(&description.basic_explain)?;
         let basic_property = description.property(skill.level, true);
@@ -419,6 +419,7 @@ pub(crate) struct CNRDSkillInfoWindow {
     pressed: [bool; 2],
     counts: std::collections::BTreeMap<i32, i32>,
     materials: Vec<(u32, u32)>,
+    gold: u32,
 }
 
 impl CNRDSkillInfoWindow {
@@ -431,7 +432,9 @@ impl CNRDSkillInfoWindow {
             .into_iter()
             .flat_map(|bag| bag.values())
             .map(|item| (item.id, item.additional));
-        if !items.clone().eq(self.materials.iter().copied()) {
+        let gold = data.inventory.currency(0).unwrap_or_default();
+        if gold != self.gold || !items.clone().eq(self.materials.iter().copied()) {
+            self.gold = gold;
             self.materials.clear();
             self.materials.extend(items);
             self.current = None;
@@ -449,6 +452,7 @@ impl CNRDSkillInfoWindow {
                 let materials = std::mem::take(&mut self.materials);
                 *self = Self {
                     materials,
+                    gold: self.gold,
                     ..Default::default()
                 };
             } else if old.weapon == player.weapon_multipliers
@@ -564,7 +568,7 @@ impl CNRDSkillInfoWindow {
                 blocked,
                 ..Default::default()
             };
-            report.populate(assets, font, doc, owner, &self.counts, &self.materials)?;
+            report.populate(assets, font, doc, owner, &self.counts, &self.materials, self.gold)?;
             self.current = Some(report);
         }
         let report = self.current.as_mut().context("skill description missing")?;

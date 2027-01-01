@@ -52,6 +52,51 @@ impl ActiveStatusControl {
     }
 }
 
+/// 8DBEB9..8DC106 的宠物装备参数。普通装备也可携带这些字段，不能用装备类型过滤。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct CreatureEquipment {
+    pub minimum_level: i32,
+    pub physical_attack: i32,
+    pub magical_attack: i32,
+    pub skill_consume_mp_rate: f32,
+    pub skill_charge_time_rate: f32,
+    pub skill_over_charge_time_rate: f32,
+    pub experience_amount_rate: f32,
+    pub physical_critical_hit: f32,
+    pub magical_critical_hit: f32,
+    pub stuck: f32,
+    pub piercing: i32,
+}
+
+impl CreatureEquipment {
+    /// 8DBF6B..8DC0B7 分别以精度 2、1 调用 899E60，负数也要先加半再截断。
+    fn read(fields: &ItemFields) -> Result<Option<Box<Self>>> {
+        let mut result = Self::default();
+        for field in &fields.0 {
+            if !field.tag.starts_with("[creature ") {
+                continue;
+            }
+            let mut r = field.reader();
+            match field.tag.as_str() {
+                "[creature minimum level]" => result.minimum_level = r.integer()?,
+                "[creature physical attack]" => result.physical_attack = r.integer()?,
+                "[creature magical attack]" => result.magical_attack = r.integer()?,
+                "[creature skill consume mp rate]" => result.skill_consume_mp_rate = r.rounded_float(2)?,
+                "[creature skill charge time rate]" => result.skill_charge_time_rate = r.rounded_float(2)?,
+                "[creature skill over charge time rate]" => result.skill_over_charge_time_rate = r.rounded_float(2)?,
+                "[creature experience amount rate]" => result.experience_amount_rate = r.rounded_float(2)?,
+                "[creature physical critical hit]" => result.physical_critical_hit = r.rounded_float(1)?,
+                "[creature magical critical hit]" => result.magical_critical_hit = r.rounded_float(1)?,
+                "[creature stuck]" => result.stuck = r.rounded_float(1)?,
+                "[creature piercing]" => result.piercing = r.integer()?,
+                _ => continue,
+            }
+            ensure!(!r.more() && field.children.0.is_empty(), "invalid {}", field.tag);
+        }
+        Ok((result != Self::default()).then(|| Box::new(result)))
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct EquipmentParameters {
     /// 保留根作用域的武器或防具子类，运行目录释放正文后仍可与部位、职业一起查询。
@@ -74,6 +119,12 @@ pub struct EquipmentParameters {
     pub hardcoding_cooltime: Option<i32>,
     /// 8CAC9A / 8DBAAB：-1 和缺省均无技能要求，零仍是技能编号。
     pub required_skill: Option<i32>,
+    /// 46A896 的非零参数表，运行目录释放正文后仍供宠物读取。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub creature: Option<Box<CreatureEquipment>>,
+    /// 运行目录会释放 fields。只为实际声明聊天表情的普通装备保留原整数。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    emoticon: Option<Box<SortedMap<i32>>>,
     pub ability: Ability,
     pub fields: ItemFields,
     pub set: EquipmentSet,
@@ -250,6 +301,30 @@ impl Ability {
 }
 
 impl Equipment {
+    /// 装扮和普通装备共用 8DE407..8DE488 的三项声明，缺省和显式零分开。
+    fn emoticon_integer(&self, tag: &str) -> Option<i32> {
+        let integers = match &self.avatar {
+            Some(avatar) => &avatar.integers,
+            None => self.parameters.as_ref()?.emoticon.as_deref()?,
+        };
+        integers.get(tag).copied()
+    }
+
+    /// 8DE425 写入 +81C 的特殊能力参数。
+    pub fn special_ability(&self) -> Option<i32> {
+        self.emoticon_integer("[special ability]")
+    }
+
+    /// 8DE451 写入 +820 的聊天表情编号，按 EmoticonTypeTags 的原下标查询。
+    pub fn chat_emoticon_index(&self) -> Option<i32> {
+        self.emoticon_integer("[chat emoticon index]")
+    }
+
+    /// 8DE47D 对此整数作非零判断后写入 +824，声明层保留原值。
+    pub fn required_full_set_for_chatting_emoticon(&self) -> Option<i32> {
+        self.emoticon_integer("[required full set for chatting emoticon]")
+    }
+
     /// 46A21B 复制到实例的技能编号；运行时目录释放说明字段后仍可直接读取。
     pub fn required_skill(&self) -> Option<i32> {
         self.parameters.as_ref()?.required_skill
@@ -262,6 +337,7 @@ impl Equipment {
         EquipmentParameters::validate_metadata(&fields)?;
         let (mut name, mut image, mut jobs, mut minimum_level) = (None, None, None, None);
         let mut required_skill = None;
+        let mut emoticon: Option<Box<SortedMap<i32>>> = None;
         let mut attack_info = None;
         let mut hp_changes = Vec::new();
         let mut hardcoding_cooltime = None;
@@ -279,6 +355,9 @@ impl Equipment {
                     | "[usable job]"
                     | "[minimum level]"
                     | "[required skill]"
+                    | "[special ability]"
+                    | "[chat emoticon index]"
+                    | "[required full set for chatting emoticon]"
                     | "[attack info]"
                     | "[change status on change hp]"
                     | "[hardcoding cooltime]"
@@ -309,6 +388,13 @@ impl Equipment {
                     jobs = Some(list(&mut r, |r| job(r, "[all]"))?);
                 }
                 "[minimum level]" => minimum_level = Some(number(&mut r)?),
+                "[special ability]"
+                | "[chat emoticon index]"
+                | "[required full set for chatting emoticon]" => {
+                    emoticon
+                        .get_or_insert_default()
+                        .insert(tag.to_owned(), r.integer()?);
+                }
                 "[attack info]" => {
                     let name = r.string()?;
                     ensure!(!name.is_empty(), "empty [attack info]");
@@ -394,6 +480,8 @@ impl Equipment {
                 cool_time: fields.number("[cool time]"),
                 hardcoding_cooltime,
                 required_skill,
+                creature: CreatureEquipment::read(&fields)?,
+                emoticon,
                 ability,
                 fields,
                 set,

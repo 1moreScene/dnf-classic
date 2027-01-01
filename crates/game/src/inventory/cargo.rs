@@ -20,13 +20,32 @@ pub fn cargo_tier(capacity: u16) -> Option<u16> {
     (capacity <= 120 && delta.is_multiple_of(16)).then_some(delta / 16)
 }
 
-/// 存取仅允许普通物品和已支持的宠物物品，排除塔内临时道具。
+/// CharacterStore.Cargo 排除已绑定实例的宠物。未孵化的蛋仍能按 EQU 分栏存取。
 pub fn cargo_item(catalog: &Catalog, archive: &Archive, id: u32) -> Option<Destination> {
     let rule = destination(catalog, archive, id).ok()?;
     (matches!(rule.space, 0 | 7)
+        && !(rule.space == 7 && rule.slots == CREATURE_SLOTS
+            && !matches!(catalog.0.get(&id)?.parameters.as_ref()?.sub_type, Some(1 | 2)))
         && rule.slots.start != 105
         && !dnf_pvf::equipment::is_tower_temporary_item(id))
         .then_some(rule)
+}
+
+/// 公会仓库跨角色转移要同时符合交易和金库规则。可交易装扮保留整段镶嵌数据，宠物仅允许交易用的蛋。
+pub fn guild_cargo_item(catalog: &Catalog, archive: &Archive, item: &Item) -> Option<Destination> {
+    if !transferable(&catalog.item_info(archive, item.id).ok()?, item) {
+        return None;
+    }
+    let rule = destination(catalog, archive, item.id).ok()?;
+    if rule.space == 1 {
+        return (item.avatar_sockets.len() == 30).then_some(rule);
+    }
+    if rule.space == 7 && rule.slots == CREATURE_SLOTS
+        && catalog.0.get(&item.id)?.parameters.as_ref()?.sub_type != Some(1)
+    {
+        return None;
+    }
+    cargo_item(catalog, archive, item.id)
 }
 
 /// 486980 实例重量。装备的 additional 是品质，堆叠物才乘数量。

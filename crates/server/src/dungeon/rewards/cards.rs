@@ -97,18 +97,21 @@ impl RewardRules {
         let difficulty = usize::from(entry.difficulty());
         let mut result = ClearCards {
             cost: prize.reward.cost,
-            rows: [
-                vec![(0, prize.gold)],
-                vec![(0, rng.random_range(0..=prize.paid_max))],
-            ],
+            rows: [vec![(0, prize.gold)], vec![]],
             ..Default::default()
         };
+        if result.cost != 0 {
+            result.rows[1].push((0, rng.random_range(0..=prize.paid_max)));
+        }
         for (kind, (row, (group, scale))) in result
             .rows
             .iter_mut()
             .zip([("default", ratio), ("event", paid)])
             .enumerate()
         {
+            if row.is_empty() {
+                continue;
+            }
             if let Some(item) = self.clear_equipment(pvf, level, difficulty, group, scale, rng)? {
                 result.amplify[kind] = self.drop_option(item.0, rng);
                 row.push(item);
@@ -119,14 +122,23 @@ impl RewardRules {
 }
 
 impl ClearCards {
+    /// 仅等待客户端开放的行。没有黄金牌费用时客户端只画免费牌。
+    pub(in crate::dungeon) fn finished(&self) -> bool {
+        self.selected[0].is_some() && (self.cost == 0 || self.selected[1].is_some())
+    }
+
     /// 先检查原余额。满栏装备转入邮箱，余额不足或溢出均回滚，归属只在事务提交后改变。
     pub(in crate::dungeon) fn claim(
         &self,
         db: &crate::db::Connection,
+        world: &crate::world::World,
         id: i64,
         rules: &RewardRules,
         kind: usize,
     ) -> Result<Option<Vec<Frame>>> {
+        if kind == 1 && self.cost == 0 {
+            return Ok(None);
+        }
         let tx = db.unchecked_transaction()?;
         if kind == 1
             && tx.execute(
@@ -160,6 +172,10 @@ impl ClearCards {
                 )?;
                 continue;
             };
+            // StoreCardReward 取黄金牌原始奖励，不抵扣牌价，也不在邮件领取时重复记录。
+            if index == 0 {
+                world.record_mentor_contribution(&tx, id, value, 0)?;
+            }
             updates.push(frame);
         }
         tx.commit()?;
