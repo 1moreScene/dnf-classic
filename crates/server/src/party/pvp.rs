@@ -440,7 +440,6 @@ impl PartyRegistry {
         Ok(())
     }
     /// 首次入场读取本人的完整战绩。普通频道也要同步尚未升到下一级的经验。
-    #[cfg(all(debug_assertions, not(feature = "packaged")))]
     pub(crate) fn load_record(
         &mut self,
         actor: u16,

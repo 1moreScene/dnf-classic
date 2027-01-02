@@ -14,7 +14,6 @@ mod avatar;
 mod cargo;
 mod cash_shop;
 mod channel;
-#[cfg(all(debug_assertions, not(feature = "packaged")))]
 mod chat_gm;
 mod console;
 mod creature;
@@ -1030,8 +1029,11 @@ impl Session {
                 {
                     if wire::chat::is_command(&command.text) {
                         #[cfg(all(debug_assertions, not(feature = "packaged")))]
-                        if chat_gm::permitted(shared.gm_listener, stream.sock.tcp.peer_addr()?.ip())
-                            && let Some(action) = wire::chat::gm::parse(&command.text)
+                        let local = chat_gm::permitted(shared.gm_listener, stream.sock.tcp.peer_addr()?.ip());
+                        #[cfg(not(all(debug_assertions, not(feature = "packaged"))))]
+                        let local = false;
+                        if let Some(action) = wire::chat::gm::parse(&command.text)
+                            && (local || self.gm_enabled(&store)?)
                             && let Err(error) = self.chat_gm(&mut store, action, &mut selected_frames)
                         {
                             server_error!("GM 指令未执行：{error:#}");

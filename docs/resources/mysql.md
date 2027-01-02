@@ -77,7 +77,7 @@ WHERE table_schema = DATABASE() AND table_name IN ('tower_records', 'tower_rewar
 
 [频道连接](../../crates/server/src/db.rs)使用 MySQL 二进制预处理。业务代码直接写 MySQL 语句。[参数计划](../../crates/server/src/db/dialect.rs)把 `?1`、`?2` 等编号按出现顺序绑定到 `?`，同一个参数可以重复传入。非负数传给有符号 BIGINT 列时先核验上限，以免扣款表达式按无符号减法执行。
 
-严格写入与允许重复登记可以复用相同的 SQL 文本。只有显式调用 `insert_if_absent` 才把 MySQL 重复键错误 1062 视作未插入，外键错误、越界或其他失败仍交给上层处理。使用 `ON DUPLICATE KEY UPDATE` 时按一条登记记录返回受影响行数。调试专用的 GM 强化临时表只在开发连接和全源码预处理测试中创建，发布程序没有该功能。
+严格写入与允许重复登记可以复用相同的 SQL 文本。只有显式调用 `insert_if_absent` 才把 MySQL 重复键错误 1062 视作未插入，外键错误、越界或其他失败仍交给上层处理。使用 `ON DUPLICATE KEY UPDATE` 时按一条登记记录返回受影响行数。GM 强化临时表在频道主连接创建，用于在强化事务中消费一次性效果。发行版游戏数据库用户同样需要目标库的 CREATE TEMPORARY TABLES 权限。
 
 ## 回归与复测
 

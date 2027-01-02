@@ -7,7 +7,6 @@ use dnf_protocol::{
     quest::*,
 };
 mod career;
-#[cfg(all(debug_assertions, not(feature = "packaged")))]
 mod gm;
 mod letters;
 #[cfg(test)]

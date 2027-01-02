@@ -725,8 +725,7 @@ impl Client {
             self.notifications.push_back(frame.clone());
         } else if frame.kind == 1
             && (frame.opcode == guild::power::REVIVAL_ASSAULT_PLAYER || friends::is_notice(frame) || mentor::is_reply(frame) || exchange::is_notice(frame) || private_store::is_notice(frame) || matches!(frame.opcode, 93..=95) || pvp::Command::handles(frame.opcode) || matches!(frame.opcode,guild::CALL_GUILD_MEMBERS|guild::CALL_GUILD_MEMBERS_NEXT|guild::CALL_GUILD_ALL_MEMBERS|guild::CALL_GUILD_ALL_MEMBERS_NEXT) && frame.body.first()==Some(&1)
-                || (cfg!(debug_assertions)
-                    && (matches!(frame.opcode, quest::FINISH_QUEST | quest::SET_QUEST_TRIGGER)
+                || ((matches!(frame.opcode, quest::FINISH_QUEST | quest::SET_QUEST_TRIGGER)
                         || (frame.opcode == SELECT && self.player_data.actor_id.is_some()))
                     && frame.body.first() == Some(&1))
                 // 169 与换房一样由战斗队列异步发送。成功和拒绝都要交还本层，解除阶段等待。

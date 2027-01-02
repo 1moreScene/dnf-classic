@@ -8,7 +8,6 @@ use crate::random::{SeededRandom, interpolate_range};
 #[derive(Clone, Copy)]
 pub(super) enum Sweep {
     Script,
-    #[cfg(debug_assertions)]
     Gm,
 }
 
@@ -179,7 +178,6 @@ impl Battle {
     }
 
     /// 已释放的条件怪才在场景中。保留未打开的容器、后续深渊波次和友方召唤。
-    #[cfg(debug_assertions)]
     pub fn gm_clear_enemies(&mut self) -> Result<()> {
         self.sweep(Sweep::Gm)
     }
@@ -197,7 +195,6 @@ impl Battle {
             }
             let killer = match cause {
                 Sweep::Script if !IsBoss(a.info.monster_type) => u16::MAX,
-                #[cfg(debug_assertions)]
                 Sweep::Gm if a.summoned.is_some() || a.info.is_box_monster != 0 => local,
                 _ => continue,
             };
@@ -207,7 +204,6 @@ impl Battle {
         for m in &mut self.monsters {
             let target = match cause {
                 Sweep::Script => m.team() == 100 && !m.map_boss(),
-                #[cfg(debug_assertions)]
                 Sweep::Gm => m.hostile && (!m.is_map_monster() || m.info.is_box_monster != 0),
             };
             if target && m.hp > 0 && !m.acknowledged {
@@ -253,7 +249,6 @@ impl Monster {
                     u16::MAX
                 }
                 // 条件怪仍须由控制席提交 42。频道按本房的成员、归属和存活表核验。
-                #[cfg(debug_assertions)]
                 Sweep::Gm => self.master().context("missing GM sweep controller")?,
             };
             self.die()?;

@@ -7,7 +7,6 @@ use std::{
 };
 
 // 两个可执行程序可单独打包，Cargo 会合并协议库的 feature。执行权限分别由两端控制。
-#[cfg(debug_assertions)]
 pub mod gm;
 
 mod whisper;

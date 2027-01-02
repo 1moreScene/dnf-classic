@@ -80,12 +80,10 @@ impl Progression {
         self.points.award(1, level, 0)
     }
     /// 只把目标等级换算成原表经验，不直接覆盖角色等级或已发 SP 记录。
-    #[cfg(all(debug_assertions, not(feature = "packaged")))]
     pub(super) fn required_for_level(&self, level: u8, total: u32) -> Result<u32> {
         self.levels.required_for_level(level, total)
     }
     /// 批量交付时按每次已获得的经验预览下一项奖励的等级衰减，最后一次性结算。
-    #[cfg(all(debug_assertions, not(feature = "packaged")))]
     pub(super) fn preview(&self, level: u8, total: u32, delta: u32) -> (u8, u32) {
         self.levels.add_experience(level, total, delta)
     }

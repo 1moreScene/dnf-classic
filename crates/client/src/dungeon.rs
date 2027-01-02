@@ -584,13 +584,11 @@ impl DungeonScene {
         Ok(())
     }
     /// 频道已处理常驻行，剩余敌人须由当前房间的实际控制者确认死亡。
-    #[cfg(all(debug_assertions, not(feature = "packaged")))]
     pub(crate) fn gm_clear_enemies(&mut self) -> Result<()> {
         self.combat.battle.gm_clear_enemies()
     }
 
     /// 当前地下城的任务和评价共用同一份分数。
-    #[cfg(all(debug_assertions, not(feature = "packaged")))]
     pub(crate) fn lock_score(&mut self, style: bool, value: u8) {
         self.combat.battle.score.lock_score(style, value);
     }

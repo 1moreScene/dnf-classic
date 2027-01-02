@@ -15,7 +15,6 @@ mod fighter_brawler;
 mod hell;
 pub(super) mod event_monsters;
 pub(super) mod room_random;
-#[cfg(all(debug_assertions, not(feature = "packaged")))]
 mod gm;
 mod revival;
 pub(crate) use revival::consume as consume_revival_coin;
@@ -784,10 +783,8 @@ fn roll_winner(
 /// 网络命令和已在频道确认的逾期死亡互斥，客户端正文无法指定内部来源。
 enum PlayEvent<'a> {
     Command(&'a Frame),
-    #[cfg(all(debug_assertions, not(feature = "packaged")))]
     BossClear(u16),
     Batch(u16, &'a crate::db::Transaction<'a>),
-    #[cfg(all(debug_assertions, not(feature = "packaged")))]
     GmBoss(u16),
 }
 
@@ -1214,10 +1211,8 @@ impl Session {
     ) -> Result<Option<Vec<u8>>> {
         let (opcode, body) = match event {
             PlayEvent::Command(frame) => (frame.opcode, frame.body.as_slice()),
-            #[cfg(all(debug_assertions, not(feature = "packaged")))]
             PlayEvent::BossClear(_) => (DIE_MONSTER, &[][..]),
             PlayEvent::Batch(..) => (DIE_MONSTER, &[][..]),
-            #[cfg(all(debug_assertions, not(feature = "packaged")))]
             PlayEvent::GmBoss(_) => (BOSS_CHECK, &[][..]),
         };
         let actor = self.actor_id;
@@ -1368,7 +1363,6 @@ impl Session {
             DIE_MONSTER => 'report: {
                 // 50B9C2 由控制者确认死亡。清场时 51D46B 触发的是无攻击者死亡。
                 let uid = match event {
-                    #[cfg(all(debug_assertions, not(feature = "packaged")))]
                     PlayEvent::BossClear(uid)=>uid,
                     PlayEvent::Batch(uid,_)=>uid,
                     _=>{
@@ -1485,7 +1479,6 @@ impl Session {
             }
             BOSS_CHECK => 'check: {
                 let uid = match event {
-                    #[cfg(all(debug_assertions, not(feature = "packaged")))]
                     PlayEvent::GmBoss(uid) => uid,
                     _ => {
                         let sender = reader.u16()?;

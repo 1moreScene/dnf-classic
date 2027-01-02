@@ -2091,7 +2091,6 @@ impl CharacterFlow {
         for frame in frames {
             if self.receive_social(assets, scene, &frame)? { continue; }
             if self.receive_revival(scene, &frame)? || self.assault_frame(&frame)? || self.war_frame(assets, scene, &frame)? || self.pvp_frame(assets, scene, &frame)? { continue; }
-            #[cfg(all(debug_assertions, not(feature = "packaged")))]
             if frame.kind == 1 && frame.opcode == dnf_protocol::SELECT {
                 // 批量 GM 只同步本角色的任务，不重进城镇或逐条打开 55 号窗口。
                 let old = dnf_protocol::town::Selection::parse(
@@ -2116,7 +2115,6 @@ impl CharacterFlow {
                 self.dirty = true;
                 continue;
             }
-            #[cfg(all(debug_assertions, not(feature = "packaged")))]
             if frame.kind==1 && matches!(frame.opcode,dnf_protocol::quest::FINISH_QUEST|dnf_protocol::quest::SET_QUEST_TRIGGER) {
                 use dnf_protocol::quest::{Reply,Request,FINISH_QUEST};
                 let mut r=dnf_protocol::Reader::new(&frame.body);
@@ -2258,7 +2256,6 @@ impl CharacterFlow {
                     }
                 }
                 // 组队选图前的 23 将区域置为 FF，仅表示离场。保留 27 读取 WDM 所需的真实门点。
-                #[cfg(all(debug_assertions, not(feature = "packaged")))]
                 town::USER_AREA if frame.kind==0 && self.town.is_some()
                     && let entry=town::AreaState::parse(&frame.body)?
                     && entry.area != u8::MAX

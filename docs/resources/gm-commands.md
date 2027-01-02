@@ -138,7 +138,7 @@ A6283B 调用 A5D530。未确认这组和下组在当前发行版能从 A63B6C �
 
 ## 当前 Rust 项目
 
-[输入和权限、用法、例子及未接入项](../gm-commands-guide.md)单独维护。语法在 [chat/gm.rs](../../crates/protocol/src/chat/gm.rs)，入口在 [chat_gm.rs](../../crates/server/src/chat_gm.rs)。开发频道从 TCP 对端核对本机权限，不使用参考服的账号标志。macOS 项目启动器为本次局域网服务端进程设置 `DNF_DEV_LOCAL_GM`，须与私网监听地址及来源地址相同，且没有配置端口映射。
+[输入和权限、用法、例子及未接入项](../gm-commands-guide.md)单独维护。语法在 [chat/gm.rs](../../crates/protocol/src/chat/gm.rs)，入口在 [chat_gm.rs](../../crates/server/src/chat_gm.rs)。发行版按登录账号逐条查询 `accounts.gm_enabled`。开发频道额外从 TCP 对端核对同机调试权限。macOS 项目启动器为本次局域网服务端进程设置 `DNF_DEV_LOCAL_GM`，须与私网监听地址及来源地址相同，且没有配置端口映射。
 
 参考服 `PvpAndGmRules.cs:621–644` 的 `GmRoomKillTargets` 排除未激活的条件怪并将领主排在最后，`GmHandlers.cs:748–799` 在清房后返回 `Current room monsters cleared.`。本项目开发服将该系统回执按击杀通知顺序发给本房各席位，用于补齐频道无法从入场名单区分的在场敌人。这是开发服的处理方式，未据此推定原版 EXE 支持同一回执。
 

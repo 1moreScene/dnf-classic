@@ -25,7 +25,6 @@ struct Queued {
 #[derive(Default)]
 struct Pending {
     wake: std::sync::Weak<polling::Poller>,
-    #[cfg(all(debug_assertions, not(feature = "packaged")))]
     kicked: bool,
     pickup_expiry: Option<i64>,
     boss_clear: Option<Instant>,
@@ -210,7 +209,6 @@ impl Outbox {
     }
 
     /// 让目标连接在下一轮写队列时沿正常断线路径释放角色。
-    #[cfg(all(debug_assertions, not(feature = "packaged")))]
     pub(super) fn kick(&self) {
         if let Ok(mut p) = self.0.lock() { p.kicked = true; }
     }
@@ -387,7 +385,6 @@ impl Outbox {
                     .0
                     .lock()
                     .map_err(|_| io::Error::other("town queue poisoned"))?;
-                #[cfg(all(debug_assertions, not(feature = "packaged")))]
                 if pending.kicked { return Err(io::Error::other("GM kick")); }
                 if pending.overflow {
                     return Err(io::Error::other("town notification queue overflow"));

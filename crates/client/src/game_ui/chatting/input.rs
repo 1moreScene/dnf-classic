@@ -488,15 +488,15 @@ impl CNRDChatting {
                 }
                 if dnf_protocol::chat::is_command(&text) {
                     #[cfg(all(debug_assertions, not(feature = "packaged")))]
+                    if input.run_command(&text) {
+                        input.close();
+                        return Ok(None);
+                    }
+                    if dnf_protocol::chat::gm::parse(&text).is_some()
+                        && let Ok(body) = Channel::Nearby.command(actor, &text)
                     {
-                        if input.run_command(&text) {
-                            input.close();
-                        } else if dnf_protocol::chat::gm::parse(&text).is_some()
-                            && let Ok(body) = Channel::Nearby.command(actor, &text)
-                        {
-                            input.close();
-                            return Ok(Some(body));
-                        }
+                        input.close();
+                        return Ok(Some(body));
                     }
                     return Ok(None);
                 }

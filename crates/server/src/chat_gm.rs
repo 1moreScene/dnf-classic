@@ -1,12 +1,14 @@
-//! 仅本机开发频道编译。CHAT 只传命令文本，执行对象始终取自已登录会话。
+//! 发行版逐条核验账号授权。CHAT 只传命令文本，执行对象始终取自已登录会话。
 use super::*;
 use crate::town_presence::notification;
 use dnf_protocol::chat::gm::{Command, Effect};
 use dnf_pvf::quest::RewardType;
 use crate::db::Transaction;
+#[cfg(all(debug_assertions, not(feature = "packaged")))]
 use std::net::IpAddr;
 
 /// 局域网启动器仅为本次绑定的私网地址启用同机调试。部署映射和通配监听均不接受该授权。
+#[cfg(all(debug_assertions, not(feature = "packaged")))]
 pub(super) fn listener(
     host: IpAddr,
     advertised: Option<IpAddr>,
@@ -20,11 +22,22 @@ pub(super) fn listener(
 }
 
 /// 只认 TLS 连接的 TCP 对端，不用客户端上报的 IP 或角色编号授权。
+#[cfg(all(debug_assertions, not(feature = "packaged")))]
 pub(super) fn permitted(listener: Option<IpAddr>, peer: IpAddr) -> bool {
     listener.is_some_and(|host| host == peer || (host.is_loopback() && peer.is_loopback()))
 }
 
 impl Session {
+    /// 只使用已认证会话的账号编号。逐条查库，撤权后不复用登录时的权限。
+    pub(super) fn gm_enabled(&self, store: &Store) -> Result<bool> {
+        let Some(account) = self.account else { return Ok(false) };
+        Ok(store.database.query_row(
+            "SELECT gm_enabled FROM accounts WHERE account_id=?1",
+            [account],
+            |row| row.get::<_, i64>(0),
+        ).optional()? == Some(1))
+    }
+
     /// 在频道锁内重新核对角色，避免换角、切频道或退图时借用旧租约。
     pub(super) fn chat_gm(
         &mut self,
@@ -415,5 +428,5 @@ pub(super) fn take_upgrade(tx: &Transaction<'_>, id: i64, amp: bool) -> Result<O
     Ok(value)
 }
 
-#[cfg(test)]
+#[cfg(all(test, debug_assertions, not(feature = "packaged")))]
 include!("chat_gm_test.rs");

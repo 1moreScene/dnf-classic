@@ -3836,7 +3836,6 @@ impl CharacterFlow {
             return self.receive_creature_message(assets, frame, local);
         }
         // 只接受频道系统通知。本房清理和本局分数都不能由玩家聊天触发或写入聊天历史。
-        #[cfg(all(debug_assertions, not(feature = "packaged")))]
         if frame.kind==0 && frame.opcode==dnf_protocol::chat::CHAT
             && let Some(room)=&mut self.dungeon
             && room.pvp_room().is_none()

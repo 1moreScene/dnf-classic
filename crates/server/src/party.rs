@@ -549,7 +549,6 @@ impl PartyRegistry {
         })
     }
     /// DEBUG_COMMAND 12 按在线角色名定位，限制在本人所在频道。
-    #[cfg(all(debug_assertions, not(feature = "packaged")))]
     pub(super) fn gm_kick(&self,actor:u16,channel:u8,name:&str)->Result<()> {
         let (_,target)=self.online.iter().find(|(id,m)|**id!=actor && m.channel==channel && m.row.character.name==name).context("missing kick target")?;
         target.out.kick();

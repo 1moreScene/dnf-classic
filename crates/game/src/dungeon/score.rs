@@ -20,7 +20,6 @@ pub struct ScoringHit {
 
 #[derive(Default)]
 pub struct Score {
-    #[cfg(debug_assertions)]
     locks: [Option<u8>; 2],
     monsters: usize,
     counts: BTreeMap<u16, [i32; 7]>,
@@ -31,7 +30,6 @@ pub struct Score {
 
 impl Score {
     /// Citris 客户端按本次地下城保留风格及技巧锁，换图时继续沿用。
-    #[cfg(debug_assertions)]
     pub fn lock_score(&mut self, style: bool, value: u8) {
         self.locks[usize::from(!style)] = Some(value);
     }
@@ -208,7 +206,6 @@ impl Score {
         }
         let style = points[..3].iter().sum::<f32>();
         let technic = points[3..].iter().sum::<f32>();
-        #[cfg(debug_assertions)]
         let [style, technic] = [
             self.locks[0].map_or(style, f32::from),
             self.locks[1].map_or(technic, f32::from),

@@ -43,13 +43,11 @@ struct Server {
     pool: Pool,
     socket: RefCell<Option<PooledConn>>,
     last: Cell<Instant>,
-    #[cfg(all(debug_assertions, not(feature = "packaged")))]
     main: bool,
     failed: Cell<bool>,
 }
 
-// 调试连接与全源码预处理测试使用相同的临时表。发布服务端不编译 GM 命令或建表语句。
-#[cfg(any(test, all(debug_assertions, not(feature = "packaged"))))]
+// 主连接用事务临时表保存一次性强化效果，断开连接后自动清除。
 const GM_UPGRADE_TABLE: &str = "CREATE TEMPORARY TABLE IF NOT EXISTS gm_upgrade(
     character_id BIGINT, amplify BIGINT, success BIGINT,
     PRIMARY KEY(character_id,amplify)) ENGINE=InnoDB";
@@ -126,13 +124,12 @@ impl Connection {
         Self::build(pool, false)
     }
 
-    /// 只有常驻主会话会执行调试 GM 指令，房间和登录连接不创建临时表。
+    /// 只有常驻主会话会执行 GM 指令，房间和登录连接不创建临时表。
     fn build(pool: Pool, _main: bool) -> Self {
         Self::new(Server {
             pool,
             socket: RefCell::default(),
             last: Cell::new(Instant::now()),
-            #[cfg(all(debug_assertions, not(feature = "packaged")))]
             main: _main,
             failed: Cell::default(),
         })
@@ -345,7 +342,6 @@ impl Server {
         if socket.is_none() {
             ensure!(!active, "MySQL 事务连接已断开");
             *socket = Some(self.pool.try_get_conn(Duration::from_secs(5))?);
-            #[cfg(all(debug_assertions, not(feature = "packaged")))]
             if self.main {
                 socket.as_mut().unwrap().query_drop(GM_UPGRADE_TABLE)?;
             }
@@ -391,7 +387,6 @@ impl Deref for Transaction<'_> {
 }
 impl Transaction<'_> {
     /// 任务补发保存点同时记住尚未发布的事件长度。
-    #[cfg(all(debug_assertions, not(feature = "packaged")))]
     pub fn savepoint(&mut self) -> Result<Transaction<'_>> {
         ensure!(self.save.is_none(), "不支持重复保存点");
         self.execute_batch("SAVEPOINT dnf_grant")?;
