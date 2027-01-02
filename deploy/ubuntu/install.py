@@ -88,10 +88,11 @@ def settings(args):
 def describe(config):
     """打印路由器和云安全组需要使用的两套端口。"""
     rows = config['channels']
-    print(f"公网入口 {config['public_ip']}:{config['public_port']} → {config['listen']}")
+    port = config.get('public_port') or config['listen'].rsplit(':', 1)[1]
+    print(f"公网入口 {config['public_ip']}:{port} → {config['listen']}")
     for row in rows:
-        print(f"频道 {row['id']:2}  TCP {row['public_relay']} → {row['relay']}  "
-              f"UDP {row['public_nat']} → {row['nat']}")
+        print(f"频道 {row['id']:2}  TCP {row.get('public_relay') or row['relay']} → {row['relay']}  "
+              f"UDP {row.get('public_nat') or row['nat']} → {row['nat']}")
 
 
 def run(*argv, **kwargs):
@@ -176,7 +177,7 @@ def credentials(directory, gid, admin):
             cur.execute("CREATE USER 'dnf_game'@'127.0.0.1' IDENTIFIED BY %s", (password,))
             # 默认 MySQL 库级授权会解释下划线通配符。开启 partial_revokes 时按字面值处理。
             schema = DB if partial else DB.replace('_', r'\_')
-            cur.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON `{schema}`.* TO 'dnf_game'@'127.0.0.1'")
+            cur.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE, CREATE TEMPORARY TABLES ON `{schema}`.* TO 'dnf_game'@'127.0.0.1'")
         write(path, json_data(cfg), 0o640, gid)
     else:
         print('沿用原 server.json，检查游戏账号连接及存档版本。')
@@ -185,12 +186,70 @@ def credentials(directory, gid, admin):
         if list(cur.fetchall()) != [(3,)]:
             raise ValueError('数据库版本不匹配，未修改存档')
         cur.execute('SELECT account_id FROM accounts LIMIT 0')
+        # 旧包仅授予增删改查。只给安装器管理的本机账号补齐当前库的临时表权限。
+        cur.execute('SELECT DATABASE(), CURRENT_USER(), @@server_uuid')
+        schema, user, server = cur.fetchone()
+        if (schema, user) == (DB, f'{DB_USER}@127.0.0.1'):
+            with mysql_local.connect(admin, database=None) as manager, manager.cursor() as grant:
+                grant.execute('SELECT @@server_uuid, @@partial_revokes')
+                target, partial = grant.fetchone()
+                if target != server:
+                    raise ValueError('管理连接与游戏库不在同一 MySQL 实例')
+                name = DB if partial else DB.replace('_', r'\_')
+                grant.execute(f"GRANT CREATE TEMPORARY TABLES ON `{name}`.* TO 'dnf_game'@'127.0.0.1'")
     migrate_mysql.ensure_dungeon_schema(admin, path)
     # 与 mysql_local.py check 一致，旧角色库须先放宽十六槽限制才能写入协议允许的后四个槽位。
     migrate_mysql.expand_character_slots(admin, path)
 
 
-def certificates(directory, ip, *, dns_name=None):
+def reset_database(directory, admin, *, before_drop=None):
+    """只重建已登记的本机游戏库。核对双方身份后再停服，删除和建库使用同一连接。"""
+    import migrate_mysql
+    import mysql_local
+    import pymysql
+    path = directory/'server.json'
+    if path.is_symlink() or not path.is_file():
+        raise ValueError('重置需要原有的 server.json')
+    cfg = json.loads(path.read_bytes())
+    if (set(cfg) != {'host', 'port', 'database', 'user', 'password'}
+            or (cfg['host'], cfg['database'], cfg['user']) != ('127.0.0.1', DB, DB_USER)):
+        raise ValueError('只允许重置一键部署的本机 dnf_classic 游戏库')
+    with mysql_local.connect(path) as game, game.cursor() as cur:
+        cur.execute('SELECT @@server_uuid, @@port, DATABASE(), CURRENT_USER(), version FROM schema_version')
+        rows = cur.fetchall()
+        if len(rows) != 1 or rows[0][1:] != (cfg['port'], DB, f'{DB_USER}@127.0.0.1', 3):
+            raise ValueError('游戏账号、端口或存档版本与一键部署不符')
+        server = rows[0][0]
+        cur.execute('SELECT a.account_id, c.character_id FROM accounts a JOIN characters c USING(account_id) LIMIT 0')
+        # 重置保留原授权。以游戏账号实测启动必需的临时表，连接关闭时自动清理。
+        try:
+            cur.execute('CREATE TEMPORARY TABLE dnf_reset_check(id BIGINT) ENGINE=InnoDB')
+        except pymysql.MySQLError as error:
+            raise ValueError(f'游戏账号无法创建临时表，未重置。旧版请先运行 --upgrade。{error}') from error
+    with mysql_local.connect(admin, database=None) as db, db.cursor() as cur:
+        cur.execute('SELECT @@server_uuid, @@port, VERSION()')
+        instance, port, version = cur.fetchone()
+        if (instance, port) != (server, cfg['port']) or not version.startswith('8.') or 'mariadb' in version.lower():
+            raise ValueError('管理连接与游戏库所在的 MySQL 8 实例不匹配')
+        db.select_db(DB)
+        cur.execute('SELECT DATABASE(), version FROM schema_version')
+        if cur.fetchall() != ((DB, 3),):
+            raise ValueError('管理连接与游戏库版本不匹配')
+        cur.execute('SET SESSION lock_wait_timeout=5')
+        if before_drop is not None:
+            before_drop()
+        print('正在删除并重建 dnf_classic，不备份，旧账号和角色不可恢复。', flush=True)
+        cur.execute('DROP DATABASE dnf_classic')
+        migrate_mysql.initialize_database(db, DB)
+    with mysql_local.connect(path) as game, game.cursor() as cur:
+        cur.execute('SELECT @@server_uuid, DATABASE(), version, (SELECT COUNT(*) FROM accounts), '
+                    '(SELECT COUNT(*) FROM characters) FROM schema_version')
+        if cur.fetchall() != ((server, DB, 3, 0, 0),):
+            raise ValueError('重置后游戏账号未能验证空库')
+    print('游戏库已重建，原数据库账号和口令保持不变。', flush=True)
+
+
+def certificates(directory, ip, *, dns_name=None, preserve=False):
     """首次创建专用 CA，后续更换 IP 或证书即将过期时只重签服务证书。"""
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization as ser
@@ -225,6 +284,8 @@ def certificates(directory, ip, *, dns_name=None):
     identities = [x509.IPAddress(addr)]
     if dns_name:
         identities.append(x509.DNSName(dns_name))
+    if preserve and not saved:
+        raise ValueError('重置需要原有证书和私钥，未生成新证书')
     if saved:
         if len(saved) != len(names):
             raise ValueError('TLS 材料不完整，请恢复原证书和私钥，未覆盖现有文件')
@@ -236,11 +297,13 @@ def certificates(directory, ip, *, dns_name=None):
             if cert.public_key().public_numbers() != private.public_key().public_numbers():
                 raise ValueError('TLS 私钥与证书不匹配')
             ca.public_key().verify(cert.signature, cert.tbs_certificate_bytes, ec.ECDSA(cert.signature_hash_algorithm))
-        if expires(ca) < now+timedelta(days=60):
+        if expires(ca) <= (now if preserve else now+timedelta(days=60)):
             raise ValueError('原 CA 即将到期，请先安排客户端发行配置更新')
         san = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
-        if all(identity in san for identity in identities) and expires(leaf) > now+timedelta(days=30):
+        if all(identity in san for identity in identities) and expires(leaf) > (now if preserve else now+timedelta(days=30)):
             return saved
+        if preserve:
+            raise ValueError('原服务证书已过期或与公网 IP 不匹配，请先更新证书')
     else:
         ca_key = ec.generate_private_key(ec.SECP256R1())
         key = ec.generate_private_key(ec.SECP256R1())
@@ -361,20 +424,29 @@ def export_client():
     print('已生成 /opt/dnf-classic/client/connection.json，请随新版客户端打包到 dnf-client/native/。')
 
 
-def activate(root, work, config, tls, gid):
-    """逐文件更新，服务未通过启动检查时恢复旧程序与配置，不回滚或删除数据库。"""
+def activate(root, work, config, tls, gid, *, reset_admin=None):
+    """先部署文件，显式重置时保留原网络和证书，停服后只重建游戏库。"""
     changes = []
     was_active = subprocess.run(['systemctl', 'is-active', '--quiet', SERVICE]).returncode == 0
     files = [(APP/name, root/name, 0o644, 0) for name in DATA]
     files += [(APP/'dnf-server', root/'dnf-server', 0o755, 0),
-              (UNIT, root/SERVICE, 0o644, 0),
-              (ETC/'network.json', json_data(config), 0o640, gid)]
-    for name, data in tls.items():
-        private = name == 'ca.key.der'
-        files.append((ETC/name, data, 0o600 if private else 0o640, 0 if private else gid))
+              (UNIT, root/SERVICE, 0o644, 0)]
+    if reset_admin is None:
+        files.append((ETC/'network.json', json_data(config), 0o640, gid))
+        for name, data in tls.items():
+            private = name == 'ca.key.der'
+            files.append((ETC/name, data, 0o600 if private else 0o640, 0 if private else gid))
     files.append((APP/'client/connection.json', client_profile(config, tls['ca.der']), 0o644, 0))
     pvf_hash = digest(root/'data/Script.pvf')
     restarted = False
+    stopped_for_reset = False
+
+    def stop_for_reset():
+        """必须等 systemd 停服成功才能删库，失败时不再自动拉起旧程序。"""
+        nonlocal stopped_for_reset
+        run('systemctl', 'stop', SERVICE)
+        stopped_for_reset = True
+
     try:
         for path, value, mode, group in files:
             if path.is_symlink():
@@ -394,7 +466,9 @@ def activate(root, work, config, tls, gid):
             write(path, data, mode, group)
             changes.append((path, backup))
         run('systemctl', 'daemon-reload')
-        if changes or not was_active:
+        if reset_admin is not None:
+            reset_database(ETC, reset_admin, before_drop=stop_for_reset)
+        if changes or not was_active or stopped_for_reset:
             restarted = True
             run('systemctl', 'restart', SERVICE)
         healthy(config, tls['ca.der'], pvf_hash)
@@ -402,6 +476,11 @@ def activate(root, work, config, tls, gid):
     except BaseException:
         if restarted:
             subprocess.run(['systemctl', 'stop', SERVICE])
+        if stopped_for_reset:
+            # DROP DATABASE 不能回滚，不能把旧程序自动接到未验证的新库上。
+            print('已进入无备份重置流程，服务保持停止。请检查 dnf_classic 和服务日志，'
+                  '不要重复执行重置命令。', file=sys.stderr)
+            raise
         for path, backup in reversed(changes):
             if backup:
                 old, mode, group = backup
@@ -445,6 +524,15 @@ def deploy(args, config):
         work = Path(folder)
         root = unpack(work)
         sys.path.insert(0, str(root/'tools'))
+        if args.reset_mysql or args.upgrade:
+            if not UNIT.is_file() or UNIT.is_symlink() or ETC.is_symlink():
+                raise ValueError('沿用配置仅适用于已使用一键安装器部署的服务')
+            for name in ('network.json', 'server.json', 'ca.der', 'ca.key.der', 'server.der', 'server.key.der'):
+                path = ETC/name
+                if not path.is_file() or path.is_symlink() or path.stat().st_uid or path.stat().st_mode & 0o022:
+                    raise ValueError(f'原配置或证书缺失、属主或权限不符 {path}')
+            if json.loads((ETC/'network.json').read_bytes()) != config:
+                raise ValueError('原网络配置已变化，请重新核对')
         exe = work/'dnf-server'
         shutil.copyfile(root/'dnf-server', exe)
         exe.chmod(0o700)
@@ -461,7 +549,7 @@ def deploy(args, config):
         os.umask(0o077)
         gid = layout()
         print('检查并准备 TLS 证书。', flush=True)
-        tls = certificates(ETC, config['public_ip'])
+        tls = certificates(ETC, config['public_ip'], preserve=args.reset_mysql)
         admin = args.mysql_admin
         if admin:
             settings = json.loads(admin.read_text(encoding='utf8'))
@@ -471,10 +559,11 @@ def deploy(args, config):
             admin = work/'admin.json'
             admin.write_bytes(json_data(dict(host='127.0.0.1', user='root',
                                              unix_socket='/run/mysqld/mysqld.sock')))
-        print('检查并准备游戏数据库。', flush=True)
-        credentials(ETC, gid, admin)
+        if not args.reset_mysql:
+            print('检查并准备游戏数据库。', flush=True)
+            credentials(ETC, gid, admin)
         print('安装并检查 systemd 服务。', flush=True)
-        activate(root, work, config, tls, gid)
+        activate(root, work, config, tls, gid, reset_admin=admin if args.reset_mysql else None)
         if args.ufw:
             firewall(config)
     print('本机 TLS 和 PVF 校验通过。服主将 /opt/dnf-classic/client/connection.json 打入新版客户端的 dnf-client/native/ 目录。')
@@ -485,21 +574,33 @@ def deploy(args, config):
 
 def main():
     """默认交互安装，支持纯预览和自动化传参。"""
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('--ip', help='玩家连接的 IPv4')
     parser.add_argument('--ports', help='外部入口，或 入口,中继起点,UDP起点')
     parser.add_argument('--local-ports', help='本机端口，省略时与外部相同')
     parser.add_argument('--mysql-admin', type=Path, help='已有本机 MySQL 管理账号 JSON 文件')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--upgrade', action='store_true', help='沿用原网络和数据库配置升级，保留存档')
+    mode.add_argument('--reset-mysql', action='store_true',
+                        help='部署新版并永久清空 dnf_classic，不备份，沿用原端口、证书及数据库账号')
     parser.add_argument('--ufw', action='store_true', help='向已启用的 UFW 添加本次游戏端口')
     parser.add_argument('--plan', action='store_true', help='只预览 IP 和端口，不安装')
     parser.add_argument('--export-client', action='store_true', help='只为已部署的服务导出客户端发行配置')
     args = parser.parse_args()
     if args.export_client:
-        if any((args.ip, args.ports, args.local_ports, args.mysql_admin, args.ufw, args.plan)):
+        if any((args.ip, args.ports, args.local_ports, args.mysql_admin, args.ufw, args.plan, args.reset_mysql, args.upgrade)):
             parser.error('--export-client 不能和部署选项一起使用')
         export_client()
         return
-    config = settings(args)
+    if args.reset_mysql or args.upgrade:
+        if any(value is not None for value in (args.ip, args.ports, args.local_ports)) or args.ufw:
+            parser.error('沿用原网络配置时不能同时指定地址、端口或 --ufw')
+        config = json.loads((ETC/'network.json').read_bytes())
+        if args.reset_mysql:
+            print('重置将永久删除 dnf_classic 中的全部账号、角色和其他游戏数据，不备份。'
+                  + ('本次只预览，不执行重置。' if args.plan else ''), flush=True)
+    else:
+        config = settings(args)
     describe(config)
     if not args.plan:
         deploy(args, config)

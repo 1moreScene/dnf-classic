@@ -1,5 +1,22 @@
 # Ubuntu 部署 DNF Classic 服务端
 
+## 保留存档升级与 GM 授权
+
+已有一键部署可执行以下命令。它沿用原端口和数据库配置，更新程序时会重启服务。先确认管理账号归属，尤其要检查旧库中已设置 GM 标志的账号。所有标志为 1 的账号都能执行服务端 GM 指令。
+
+```bash
+sudo mysql dnf_classic -e "SELECT account_id,account_name,gm_enabled FROM accounts WHERE gm_enabled=1 OR BINARY account_name='admin';"
+sudo /usr/bin/python3 -I dnf-server-linux-x86_64.pyz --upgrade
+```
+
+确认账号存在且属于服主后执行以下语句。把 1 改成 0 即可撤权。没有匹配行时不会创建账号。旧版客户端不能发送 GM 指令，需同时更新管理者使用的客户端。
+
+```bash
+sudo mysql dnf_classic -e "UPDATE accounts SET gm_enabled=1 WHERE BINARY account_name='admin'; SELECT account_id,account_name,gm_enabled FROM accounts WHERE BINARY account_name='admin';"
+```
+
+授权和撤权在下一条命令生效。该标志也影响异界入场等已有规则。详见[聊天框 GM 命令使用手册](../../docs/gm-commands-guide.md)。
+
 ## 一键部署
 
 适用于使用 systemd 和系统 Python 3.10 以上版本的 Ubuntu x86-64。将单文件安装器 `dnf-server-linux-x86_64.pyz` 上传到 SSH 登录用户的主目录 `~/`，例如 `/home/ubuntu/`。也可上传到其他目录，在文件所在目录执行以下命令。无需上传源代码或另装 Rust。
@@ -22,7 +39,23 @@ sudo /usr/bin/python3 -I dnf-server-linux-x86_64.pyz
 
 去掉 `--plan` 并用 sudo 执行即为无人值守安装。可选参数 `--ufw` 仅向已启用的 UFW 添加本机游戏端口，不会启用防火墙、删除原规则或放行数据库。云安全组和路由器上的实际公网转发需按输出的端口表配置。更改端口后请核对旧放行规则。
 
-### 自动执行的操作
+### 部署新版并清空游戏库
+
+**以下命令会停服，永久删除 `dnf_classic` 中的全部账号、角色、公会和交易记录，不生成数据库备份。** 只在已有一键部署、明确要清空全部游戏存档时执行一次。普通安装和后续升级请省略 `--reset-mysql`。
+
+```bash
+sudo /usr/bin/python3 -I dnf-server-linux-x86_64.pyz --reset-mysql
+```
+
+需要预览原端口时，可在命令末尾加 `--plan`。预览只读取原网络配置，不连接 MySQL。重置沿用 `/etc/dnf-classic/` 中的网络映射、证书、私钥和数据库配置，无需输入公网 IP 或端口，不能同时传入 `--ip`、`--ports`、`--local-ports`、`--ufw` 或 `--export-client`。使用单独的本机管理账号时可照常指定 `--mysql-admin`。
+
+安装器先检查包、网络、PVF、证书、游戏库版本、临时表权限和 MySQL 实例身份。旧版游戏账号缺少临时表权限时，检查会在停服前中止，请先用 `--upgrade` 保留存档升级。
+
+停服成功后在同一管理连接上删除并新建 `dnf_classic`，按当前建表脚本创建表、触发器和版本记录。其他数据库、MySQL 账号、口令与授权保持原样。确认原游戏账号可以读取空库后，启动新版服务并检查 TLS 和 PVF。若停服后重建或启动失败，请先查库和服务日志，勿重复执行重置命令。重置无法通过回退程序恢复存档。
+
+客户端须使用配套版本和相同的 `Script.pvf`。沿用原地址和 CA 时可继续使用原 `connection.json`。
+
+### 普通安装自动执行的操作
 
 - 校验随包文件、网络配置和完整 PVF。通过 apt 安装缺少的 MySQL Server、python3-pymysql 和 python3-cryptography，启用本机 mysql.service。首次安装需要能访问已配置的 Ubuntu 软件源。
 - 默认通过本机 `/run/mysqld/mysqld.sock` 使用系统 root 的 MySQL 套接字认证。已有 MySQL 8 且使用其他管理认证时，可添加 `--mysql-admin /root/mysql-admin.json`。文件权限设为 0600，填写 `host` 为 `127.0.0.1`、`port`、`user` 和 `password`。脚本不修改原 MySQL root 密码，不自动切换数据库产品。
@@ -103,7 +136,7 @@ python3 -m venv .venv
 
 已有版本 3 的 MySQL 角色库升级前请停服并做好备份。安装器会按缺项补建师徒表，手动维护的实例可执行安装包内的 `crates/server/mentor_upgrade.sql`。该脚本可重复执行，保留已登记的关系与亲密度。
 
-不要直接把 `mysql.sql` 导入空库，工具还会安装触发器并写入版本号。为游戏单独创建数据库账号，仅授予目标库的 SELECT、INSERT、UPDATE、DELETE。将连接信息写入私有的 `server.json`，将下例密码换成实际值。非回环连接还需设置 `ca` 为服务用户可读的数据库 CA 文件绝对路径，主机名须与证书匹配。
+不要直接把 `mysql.sql` 导入空库，工具还会安装触发器并写入版本号。为游戏单独创建数据库账号，仅授予目标库的 SELECT、INSERT、UPDATE、DELETE、CREATE TEMPORARY TABLES。将连接信息写入私有的 `server.json`，将下例密码换成实际值。非回环连接还需设置 `ca` 为服务用户可读的数据库 CA 文件绝对路径，主机名须与证书匹配。
 
 ```json
 {"host":"127.0.0.1","port":3306,"database":"dnf_classic","user":"dnf_game","password":"替换成实际密码"}

@@ -1,9 +1,11 @@
 """独立测试 Ubuntu 部署输入、TLS、启动探测和专用 MySQL 角色库。"""
 from contextlib import contextmanager
+from io import StringIO
 import ipaddress
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import socket
@@ -62,10 +64,13 @@ def isolated_mysql(folder):
                     time.sleep(.2)
             else:
                 raise TimeoutError('等待独立 MySQL 超时')
-            yield admin
-            with mysql_local.connect(admin) as db, db.cursor() as cur:
-                cur.execute('SHUTDOWN')
-            proc.wait(timeout=20)
+            try:
+                yield admin
+            finally:
+                # Windows 上 mysqld 可能另有子进程。测试失败时也要让已核验的临时实例自行退出。
+                with mysql_local.connect(admin) as db, db.cursor() as cur:
+                    cur.execute('SHUTDOWN')
+                proc.wait(timeout=20)
         finally:
             if proc.poll() is None:
                 proc.terminate()
@@ -98,10 +103,15 @@ class Installer(unittest.TestCase):
         from cryptography import x509
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
+            with self.assertRaises(ValueError):
+                install.certificates(folder, '203.0.113.10', preserve=True)
             files = install.certificates(folder, '203.0.113.10')
             for key, data in files.items():
                 (folder/key).write_bytes(data)
             self.assertEqual(files, install.certificates(folder, '203.0.113.10'))
+            self.assertEqual(files, install.certificates(folder, '203.0.113.10', preserve=True))
+            with self.assertRaises(ValueError):
+                install.certificates(folder, '203.0.113.21', preserve=True)
             new = install.certificates(folder, '203.0.113.21')
             self.assertEqual([k for k in files if files[k] != new[k]], ['server.der'])
             cert = x509.load_der_x509_certificate(new['server.der'])
@@ -118,6 +128,78 @@ class Installer(unittest.TestCase):
             self.assertEqual(install.settings(args), install.network('203.0.113.10', '18002'))
         with patch('builtins.input', side_effect=['bad', '1', '', '203.0.113.10', '30000', '25000']):
             self.assertEqual(install.settings(args), install.network('203.0.113.10', '30000', '25000'))
+
+    def test_reset_options(self):
+        """仅完整重置参数可进入清库流程，预览和普通更新均不重置。"""
+        with tempfile.TemporaryDirectory() as tmp, patch.object(install, 'ETC', Path(tmp)), \
+                patch.object(install, 'deploy') as deploy, patch('builtins.input') as prompt, \
+                patch.object(sys, 'stderr', StringIO()), patch.object(sys, 'stdout', StringIO()):
+            config = install.network('203.0.113.10', '28002', '18002')
+            (Path(tmp)/'network.json').write_bytes(install.json_data(config))
+            for flags in (['--reset'], ['--reset-mysql', '--export-client'], ['--reset-mysql', '--ufw'],
+                          ['--upgrade', '--reset-mysql'], ['--upgrade', '--ports', '18002'],
+                          ['--reset-mysql', '--ports', '18002'], ['--reset-mysql', '--ip', '203.0.113.11']):
+                with patch.object(sys, 'argv', ['install.py', *flags]), self.assertRaises(SystemExit) as error:
+                    install.main()
+                self.assertEqual(error.exception.code, 2)
+            with patch.object(sys, 'argv', ['install.py', '--reset-mysql', '--plan']):
+                install.main()
+            deploy.assert_not_called()
+            with patch.object(sys, 'argv', ['install.py', '--upgrade', '--plan']):
+                install.main()
+            deploy.assert_not_called()
+            with patch.object(sys, 'argv', ['install.py', '--upgrade']):
+                install.main()
+            self.assertTrue(deploy.call_args.args[0].upgrade)
+            self.assertFalse(deploy.call_args.args[0].reset_mysql)
+            self.assertEqual(deploy.call_args.args[1], config)
+            with patch.object(sys, 'argv', ['install.py', '--reset-mysql']):
+                install.main()
+            self.assertTrue(deploy.call_args.args[0].reset_mysql)
+            self.assertEqual(deploy.call_args.args[1], config)
+            with patch.object(sys, 'argv', ['install.py', '--ip', '203.0.113.10', '--ports', '18002']):
+                install.main()
+            self.assertFalse(deploy.call_args.args[0].reset_mysql)
+            prompt.assert_not_called()
+
+    def test_reset_activation(self):
+        """模拟 systemd 操作，核对预检、停服、重建、启动顺序和失败后的停服状态。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            app, etc = folder/'app', folder/'etc'
+            config = install.network('203.0.113.10', '28002', '18002')
+            tls = install.certificates(folder, config['public_ip'])
+            for name in (*install.DATA, 'dnf-server', install.SERVICE):
+                target = folder/name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(name.encode())
+            events = []
+
+            def reset(directory, admin, *, before_drop):
+                """标记真实删库调用所在位置，避免在流程测试中连接数据库。"""
+                self.assertEqual((directory, admin), (etc, folder/'admin.json'))
+                events.append('check')
+                before_drop()
+                events.append('drop')
+
+            def command(argv, **kwargs):
+                """记录服务管理命令，不运行本机系统服务。"""
+                self.assertEqual(argv[0], 'systemctl')
+                events.append(argv[1])
+                return subprocess.CompletedProcess(argv, 0)
+
+            with patch.multiple(install, ETC=etc, APP=app, UNIT=app/install.SERVICE), \
+                    patch.object(subprocess, 'run', side_effect=command), patch.object(install, 'write') as write, \
+                    patch.object(install, 'reset_database', side_effect=reset), \
+                    patch.object(install, 'healthy') as healthy, patch.object(sys, 'stderr', StringIO()):
+                install.activate(folder, folder, config, tls, 42, reset_admin=folder/'admin.json')
+                self.assertEqual(events, ['is-active', 'daemon-reload', 'check', 'stop', 'drop', 'restart', 'enable'])
+                self.assertFalse(any(call.args[0].is_relative_to(etc) for call in write.call_args_list))
+                events.clear()
+                healthy.side_effect = RuntimeError('启动检查失败')
+                with self.assertRaisesRegex(RuntimeError, '启动检查失败'):
+                    install.activate(folder, folder, config, tls, 42, reset_admin=folder/'admin.json')
+                self.assertEqual(events[-3:], ['drop', 'restart', 'stop'])
 
     def test_export_client(self):
         """现有部署仅导出公开入口与专用信任根，不能触发系统命令或导出私钥。"""
@@ -220,9 +302,13 @@ class Installer(unittest.TestCase):
                 cur.execute('SHOW GRANTS')
                 grants = ' '.join(row[0] for row in cur.fetchall())
                 self.assertIn('SELECT, INSERT, UPDATE, DELETE', grants)
+                self.assertIn('CREATE TEMPORARY TABLES', grants)
                 self.assertNotIn('ALL PRIVILEGES', grants)
             # 旧版只有十六个角色槽，缺少两塔成绩、奖励与每日物品记录。升级须沿用原账号和口令。
             with mysql_local.connect(admin, database=install.DB) as db, db.cursor() as cur:
+                cur.execute('SELECT @@partial_revokes')
+                schema = install.DB if cur.fetchone()[0] else install.DB.replace('_', r'\_')
+                cur.execute(f"REVOKE CREATE TEMPORARY TABLES ON `{schema}`.* FROM 'dnf_game'@'127.0.0.1'")
                 cur.execute('ALTER TABLE characters DROP CHECK characters_slot_capacity, '
                             'ADD CONSTRAINT original_character_slots CHECK(slot_index BETWEEN 0 AND 15)')
                 cur.execute('DROP TABLE tower_records, tower_reward_runs, character_daily_items')
@@ -232,6 +318,7 @@ class Installer(unittest.TestCase):
             install.credentials(folder, None, admin)
             self.assertEqual(path.read_bytes(), original)
             with mysql_local.connect(path) as db, db.cursor() as cur:
+                cur.execute('CREATE TEMPORARY TABLE gm_upgrade_test(id BIGINT)')
                 cur.execute('SELECT account_name FROM accounts')
                 self.assertEqual(cur.fetchone()[0], 'sample')
                 cur.execute("INSERT INTO characters(account_id,slot_index,name,job) "
@@ -247,6 +334,95 @@ class Installer(unittest.TestCase):
             path.unlink()
             with self.assertRaisesRegex(ValueError, '已有'):
                 install.credentials(folder, None, admin)
+
+    @unittest.skipUnless(shutil.which('mysqld') and os.environ.get('DNF_TEST_UBUNTU_MYSQL') == '1',
+                         '独立 MySQL 8 实测需设置 DNF_TEST_UBUNTU_MYSQL=1')
+    def test_reset_database(self):
+        """只重建已登记实例的游戏库，不保留旧存档或改变其他库、连接配置和授权。"""
+        def populate(folder, admin):
+            """为两个独立实例建立同名角色库，避免错连时仅因目标库缺失而报错。"""
+            install.credentials(folder, None, admin)
+            with mysql_local.connect(folder/'server.json') as db, db.cursor() as cur:
+                cur.execute("INSERT INTO accounts(account_name,password) VALUES ('sample','test')")
+                cur.execute("INSERT INTO characters(account_id,slot_index,name,job) "
+                            "VALUES (LAST_INSERT_ID(),0,'first',1)")
+                db.commit()
+
+        def state(folder):
+            """从游戏账号核对连接身份、权限和存档数量。"""
+            with mysql_local.connect(folder/'server.json') as db, db.cursor() as cur:
+                cur.execute('SELECT @@server_uuid, CURRENT_USER(), DATABASE()')
+                identity = cur.fetchone()
+                cur.execute('SHOW GRANTS')
+                grants = set(cur.fetchall())
+                cur.execute('SELECT (SELECT COUNT(*) FROM accounts), (SELECT COUNT(*) FROM characters)')
+                return identity, grants, cur.fetchone()
+
+        with tempfile.TemporaryDirectory() as tmp, isolated_mysql(Path(tmp)) as admin:
+            folder = Path(tmp)/'etc'
+            folder.mkdir()
+            path = folder/'server.json'
+            populate(folder, admin)
+            original = path.read_bytes()
+            before = state(folder)
+            self.assertEqual(before[2], (1, 1))
+            with mysql_local.connect(admin) as db, db.cursor() as cur:
+                cur.execute('CREATE DATABASE unrelated')
+                cur.execute('CREATE TABLE unrelated.marker (id INT PRIMARY KEY)')
+                cur.execute('INSERT INTO unrelated.marker VALUES (42)')
+                db.commit()
+                cur.execute('SHOW DATABASES')
+                databases = set(cur.fetchall())
+            files = set(folder.iterdir())
+            path.write_bytes(install.json_data(json.loads(original) | dict(database='unrelated')))
+            with self.assertRaises(ValueError):
+                install.reset_database(folder, admin)
+            path.write_bytes(original)
+            with tempfile.TemporaryDirectory() as second, isolated_mysql(Path(second)) as other:
+                populate(Path(second), other)
+                untouched = state(Path(second))
+                with self.assertRaises(ValueError):
+                    install.reset_database(folder, other)
+                self.assertEqual(state(Path(second)), untouched)
+            self.assertEqual(state(folder), before)
+
+            def stop_failed():
+                """模拟服务无法停止，旧库必须仍可读取。"""
+                raise RuntimeError('停服失败')
+
+            with self.assertRaisesRegex(RuntimeError, '停服失败'):
+                install.reset_database(folder, admin, before_drop=stop_failed)
+            self.assertEqual(state(folder), before)
+            # 旧版账号缺少新版启动权限时不能先停服清库。普通升级补权后才能继续。
+            with mysql_local.connect(admin) as db, db.cursor() as cur:
+                cur.execute('SELECT @@partial_revokes')
+                schema = install.DB if cur.fetchone()[0] else install.DB.replace('_', r'\_')
+                cur.execute(f"REVOKE CREATE TEMPORARY TABLES ON `{schema}`.* FROM 'dnf_game'@'127.0.0.1'")
+            with self.assertRaisesRegex(ValueError, '无法创建临时表'):
+                install.reset_database(folder, admin, before_drop=stop_failed)
+            self.assertEqual(state(folder)[2], (1, 1))
+            install.credentials(folder, None, admin)
+            self.assertEqual(state(folder), before)
+            install.reset_database(folder, admin)
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(set(folder.iterdir()), files)
+            self.assertEqual(state(folder), (*before[:2], (0, 0)))
+            ddl = (ROOT/'crates/server/mysql.sql').read_text(encoding='utf8')
+            with mysql_local.connect(admin, database=install.DB) as db, db.cursor() as cur:
+                cur.execute('SHOW DATABASES')
+                self.assertEqual(set(cur.fetchall()), databases)
+                cur.execute('SELECT id FROM unrelated.marker')
+                self.assertEqual(cur.fetchall(), ((42,),))
+                cur.execute('SELECT version FROM schema_version')
+                self.assertEqual(cur.fetchall(), ((3,),))
+                cur.execute('SHOW TABLES')
+                self.assertEqual({row[0] for row in cur}, set(re.findall(r'^CREATE TABLE (\w+)', ddl, re.M)))
+                cur.execute('SHOW TRIGGERS')
+                self.assertEqual({row[0] for row in cur}, set(re.findall(r'^CREATE TRIGGER (\w+)', ddl, re.M)))
+            # 旧账号和角色名应能再次使用，普通升级须保留新写入的数据。
+            populate(folder, admin)
+            install.credentials(folder, None, admin)
+            self.assertEqual(state(folder), before)
 
 
 if __name__ == '__main__':

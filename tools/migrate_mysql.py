@@ -112,9 +112,15 @@ def ensure_dungeon_schema(admin, config):
 
 def create_database(admin, name):
     """按正式建表脚本初始化新库，同名库由 MySQL 拒绝，绝不覆盖已有角色。"""
+    with connect(admin, database=None) as db:
+        initialize_database(db, name)
+
+
+def initialize_database(db, name):
+    """在已核验的同一管理连接上新建库、表和触发器，最后写入版本号。"""
     if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", name):
         raise ValueError("无效库名")
-    with connect(admin, database=None) as db, db.cursor() as cur:
+    with db.cursor() as cur:
         cur.execute(f"CREATE DATABASE {name} CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin")
         db.select_db(name)
         for sql in re.split(r"\n\n(?=CREATE )", DDL):
