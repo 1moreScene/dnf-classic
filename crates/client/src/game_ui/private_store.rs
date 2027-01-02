@@ -951,10 +951,13 @@ impl GameUi {
                 }
                 return Ok((true, None));
             }
-            if key.starts_with("inventory:")
-                && !w.selling
+            // 按下物品时激活的是物品栏父窗口。重建场景前须同步业务焦点，
+            // 否则拖放和“放入”的左键释放都会丢失原窗口捕获。
+            if !w.selling
                 && !w.visitor
-                && !matches!(e.kind, EventKind::ItemPicked(_))
+                && ((key.starts_with("inventory:") && !matches!(e.kind, EventKind::ItemPicked(_)))
+                    || (key.starts_with("game-window:inventory:")
+                        && matches!(e.kind, EventKind::WindowActivated { .. } | EventKind::WindowMoved(_))))
             {
                 self.events(std::slice::from_ref(e), scene, assets)?;
             }

@@ -330,6 +330,67 @@ class PrivateStore(unittest.TestCase):
             self.assertEqual(db.execute("SELECT item_id,additional FROM character_items ORDER BY slot").fetchall(),
                              [(27106, 711), (3171, 20)])
 
+    def test_drag_and_insert(self):
+        """从店名输入框切到背包，跨帧拖放、取出和放入都用真实左键，最后实际开店。"""
+        self.characters(29).close()
+        click, pointer = test_npc.click, test_npc.pointer
+        actions = test_npc.ENTER + enter_street() + walk('Down', 600)
+        actions += [dict(type='click', control='private:donkey')] + click(145, 347)
+        actions += [dict(type='wait_server'), dict(type='text', text='材料与装备')]
+        # 第一个背包格拖到商店第二行末格，不能用自动寻找首个空格代替落点。
+        actions += [pointer(348, 220), dict(type='mouse', down=True), pointer(244, 329),
+                    dict(type='tick', milliseconds=50), dict(type='mouse', down=False),
+                    dict(type='checkpoint', name='drag-price'), dict(type='text', text='100'),
+                    dict(type='click', control='private:edit:ok'), dict(type='checkpoint', name='dragged')]
+        actions += click(171, 362) + click(244, 329) + [dict(type='checkpoint', name='removed')]
+        actions += click(129, 362) + click(348, 220)
+        actions += [dict(type='checkpoint', name='insert-price'), dict(type='text', text='100'),
+                    dict(type='click', control='private:edit:ok'), dict(type='checkpoint', name='inserted')]
+        actions += click(109, 401) + [dict(type='wait_server'), dict(type='checkpoint', name='selling')]
+        actions += click(195, 401) + [dict(type='wait_server'), dict(type='checkpoint', name='closed')]
+        report = self.ui(actions, 'drag-insert')[0]['checkpoints']
+        for phase in ('drag-price', 'insert-price'):
+            self.assertIn('private:price', report[phase]['control_names'], phase)
+        self.assertIn('private:item:13', report['dragged']['control_names'])
+        self.assertNotIn('inventory:item:9', report['dragged']['control_names'])
+        self.assertNotIn('private:item:13', report['removed']['control_names'])
+        self.assertIn('inventory:item:9', report['removed']['control_names'])
+        self.assertIn('private:item:0', report['inserted']['control_names'])
+        self.assertIn('private:item:0', report['selling']['control_names'])
+        self.assertNotIn('private:insert', report['selling']['control_names'])
+        self.assertNotIn('private:inside', report['closed']['control_names'])
+
+    def test_touch_stall(self):
+        """触屏点驴子选址，长按拖装备，点放入拆分材料，开店后收摊核对库存。"""
+        from test_mobile_touch import ENTER, WAIT, play, save
+        from test_touch_inventory import bag, drag, tap
+        self.characters(29).close()
+        folder = Path(mkdtemp(prefix='stall-touch-', dir=os.environ.get('DNF_NAV_SCREENSHOTS') or self.root))
+        events = ENTER + enter_street() + walk('Down', 600)
+        events += tap((370, 257)) + tap((145, 347)) + [WAIT, save('prepare', folder)]
+        events += [dict(type='commit', text='材料与装备')]
+        events += drag((348, 220), (244, 329), 420) + [save('price', folder), dict(type='commit', text='100')]
+        events += tap((214, 345)) + [save('equipment', folder)]
+        events += tap((455, 190)) + tap((129, 362)) + tap((348, 220))
+        events += [save('material', folder), dict(type='commit', text='200')] + tap((318, 236))
+        events += [save('amount', folder), dict(type='commit', text='3')] + tap((320, 235))
+        events += [save('display', folder)] + tap((109, 401)) + [WAIT, save('selling', folder)]
+        events += tap((195, 401)) + [WAIT, save('closed', folder)]
+        report = play(self.root, events, self.address)
+        for phase, key in [('prepare', 'private:title-input'), ('price', 'private:price'),
+                           ('equipment', 'private:item:13'), ('material', 'private:price'),
+                           ('amount', 'stack-number:input'), ('display', 'private:item:0'),
+                           ('selling', 'private:item:13'), ('selling', 'private:item:0')]:
+            self.assertIn(key, report[phase]['control_names'], phase)
+        self.assertNotIn('private:insert', report['selling']['control_names'])
+        self.assertEqual(bag(report['selling'])['0']['73']['additional'], 17)
+        self.assertNotIn('9', bag(report['selling'])['0'])
+        self.assertEqual(bag(report['closed'])['0']['73']['additional'], 20)
+        self.assertNotIn('private:inside', report['closed']['control_names'])
+        with closing(mysql_database.Session(self.db)) as db:
+            self.assertEqual(db.execute('SELECT item_id,additional FROM character_items ORDER BY slot').fetchall(),
+                             [(27106, 711), (3171, 20)])
+
     def test_buy_window(self):
         """买家从 86 恢复封装短剑边框；取消、再购买两份材料后，未售短剑仍须封装。"""
         a = self.prepare()
